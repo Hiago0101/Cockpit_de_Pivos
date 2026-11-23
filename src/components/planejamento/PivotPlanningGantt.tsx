@@ -1,0 +1,1961 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  api,
+  type PlanCalendarEvent,
+  type FreePeriodWindow,
+  type PlanningConflict,
+  type PlanCalendarResponse,
+  type CropPlan,
+  type Season,
+  type Farm,
+  type Pivot,
+  type Field,
+  type PivotTalhao,
+  type Crop,
+} from "@/services/api";
+import { PlanDetailModal } from "./PlanDetailModal";
+import { PlanFormModal } from "./PlanFormModal";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Plus,
+  Clock,
+  AlertTriangle,
+  Sprout,
+  Calendar,
+  Building2,
+  Handshake,
+  History,
+  RotateCcw,
+} from "lucide-react";
+import { isLightColor } from "@/lib/color-utils";
+
+interface PivotPlanningGanttProps {
+  compact?: boolean;
+  initialHorizon?: 3 | 6 | 12 | 24;
+  defaultFazendaId?: string;
+  showNewPlanButton?: boolean;
+  showRefreshButton?: boolean;
+  onNewPlanClick?: () => void;
+  referenceDate?: string;
+  onReferenceDateChange?: (date: string) => void;
+}
+
+// Cores harmoniosas e específicas por cultura
+const DEFAULT_CROP_COLOR = {
+  bg: "bg-blue-500/15 dark:bg-blue-500/20",
+  border: "border-blue-500",
+  text: "text-blue-700 dark:text-blue-300",
+  dot: "bg-blue-500",
+};
+
+// Paleta dinâmica de fallback determinístico para qualquer cultura não mapeada (sem verdes para nunca colidir com Soja)
+const DYNAMIC_CROP_PALETTE = [
+  { bg: "bg-indigo-500/15 dark:bg-indigo-500/20", border: "border-indigo-500", text: "text-indigo-700 dark:text-indigo-300", dot: "bg-indigo-500" },
+  { bg: "bg-rose-500/15 dark:bg-rose-500/20", border: "border-rose-500", text: "text-rose-700 dark:text-rose-300", dot: "bg-rose-500" },
+  { bg: "bg-violet-500/15 dark:bg-violet-500/20", border: "border-violet-500", text: "text-violet-700 dark:text-violet-300", dot: "bg-violet-500" },
+  { bg: "bg-amber-600/15 dark:bg-amber-600/20", border: "border-amber-600", text: "text-amber-800 dark:text-amber-200", dot: "bg-amber-600" },
+  { bg: "bg-cyan-500/15 dark:bg-cyan-500/20", border: "border-cyan-500", text: "text-cyan-700 dark:text-cyan-300", dot: "bg-cyan-500" },
+  { bg: "bg-fuchsia-500/15 dark:bg-fuchsia-500/20", border: "border-fuchsia-500", text: "text-fuchsia-700 dark:text-fuchsia-300", dot: "bg-fuchsia-500" },
+  { bg: "bg-sky-500/15 dark:bg-sky-500/20", border: "border-sky-500", text: "text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },
+  { bg: "bg-orange-500/15 dark:bg-orange-500/20", border: "border-orange-500", text: "text-orange-700 dark:text-orange-300", dot: "bg-orange-500" },
+  { bg: "bg-purple-600/15 dark:bg-purple-600/20", border: "border-purple-600", text: "text-purple-700 dark:text-purple-300", dot: "bg-purple-600" },
+  { bg: "bg-red-500/15 dark:bg-red-500/20", border: "border-red-500", text: "text-red-700 dark:text-red-300", dot: "bg-red-500" },
+  { bg: "bg-stone-600/15 dark:bg-stone-600/20", border: "border-stone-600", text: "text-stone-700 dark:text-stone-300", dot: "bg-stone-600" },
+  { bg: "bg-pink-500/15 dark:bg-pink-500/20", border: "border-pink-500", text: "text-pink-700 dark:text-pink-300", dot: "bg-pink-500" },
+];
+
+const CROP_COLOR_MAP: Record<string, { bg: string; border: string; text: string; dot: string }> = {
+  // Soja - Verde Esmeralda clássico
+  SOJA: { bg: "bg-emerald-500/15 dark:bg-emerald-500/20", border: "border-emerald-500", text: "text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-500" },
+
+  // Cacau - Marrom Chocolate profundo (totalmente contrastante com o verde da soja)
+  CACAU: { bg: "bg-amber-950/20 dark:bg-amber-900/30", border: "border-amber-900 dark:border-amber-700", text: "text-amber-950 dark:text-amber-200", dot: "bg-amber-900" },
+
+  // Café - Marrom Café / Stone
+  CAFE: { bg: "bg-stone-600/15 dark:bg-stone-600/20", border: "border-stone-600", text: "text-stone-700 dark:text-stone-300", dot: "bg-stone-600" },
+
+  // Variedades de Milho com cores estritamente distintas
+  "MILHO SEMENTE": { bg: "bg-indigo-500/15 dark:bg-indigo-500/20", border: "border-indigo-500", text: "text-indigo-700 dark:text-indigo-300", dot: "bg-indigo-500" },
+  "MILHO DOCE": { bg: "bg-amber-500/15 dark:bg-amber-500/20", border: "border-amber-500", text: "text-amber-700 dark:text-amber-300", dot: "bg-amber-500" },
+  "MILHO PIPOCA": { bg: "bg-rose-500/15 dark:bg-rose-500/20", border: "border-rose-500", text: "text-rose-700 dark:text-rose-300", dot: "bg-rose-500" },
+  "MILHO SILAGEM": { bg: "bg-lime-500/15 dark:bg-lime-500/20", border: "border-lime-600", text: "text-lime-700 dark:text-lime-300", dot: "bg-lime-600" },
+  "MILHO SAFRINHA": { bg: "bg-orange-500/15 dark:bg-orange-500/20", border: "border-orange-500", text: "text-orange-700 dark:text-orange-300", dot: "bg-orange-500" },
+  MILHO: { bg: "bg-yellow-500/15 dark:bg-yellow-500/20", border: "border-yellow-500", text: "text-yellow-700 dark:text-yellow-300", dot: "bg-yellow-500" },
+
+  // Batata, Alho e Tomate
+  BATATA: { bg: "bg-sky-500/15 dark:bg-sky-500/20", border: "border-sky-500", text: "text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },
+  ALHO: { bg: "bg-purple-600/15 dark:bg-purple-600/20", border: "border-purple-600", text: "text-purple-700 dark:text-purple-300", dot: "bg-purple-600" },
+  TOMATE: { bg: "bg-red-500/15 dark:bg-red-500/20", border: "border-red-500", text: "text-red-700 dark:text-red-300", dot: "bg-red-500" },
+
+  // Feijão e Leguminosas
+  FEIJAO: { bg: "bg-cyan-500/15 dark:bg-cyan-500/20", border: "border-cyan-500", text: "text-cyan-700 dark:text-cyan-300", dot: "bg-cyan-500" },
+  "GRAO DE BICO": { bg: "bg-amber-600/15 dark:bg-amber-600/20", border: "border-amber-600", text: "text-amber-800 dark:text-amber-200", dot: "bg-amber-600" },
+  ERVILHA: { bg: "bg-teal-600/15 dark:bg-teal-600/20", border: "border-teal-600", text: "text-teal-800 dark:text-teal-200", dot: "bg-teal-600" },
+  LENTILHA: { bg: "bg-orange-600/15 dark:bg-orange-600/20", border: "border-orange-600", text: "text-orange-800 dark:text-orange-200", dot: "bg-orange-600" },
+
+  // Algodão
+  ALGODAO: { bg: "bg-fuchsia-500/15 dark:bg-fuchsia-500/20", border: "border-fuchsia-500", text: "text-fuchsia-700 dark:text-fuchsia-300", dot: "bg-fuchsia-500" },
+
+  // Sorgo
+  "SORGO SEMENTE": { bg: "bg-violet-600/15 dark:bg-violet-600/20", border: "border-violet-600", text: "text-violet-700 dark:text-violet-300", dot: "bg-violet-600" },
+  SORGO: { bg: "bg-amber-700/15 dark:bg-amber-700/20", border: "border-amber-700", text: "text-amber-800 dark:text-amber-200", dot: "bg-amber-700" },
+
+  // Cereais e outros
+  TRIGO: { bg: "bg-yellow-600/15 dark:bg-yellow-600/20", border: "border-yellow-600", text: "text-yellow-800 dark:text-yellow-200", dot: "bg-yellow-600" },
+  ARROZ: { bg: "bg-blue-600/15 dark:bg-blue-600/20", border: "border-blue-600", text: "text-blue-800 dark:text-blue-200", dot: "bg-blue-600" },
+  AVEIA: { bg: "bg-yellow-700/15 dark:bg-yellow-700/20", border: "border-yellow-700", text: "text-yellow-800 dark:text-yellow-200", dot: "bg-yellow-700" },
+  GIRASSOL: { bg: "bg-yellow-400/15 dark:bg-yellow-400/20", border: "border-yellow-400", text: "text-yellow-700 dark:text-yellow-300", dot: "bg-yellow-400" },
+  CROTALARIA: { bg: "bg-green-700/15 dark:bg-green-700/20", border: "border-green-700", text: "text-green-800 dark:text-green-200", dot: "bg-green-700" },
+  MILHETO: { bg: "bg-zinc-600/15 dark:bg-zinc-600/20", border: "border-zinc-600", text: "text-zinc-700 dark:text-zinc-300", dot: "bg-zinc-600" },
+  "CANA DE ACUCAR": { bg: "bg-green-600/15 dark:bg-green-600/20", border: "border-green-600", text: "text-green-800 dark:text-green-200", dot: "bg-green-600" },
+  BANANA: { bg: "bg-amber-300/20 dark:bg-amber-300/20", border: "border-amber-400", text: "text-amber-800 dark:text-amber-200", dot: "bg-amber-400" },
+  LARANJA: { bg: "bg-orange-500/15 dark:bg-orange-500/20", border: "border-orange-500", text: "text-orange-700 dark:text-orange-300", dot: "bg-orange-500" },
+  LIMAO: { bg: "bg-lime-400/15 dark:bg-lime-400/20", border: "border-lime-500", text: "text-lime-800 dark:text-lime-200", dot: "bg-lime-500" },
+  EUCALIPTO: { bg: "bg-teal-800/15 dark:bg-teal-800/20", border: "border-teal-800", text: "text-teal-800 dark:text-teal-200", dot: "bg-teal-800" },
+};
+
+function getCropColors(cultureName: string, customHex?: string): {
+  bg: string;
+  border: string;
+  text: string;
+  dot: string;
+  style?: React.CSSProperties;
+  textStyle?: React.CSSProperties;
+  dotStyle?: React.CSSProperties;
+} {
+  if (customHex && customHex.startsWith("#")) {
+    const isLight = isLightColor(customHex);
+    return {
+      bg: "",
+      border: "",
+      text: "",
+      dot: "",
+      style: {
+        backgroundColor: isLight ? "#f8fafc" : `${customHex}24`,
+        borderColor: isLight ? "#94a3b8" : customHex,
+      },
+      textStyle: {
+        color: isLight ? "#0f172a" : customHex,
+      },
+      dotStyle: {
+        backgroundColor: customHex,
+        border: isLight ? "1px solid #94a3b8" : undefined,
+      },
+    };
+  }
+
+  const norm = (cultureName || "")
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+  if (!norm) return DEFAULT_CROP_COLOR;
+
+  const exact = CROP_COLOR_MAP[norm];
+  if (exact) {
+    return exact;
+  }
+
+  const keys = Object.keys(CROP_COLOR_MAP).sort((a, b) => b.length - a.length);
+  for (const key of keys) {
+    if (norm.includes(key)) {
+      const match = CROP_COLOR_MAP[key];
+      if (match) return match;
+    }
+  }
+
+  let hash = 0;
+  for (let i = 0; i < norm.length; i++) {
+    hash = norm.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % DYNAMIC_CROP_PALETTE.length;
+  return DYNAMIC_CROP_PALETTE[index] || DEFAULT_CROP_COLOR;
+}
+
+function getTodayIso(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getCultureWithVariety(culturaNome?: string | null, variedade?: string | null): string {
+  if (!culturaNome) return "";
+  if (!variedade || !variedade.trim()) return culturaNome;
+  const v = variedade.trim();
+  const c = culturaNome.trim();
+  if (v.toLowerCase() === c.toLowerCase()) return c;
+
+  // Se a variedade já começar com o nome da cultura (ex: "ALGODAO 16R137B2RF"), evita duplicar "ALGODAO - ALGODAO 16R137B2RF"
+  const cPrefixRegex = new RegExp(`^${c}[\\s\\-_/]+`, "i");
+  const cleanedVariety = v.replace(cPrefixRegex, "").trim();
+
+  if (!cleanedVariety) return c;
+  return `${c} - ${cleanedVariety}`;
+}
+
+function getCanonicalUnitKey(fazendaId: string | null | undefined, codigo: string | null | undefined): string {
+  const f = (fazendaId || "sem_fazenda").trim();
+  const c = (codigo || "AREA").trim().toUpperCase();
+  return `${f}::${c}`;
+}
+
+export function PivotPlanningGantt({
+  compact = false,
+  initialHorizon = 12,
+  defaultFazendaId = "",
+  showNewPlanButton = true,
+  showRefreshButton = false,
+  onNewPlanClick,
+  referenceDate,
+  onReferenceDateChange,
+}: PivotPlanningGanttProps) {
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const [internalRefDate, setInternalRefDate] = useState<string>(() => referenceDate || todayIso);
+  const effectiveRefDate = referenceDate || internalRefDate;
+  const isTimeTravelActive = Boolean(effectiveRefDate && effectiveRefDate !== todayIso);
+
+  // Conversão ISO (YYYY-MM-DD) para BR (DD/MM/AAAA)
+  const isoToBR = (iso: string) => {
+    if (!iso) return "";
+    const parts = iso.slice(0, 10).split("-");
+    const p0 = parts[0];
+    const p1 = parts[1];
+    const p2 = parts[2];
+    if (parts.length === 3 && p0 && p1 && p2) {
+      return `${p2}/${p1}/${p0}`;
+    }
+    return iso;
+  };
+
+  // Conversão BR (DD/MM/AAAA) para ISO (YYYY-MM-DD) válido
+  const brToIso = (br: string): string | null => {
+    const parts = br.trim().split("/");
+    if (parts.length !== 3) return null;
+    const p0 = parts[0];
+    const p1 = parts[1];
+    const p2 = parts[2];
+    if (!p0 || !p1 || !p2) return null;
+    const day = parseInt(p0, 10);
+    const month = parseInt(p1, 10);
+    const year = parseInt(p2, 10);
+    if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
+    if (year < 1900 || year > 2100) return null;
+    if (month < 1 || month > 12) return null;
+    const maxDays = new Date(year, month, 0).getDate();
+    if (day < 1 || day > maxDays) return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  };
+
+  const [manualDateText, setManualDateText] = useState<string>(() => isoToBR(effectiveRefDate));
+  const datePickerRef = useRef<HTMLInputElement>(null);
+  const hasAutoPositionedRef = useRef(false);
+
+  // Sincroniza o texto manual sempre que effectiveRefDate mudar
+  useEffect(() => {
+    setManualDateText(isoToBR(effectiveRefDate));
+  }, [effectiveRefDate]);
+
+  const handleUpdateReferenceDate = (newDateIso: string) => {
+    if (onReferenceDateChange) {
+      onReferenceDateChange(newDateIso);
+    } else {
+      setInternalRefDate(newDateIso);
+    }
+  };
+
+  const [horizonMonths, setHorizonMonths] = useState<3 | 6 | 12 | 24>(initialHorizon);
+  const [viewDate, setViewDate] = useState<Date>(() => {
+    const base = referenceDate ? new Date(referenceDate + "T00:00:00") : new Date();
+    base.setDate(1);
+    return base;
+  });
+
+  // Sempre que a data atual definida pelo usuário mudar (ou voltar para Hoje),
+  // reposiciona o início dos meses do Gantt exatamente no mês da data selecionada
+  useEffect(() => {
+    if (!referenceDate) return;
+    const target = new Date(referenceDate + "T00:00:00");
+    if (isNaN(target.getTime())) return;
+    setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+  }, [referenceDate]);
+
+  // Filtros com suporte a multi-seleção e pesquisa
+  const [selectedFarms, setSelectedFarms] = useState<string[]>(
+    defaultFazendaId ? [defaultFazendaId] : []
+  );
+  const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
+  const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
+
+  // Dados
+  const [farms, setFarms] = useState<Farm[]>([]);
+  const [pivots, setPivots] = useState<Pivot[]>([]);
+  const [fields, setFields] = useState<Field[]>([]);
+  const [pivotsTalhao, setPivotsTalhao] = useState<PivotTalhao[]>([]);
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [crops, setCrops] = useState<Crop[]>([]);
+  const [availableFilters, setAvailableFilters] = useState<{
+    fazenda_ids: string[];
+    safra_ids: string[];
+    cultura_ids: string[];
+  } | null>(null);
+  const [calendarData, setCalendarData] = useState<PlanCalendarResponse>({ events: [], total: 0 });
+  const [loading, setLoading] = useState<boolean>(true);
+  const calendarCacheRef = useRef<Map<string, PlanCalendarResponse>>(new Map());
+  const requestSeqRef = useRef<number>(0);
+
+  // Modais de interação
+  const [selectedPlanForDetail, setSelectedPlanForDetail] = useState<CropPlan | null>(null);
+  const [selectedRelatedPlans, setSelectedRelatedPlans] = useState<CropPlan[]>([]);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [planToEdit, setPlanToEdit] = useState<CropPlan | null>(null);
+
+  // Carrega apenas catálogos leves (sem duplicar chamada completa do calendário)
+  const loadCatalogsAndBaseEvents = async () => {
+    const [fData, pData, fldData, ptData, sData, cData] = await Promise.all([
+      api.getFarms().catch(() => []),
+      api.getPivots().catch(() => []),
+      api.getFields().catch(() => []),
+      api.getPivotsTalhao().catch(() => []),
+      api.getSeasons().catch(() => []),
+      api.getCrops().catch(() => []),
+    ]);
+    setFarms(fData);
+    setPivots(pData);
+    setFields(fldData);
+    setPivotsTalhao(ptData);
+    setSeasons(sData);
+    setCrops(cData);
+  };
+
+  useEffect(() => {
+    loadCatalogsAndBaseEvents();
+  }, []);
+
+  // Conjunto de Fazendas, Safras e Culturas que efetivamente possuem planejamento
+  const plannedSets = useMemo(() => {
+    if (availableFilters) {
+      return {
+        farmIds: new Set<string>(availableFilters.fazenda_ids),
+        seasonIds: new Set<string>(availableFilters.safra_ids),
+        cropIds: new Set<string>(availableFilters.cultura_ids),
+      };
+    }
+    const sourceEvents = calendarData.events || [];
+    const farmIds = new Set<string>();
+    const seasonIds = new Set<string>();
+    const cropIds = new Set<string>();
+
+    for (const evt of sourceEvents) {
+      if (evt.fazenda_id) farmIds.add(String(evt.fazenda_id));
+      if (evt.safra_id) seasonIds.add(String(evt.safra_id));
+      if (evt.cultura_id) cropIds.add(String(evt.cultura_id));
+    }
+    return { farmIds, seasonIds, cropIds };
+  }, [availableFilters, calendarData.events]);
+
+  // Opções para os filtros exibindo SOMENTE o que possui planejamento cadastrado
+  const farmOptions = useMemo(
+    () =>
+      farms
+        .filter((f) => plannedSets.farmIds.has(String(f.id)))
+        .map((f) => ({ id: f.id, label: f.nome })),
+    [farms, plannedSets.farmIds]
+  );
+  const seasonOptions = useMemo(
+    () =>
+      seasons
+        .filter((s) => plannedSets.seasonIds.has(String(s.id)))
+        .map((s) => ({
+          id: s.id,
+          label: s.nome,
+          badge: s.ativa ? "Ativa" : undefined,
+        })),
+    [seasons, plannedSets.seasonIds]
+  );
+  const cropOptions = useMemo(
+    () =>
+      crops
+        .filter((c) => plannedSets.cropIds.has(String(c.id)))
+        .map((c) => ({ id: c.id, label: c.descricao })),
+    [crops, plannedSets.cropIds]
+  );
+
+  // Janela de datas ISO atualmente posicionada no Gantt (carga sob demanda por período)
+  const formatDateIsoLocal = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  const queryPeriod = useMemo(() => {
+    const start = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1);
+    // Último dia do último mês visível
+    const end = new Date(viewDate.getFullYear(), viewDate.getMonth() + horizonMonths, 0);
+    return {
+      periodo_inicio: formatDateIsoLocal(start),
+      periodo_fim: formatDateIsoLocal(end),
+    };
+  }, [viewDate, horizonMonths]);
+
+  // Carrega dados dinâmicos do calendário somente para o período atualmente posicionado
+  const fetchCalendar = async (forceRefresh = false) => {
+    const safraParam = selectedSeasons.length > 0 ? selectedSeasons.join(",") : undefined;
+    const fazendaParam = selectedFarms.length > 0 ? selectedFarms.join(",") : undefined;
+    const culturaParam = selectedCrops.length > 0 ? selectedCrops.join(",") : undefined;
+    const cacheKey = `${fazendaParam || ""}|${safraParam || ""}|${culturaParam || ""}|${queryPeriod.periodo_inicio}|${queryPeriod.periodo_fim}`;
+
+    if (forceRefresh) {
+      calendarCacheRef.current.clear();
+    } else {
+      const cached = calendarCacheRef.current.get(cacheKey);
+      if (cached) {
+        setCalendarData(cached);
+        if (cached.filtros_disponiveis) {
+          setAvailableFilters(cached.filtros_disponiveis);
+        }
+        setLoading(false);
+        return;
+      }
+    }
+
+    const seq = ++requestSeqRef.current;
+    setLoading(true);
+    try {
+      const res = await api.getPlanCalendar({
+        safra: safraParam,
+        fazenda: fazendaParam,
+        cultura: culturaParam,
+        periodo_inicio: queryPeriod.periodo_inicio,
+        periodo_fim: queryPeriod.periodo_fim,
+      });
+      if (seq !== requestSeqRef.current) return;
+      calendarCacheRef.current.set(cacheKey, res);
+      setCalendarData(res);
+      if (res.filtros_disponiveis) {
+        setAvailableFilters(res.filtros_disponiveis);
+      }
+    } catch {
+      if (seq !== requestSeqRef.current) return;
+      setCalendarData({ events: [], total: 0 });
+    } finally {
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    fetchCalendar();
+  }, [selectedFarms, selectedSeasons, selectedCrops, queryPeriod.periodo_inicio, queryPeriod.periodo_fim]);
+
+  // Se na janela inicial padrão ("Hoje") não existir nenhum plano ativo,
+  // posiciona automaticamente o Gantt e a data de referência no último período com cultivos
+  useEffect(() => {
+    if (hasAutoPositionedRef.current || loading) return;
+    const evts = calendarData.events || [];
+    const ultimoFim = calendarData.ultimo_fim;
+
+    // Aguarda primeira resposta real do servidor
+    if (evts.length === 0 && ultimoFim === undefined) return;
+
+    hasAutoPositionedRef.current = true;
+    if (evts.length > 0 || !ultimoFim) return;
+
+    const maxEndDate = new Date(ultimoFim + "T12:00:00");
+    if (isNaN(maxEndDate.getTime())) return;
+
+    // Enquadra os meses terminando no mês do último planejamento
+    const targetView = new Date(maxEndDate.getFullYear(), maxEndDate.getMonth() - horizonMonths + 1, 1);
+    setViewDate(targetView);
+
+    // Move a data de referência para um dia ativo dentro do último mês com planejamento (ex: dia 15 ou o próprio maxEnd)
+    const refDay = Math.min(15, maxEndDate.getDate());
+    const refIso = `${maxEndDate.getFullYear()}-${String(maxEndDate.getMonth() + 1).padStart(2, "0")}-${String(refDay).padStart(2, "0")}`;
+    handleUpdateReferenceDate(refIso);
+  }, [loading, calendarData.events, calendarData.ultimo_fim]);
+
+  // Navegação no tempo (Horizonte visível)
+  const handlePrev = () => {
+    setViewDate((prev) => {
+      const next = new Date(prev);
+      next.setMonth(next.getMonth() - Math.min(horizonMonths, 6));
+      return next;
+    });
+  };
+
+  const handleNext = () => {
+    setViewDate((prev) => {
+      const next = new Date(prev);
+      next.setMonth(next.getMonth() + Math.min(horizonMonths, 6));
+      return next;
+    });
+  };
+
+  // Mover a data atual/referência para frente ou para trás
+  const handleShiftMonth = (monthsDelta: number) => {
+    const d = new Date(effectiveRefDate + "T12:00:00");
+    if (isNaN(d.getTime())) return;
+    d.setMonth(d.getMonth() + monthsDelta);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const nextIso = `${year}-${month}-${day}`;
+    handleUpdateReferenceDate(nextIso);
+
+    // Ajusta a visão do Gantt se a nova data estiver fora do horizonte visível
+    const nextD = new Date(nextIso + "T00:00:00");
+    if (nextD < windowStart || nextD >= windowEnd) {
+      setViewDate(new Date(nextD.getFullYear(), nextD.getMonth(), 1));
+    }
+  };
+
+  // Clicar diretamente no mês desejado no cabeçalho
+  const handleMonthClick = (col: (typeof monthColumns)[0]) => {
+    const now = new Date();
+    let day = "01";
+    if (col.year === now.getFullYear() && col.month === now.getMonth()) {
+      day = String(now.getDate()).padStart(2, "0");
+    } else {
+      const currentDay = effectiveRefDate ? parseInt(effectiveRefDate.split("-")[2] || "1", 10) : 1;
+      const validDay = Math.min(Math.max(1, currentDay), col.days);
+      day = String(validDay).padStart(2, "0");
+    }
+    const newDateIso = `${col.year}-${String(col.month + 1).padStart(2, "0")}-${day}`;
+    handleUpdateReferenceDate(newDateIso);
+  };
+
+  const handleToday = () => {
+    handleUpdateReferenceDate(todayIso);
+    const d = new Date();
+    d.setDate(1);
+    setViewDate(d);
+  };
+
+  const handleManualDateChange = (val: string) => {
+    const cleanDigits = val.replace(/\D/g, "").slice(0, 8);
+    let formatted = cleanDigits;
+    if (cleanDigits.length > 2 && cleanDigits.length <= 4) {
+      formatted = `${cleanDigits.slice(0, 2)}/${cleanDigits.slice(2)}`;
+    } else if (cleanDigits.length > 4) {
+      formatted = `${cleanDigits.slice(0, 2)}/${cleanDigits.slice(2, 4)}/${cleanDigits.slice(4)}`;
+    }
+    setManualDateText(formatted);
+
+    // Se completou 8 dígitos (DD/MM/AAAA), tenta validar e aplicar imediatamente
+    if (cleanDigits.length === 8) {
+      const iso = brToIso(formatted);
+      if (iso) {
+        handleUpdateReferenceDate(iso);
+        const target = new Date(iso + "T00:00:00");
+        if (!isNaN(target.getTime()) && (target < windowStart || target >= windowEnd)) {
+          setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+        }
+      }
+    }
+  };
+
+  const handleManualDateBlur = () => {
+    const iso = brToIso(manualDateText);
+    if (iso) {
+      handleUpdateReferenceDate(iso);
+      const target = new Date(iso + "T00:00:00");
+      if (!isNaN(target.getTime()) && (target < windowStart || target >= windowEnd)) {
+        setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+      }
+      setManualDateText(isoToBR(iso));
+    } else {
+      setManualDateText(isoToBR(effectiveRefDate));
+    }
+  };
+
+  const handleManualDateKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      (e.target as HTMLInputElement).blur();
+    }
+  };
+
+  // Cálculo das colunas do horizonte de meses
+  const monthColumns = useMemo(() => {
+    const list: Array<{ label: string; year: number; month: number; start: Date; end: Date; days: number }> = [];
+    const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+    for (let i = 0; i < horizonMonths; i++) {
+      const cur = new Date(viewDate.getFullYear(), viewDate.getMonth() + i, 1);
+      const nextMonth = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+      const daysInMonth = Math.round((nextMonth.getTime() - cur.getTime()) / (1000 * 60 * 60 * 24));
+
+      list.push({
+        label: `${monthNames[cur.getMonth()]} ${String(cur.getFullYear()).slice(-2)}`,
+        year: cur.getFullYear(),
+        month: cur.getMonth(),
+        start: cur,
+        end: nextMonth,
+        days: daysInMonth,
+      });
+    }
+    return list;
+  }, [viewDate, horizonMonths]);
+
+  // Intervalo global visível do Gantt
+  const windowStart = monthColumns[0]?.start || viewDate;
+  const windowEnd = monthColumns[monthColumns.length - 1]?.end || new Date();
+  const totalWindowDays = Math.max(
+    1,
+    Math.round((windowEnd.getTime() - windowStart.getTime()) / (1000 * 60 * 60 * 24))
+  );
+
+  // Posição da linha vertical de Data de Referência (Hoje ou Viagem no Tempo)
+  const referenceLineLeftPercent = useMemo(() => {
+    const refD = new Date(effectiveRefDate + "T12:00:00");
+    if (isNaN(refD.getTime()) || refD < windowStart || refD > windowEnd) {
+      return null;
+    }
+    const daysFromStart = (refD.getTime() - windowStart.getTime()) / (1000 * 60 * 60 * 24);
+    return Math.max(0, Math.min(100, (daysFromStart / totalWindowDays) * 100));
+  }, [effectiveRefDate, windowStart, windowEnd, totalWindowDays]);
+
+  // Unidades de planejamento consolidadas por (fazenda, codigo) e restritas às unidades
+  // que possuem planejamento ocorrendo dentro dos meses visíveis no Gantt ([windowStart, windowEnd])
+  const planningUnits = useMemo(() => {
+    const unitMap = new Map<
+      string,
+      {
+        id: string;
+        tipo: "PIVO" | "TALHAO";
+        codigo: string;
+        nome: string;
+        area_ha: number;
+        areas_por_ciclo: number[];
+        fazenda: string;
+        fazenda_nome?: string | undefined;
+        pivo_fisico_id?: string | null;
+        pivo_fisico_codigo?: string;
+        status_operacional?: string | undefined;
+        hasVisibleEvent: boolean;
+      }
+    >();
+
+    // Indexa metadados dos sub-talhões por (fazenda, codigo)
+    const ptByKey = new Map<string, PivotTalhao[]>();
+    for (const pt of pivotsTalhao) {
+      const k = getCanonicalUnitKey(pt.fazenda, pt.codigo);
+      if (!ptByKey.has(k)) ptByKey.set(k, []);
+      ptByKey.get(k)!.push(pt);
+    }
+
+    // Detecta pivôs físicos que possuem TANTO eventos sem subdivisão (pivô cheio) QUANTO eventos em subdivisões (-A, -B)
+    // para encaixar tudo na mesma linha do pivô físico sem criar uma 3ª linha separada.
+    const physHasFull = new Set<string>();
+    const physHasSub = new Set<string>();
+    for (const evt of calendarData.events || []) {
+      const rawCod = (evt.pivo_talhao_codigo || evt.pivo_codigo || evt.talhao_codigo || "").trim().toUpperCase();
+      const baseCod = (evt.pivo_fisico_codigo || (rawCod.includes("-") ? rawCod.split("-")[0] : rawCod) || "").trim().toUpperCase();
+      if (!baseCod) continue;
+      const pk = getCanonicalUnitKey(evt.fazenda_id, baseCod);
+      if (rawCod === baseCod) physHasFull.add(pk);
+      else physHasSub.add(pk);
+    }
+    const hybridPhysicalKeys = new Set<string>();
+    for (const pk of physHasFull) {
+      if (physHasSub.has(pk)) hybridPhysicalKeys.add(pk);
+    }
+
+    // Constrói as unidades a partir dos eventos reais de planejamento (consolidadas por código na fazenda)
+    for (const evt of calendarData.events || []) {
+      const rawCodigo =
+        evt.pivo_talhao_codigo ||
+        evt.pivo_codigo ||
+        evt.talhao_codigo ||
+        "Área";
+      const fazendaId = evt.fazenda_id || "";
+      const inferredBase = (
+        evt.pivo_fisico_codigo ||
+        (rawCodigo.includes("-") ? rawCodigo.split("-")[0] : rawCodigo) ||
+        ""
+      ).trim().toUpperCase();
+      const physKey = getCanonicalUnitKey(fazendaId, inferredBase);
+      const isHybrid = hybridPhysicalKeys.has(physKey);
+      const codigo = isHybrid ? inferredBase : rawCodigo;
+      const key = getCanonicalUnitKey(fazendaId, codigo);
+      const pts = ptByKey.get(key) || [];
+      const firstPt = pts[0];
+
+      const evtStartStr = evt.data_plantio_real || evt.data_plantio;
+      const evtEndStr = evt.data_colheita_real || evt.data_colheita_prevista;
+      const evtStartDate = new Date(evtStartStr + "T00:00:00");
+      const evtEndDate = new Date(evtEndStr + "T23:59:59");
+      const isVisibleInCurrentMonths =
+        !isNaN(evtStartDate.getTime()) &&
+        !isNaN(evtEndDate.getTime()) &&
+        evtEndDate >= windowStart &&
+        evtStartDate < windowEnd;
+
+      // Resolve pivô físico pai (ex: "PIVO 1" para "PIVO 1-A", "PIVO 1-B", "PIVO 1-C")
+      const inferredBasePivotCode = codigo.includes("-")
+        ? codigo.split("-")[0]!.trim().toUpperCase()
+        : codigo.trim().toUpperCase();
+      const parentPivoFisicoId =
+        evt.pivo_fisico_id ||
+        firstPt?.pivo_fisico ||
+        fields.find(
+          (f) =>
+            f.fazenda === fazendaId &&
+            f.codigo.trim().toUpperCase() === inferredBasePivotCode
+        )?.id ||
+        pivots.find(
+          (p) =>
+            p.fazenda === fazendaId &&
+            p.codigo.trim().toUpperCase() === inferredBasePivotCode
+        )?.talhao ||
+        null;
+      const parentPivoFisicoCodigo =
+        evt.pivo_fisico_codigo ||
+        firstPt?.pivo_fisico_codigo ||
+        inferredBasePivotCode;
+
+      if (!unitMap.has(key)) {
+        const isSubTalhaoUnit = !isHybrid && Boolean(evt.pivo_talhao_id || pts.length > 0);
+        const physFieldObj = fields.find(
+          (f) =>
+            f.fazenda === fazendaId &&
+            (String(f.id) === String(evt.talhao_id || "") ||
+              f.codigo.trim().toUpperCase() === codigo.trim().toUpperCase())
+        );
+        const physPivotObj = pivots.find(
+          (p) =>
+            p.fazenda === fazendaId &&
+            (String(p.talhao) === String(evt.talhao_id || "") ||
+              p.codigo.trim().toUpperCase() === codigo.trim().toUpperCase())
+        );
+        const areaVal = isSubTalhaoUnit
+          ? Number(firstPt?.area_ha || evt.area_planejada_ha || 0)
+          : Number(physFieldObj?.area_ha || physPivotObj?.area_ha || evt.area_planejada_ha || 0);
+        unitMap.set(key, {
+          id: key,
+          tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
+          codigo: codigo.trim().toUpperCase(),
+          nome:
+            firstPt?.nome ||
+            firstPt?.codigo ||
+            codigo.trim().toUpperCase(),
+          area_ha: areaVal,
+          areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
+          fazenda: fazendaId,
+          fazenda_nome: evt.fazenda_nome || firstPt?.fazenda_nome,
+          pivo_fisico_id: parentPivoFisicoId ? String(parentPivoFisicoId) : null,
+          pivo_fisico_codigo: parentPivoFisicoCodigo,
+          hasVisibleEvent: isVisibleInCurrentMonths,
+        });
+      } else {
+        const existing = unitMap.get(key)!;
+        if (isVisibleInCurrentMonths) {
+          existing.hasVisibleEvent = true;
+        }
+        const areaVal = Number(evt.area_planejada_ha || 0);
+        if (
+          areaVal > 0 &&
+          !existing.areas_por_ciclo.some((a) => Math.abs(a - areaVal) < 0.05)
+        ) {
+          existing.areas_por_ciclo.push(areaVal);
+        }
+        // Se este evento está ativo na data de referência e não é um pivô físico com área própria, atualiza a área
+        if (
+          existing.tipo !== "PIVO" &&
+          evtStartStr <= effectiveRefDate &&
+          effectiveRefDate <= evtEndStr &&
+          areaVal > 0
+        ) {
+          existing.area_ha = areaVal;
+        }
+      }
+    }
+
+    const list = Array.from(unitMap.values())
+      .filter((u) => u.hasVisibleEvent)
+      .sort((a, b) =>
+        a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: "base" })
+      );
+
+    if (selectedFarms.length > 0) {
+      return list.filter((u) => u.fazenda && selectedFarms.includes(u.fazenda));
+    }
+    return list;
+  }, [pivots, fields, pivotsTalhao, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd]);
+
+  // Agrupamento das unidades por fazenda
+  const unitsByFarm = useMemo(() => {
+    const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
+
+    for (const unit of planningUnits) {
+      const farmId = unit.fazenda || "sem_fazenda";
+      if (!map.has(farmId)) {
+        const farmObj = farms.find((f) => f.id === farmId) || null;
+        map.set(farmId, { farm: farmObj, units: [] });
+      }
+      map.get(farmId)!.units.push(unit);
+    }
+
+    return Array.from(map.values());
+  }, [planningUnits, farms]);
+
+  // Consolida eventos, janelas livres (incluindo transição entre ciclos do mesmo pivô físico),
+  // conflitos e marcador de "Sem planejamento futuro" por unidade canônica
+  const timelineByUnit = useMemo(() => {
+    const eventsMap = new Map<string, PlanCalendarEvent[]>();
+    const freeMap = new Map<string, FreePeriodWindow[]>();
+    const conflictMap = new Map<string, PlanningConflict[]>();
+    const semFuturoMap = new Map<string, { apos_data: string; ultima_cultura: string }>();
+    const eventLanesMap = new Map<string, number>();
+    const unitTotalLanesMap = new Map<string, number>();
+    const groupedEventIdsMap = new Map<string, string[]>();
+    const diasTolerancia = (calendarData as any)?.dias_tolerancia_sobreposicao ?? 5;
+
+    // Agrupa eventos diretamente por chave canônica (fazenda::codigo) e também por pivô físico pai
+    const directEventsByUnit = new Map<string, PlanCalendarEvent[]>();
+    const eventsByPhysicalPivot = new Map<string, PlanCalendarEvent[]>();
+
+    for (const evt of calendarData.events || []) {
+      const rawCodigo =
+        evt.pivo_talhao_codigo ||
+        evt.pivo_codigo ||
+        evt.talhao_codigo ||
+        "Área";
+      const basePivotCode = (
+        evt.pivo_fisico_codigo ||
+        (rawCodigo.includes("-") ? rawCodigo.split("-")[0] : rawCodigo) ||
+        ""
+      ).trim().toUpperCase();
+      const physKey = getCanonicalUnitKey(evt.fazenda_id, basePivotCode);
+      const isHybridUnit = planningUnits.some(
+        (u) => u.id === physKey && u.tipo === "PIVO"
+      );
+      const codigo = isHybridUnit ? basePivotCode : rawCodigo;
+      const unitKey = getCanonicalUnitKey(evt.fazenda_id, codigo);
+      if (!directEventsByUnit.has(unitKey)) {
+        directEventsByUnit.set(unitKey, []);
+      }
+      directEventsByUnit.get(unitKey)!.push(
+        isHybridUnit && rawCodigo.trim().toUpperCase() !== basePivotCode
+          ? ({ ...evt, _subTalhaoTag: rawCodigo.trim().toUpperCase() } as any)
+          : evt
+      );
+
+      if (!eventsByPhysicalPivot.has(physKey)) {
+        eventsByPhysicalPivot.set(physKey, []);
+      }
+      eventsByPhysicalPivot.get(physKey)!.push(evt);
+    }
+
+    const getStart = (e: PlanCalendarEvent) => e.data_plantio_real || e.data_plantio || "";
+    const getEnd = (e: PlanCalendarEvent) =>
+      e.data_colheita_real || e.data_colheita_prevista || e.data_plantio_real || e.data_plantio || "";
+
+    for (const unit of planningUnits) {
+      const rawDirect = [...(directEventsByUnit.get(unit.id) || [])].sort((a, b) =>
+        getStart(a).localeCompare(getStart(b))
+      );
+
+      // Agrupa planejamentos sobrepostos da MESMA cultura (ex.: variedades diferentes no mesmo pivô)
+      // em uma única barra/linha no Gantt
+      const direct: (PlanCalendarEvent & { _groupedIds?: string[] })[] = [];
+      for (const evt of rawDirect) {
+        const evtStart = getStart(evt);
+        const evtEnd = getEnd(evt);
+        const cultureKey = (evt.cultura_id || evt.cultura_nome || "").trim().toUpperCase();
+
+        const match = direct.find((existing) => {
+          if (existing.safra_id !== evt.safra_id) return false;
+          const existingCulture = (existing.cultura_id || existing.cultura_nome || "").trim().toUpperCase();
+          if (!cultureKey || existingCulture !== cultureKey) return false;
+          const exStart = getStart(existing);
+          const exEnd = getEnd(existing);
+          return evtStart <= exEnd && exStart <= evtEnd;
+        });
+
+        if (match) {
+          const prevIds = match._groupedIds || [match.id];
+          match._groupedIds = [...prevIds, evt.id];
+          if (evt.data_plantio && (!match.data_plantio || evt.data_plantio < match.data_plantio)) {
+            match.data_plantio = evt.data_plantio;
+          }
+          if (evt.data_colheita_prevista && (!match.data_colheita_prevista || evt.data_colheita_prevista > match.data_colheita_prevista)) {
+            match.data_colheita_prevista = evt.data_colheita_prevista;
+          }
+          if (evt.data_plantio_real && (!match.data_plantio_real || evt.data_plantio_real < match.data_plantio_real)) {
+            match.data_plantio_real = evt.data_plantio_real;
+          }
+          if (evt.data_colheita_real && (!match.data_colheita_real || evt.data_colheita_real > match.data_colheita_real)) {
+            match.data_colheita_real = evt.data_colheita_real;
+          }
+          match.area_planejada_ha = Number(match.area_planejada_ha || 0) + Number(evt.area_planejada_ha || 0);
+          match.variedade_descricao = "";
+        } else {
+          direct.push({ ...evt, _groupedIds: [evt.id] });
+        }
+      }
+
+      for (const item of direct) {
+        groupedEventIdsMap.set(item.id, item._groupedIds || [item.id]);
+      }
+
+      const combinedEvents: PlanCalendarEvent[] = [...direct];
+
+      // Se esta sub-unidade (ex: PIVO 1-C criada só no 2º Ciclo) pertence a um pivô físico
+      // que teve ciclo anterior (ex: PIVO 1 no 1º Ciclo), herda a referência de ocupação do ciclo anterior
+      // do pivô físico para exibir claramente a janela livre entre o 1º Ciclo e o 2º Ciclo.
+      // Nunca exibe isso no pivô físico cheio (PIVO 3), pois ele já é a unidade principal.
+      if (
+        direct.length > 0 &&
+        unit.tipo === "TALHAO" &&
+        unit.pivo_fisico_codigo &&
+        unit.codigo !== unit.pivo_fisico_codigo
+      ) {
+        const physKey = getCanonicalUnitKey(unit.fazenda, unit.pivo_fisico_codigo);
+        const allPhysEvents = eventsByPhysicalPivot.get(physKey) || [];
+        const firstStart = getStart(direct[0]!);
+
+        // Procura eventos no mesmo pivô físico que encerraram antes ou no início do primeiro evento desta sub-unidade
+        const precedingPhysEvents = allPhysEvents.filter(
+          (pe) => pe.id !== direct[0]!.id && getEnd(pe) <= firstStart
+        );
+        if (precedingPhysEvents.length > 0) {
+          // Pega o evento anterior do pivô físico que terminou mais próximo do início desta sub-unidade
+          const latestPreceding = precedingPhysEvents.reduce((best, cur) =>
+            getEnd(cur) > getEnd(best) ? cur : best
+          );
+          const targetCycleName = direct[0]!.ciclo_descricao || "próximo ciclo";
+
+          combinedEvents.unshift({
+            ...latestPreceding,
+            id: `inherited-${unit.id}-${latestPreceding.id}`,
+            cultura_nome: `Surge no ${targetCycleName}`,
+            ciclo_descricao: latestPreceding.ciclo_descricao || "Ciclo anterior",
+            is_inherited_from_pivo: true,
+          });
+        }
+      }
+
+      combinedEvents.sort((a, b) => getStart(a).localeCompare(getStart(b)));
+      eventsMap.set(unit.id, combinedEvents);
+
+      // Atribui faixas paralelas (lanes) para culturas que ocorrem simultaneamente no mesmo pivô/unidade
+      const laneEndDates: Date[] = [];
+      for (const evt of combinedEvents) {
+        const sDate = new Date(getStart(evt) + "T00:00:00");
+        const eDate = new Date(getEnd(evt) + "T00:00:00");
+
+        let assigned = -1;
+        for (let l = 0; l < laneEndDates.length; l++) {
+          // Permite que culturas consecutivas com sobreposição de transição (<= diasTolerancia) fiquem na mesma faixa
+          const allowedReentry = new Date(laneEndDates[l]!.getTime() - (diasTolerancia * 24 * 60 * 60 * 1000));
+          if (allowedReentry <= sDate) {
+            assigned = l;
+            laneEndDates[l] = eDate;
+            break;
+          }
+        }
+        if (assigned === -1) {
+          assigned = laneEndDates.length;
+          laneEndDates.push(eDate);
+        }
+        eventLanesMap.set(evt.id, assigned);
+      }
+      unitTotalLanesMap.set(unit.id, Math.max(1, laneEndDates.length));
+
+      const unitFree: FreePeriodWindow[] = [];
+      const unitConf: PlanningConflict[] = [];
+
+      // Sweep-line (interval merge): uma janela só é LIVRE quando TODAS as culturas
+      // anteriores já encerraram antes do início da próxima cultura.
+      if (combinedEvents.length > 1) {
+        let maxEndEvt = combinedEvents[0]!;
+        let maxEndStr = getEnd(maxEndEvt);
+
+        for (let i = 1; i < combinedEvents.length; i++) {
+          const eProx = combinedEvents[i]!;
+          const iniProx = getStart(eProx);
+          const fimProx = getEnd(eProx);
+
+          const dMaxFim = new Date(maxEndStr + "T00:00:00");
+          const dIniProx = new Date(iniProx + "T00:00:00");
+          const gapDays = Math.round((dIniProx.getTime() - dMaxFim.getTime()) / (1000 * 60 * 60 * 24));
+
+          if (gapDays >= 5) {
+            unitFree.push({
+              id: `fp-${unit.id}-${maxEndEvt.id}-${eProx.id}`,
+              start: maxEndStr,
+              end: iniProx,
+              dias_livres: gapDays,
+              label: `LIVRE (${gapDays} dias)`,
+              tipo: "LIVRE",
+              cultura_anterior: maxEndEvt.cultura_nome,
+              cultura_proxima: eProx.cultura_nome,
+              plano_anterior_id: maxEndEvt.id,
+              plano_proximo_id: eProx.id,
+            });
+          }
+
+          if (fimProx > maxEndStr) {
+            maxEndStr = fimProx;
+            maxEndEvt = eProx;
+          }
+        }
+      }
+
+      for (let i = 0; i < combinedEvents.length - 1; i++) {
+        const eAnt = combinedEvents[i]!;
+        const eProx = combinedEvents[i + 1]!;
+        const fimAnt = getEnd(eAnt);
+        const iniProx = getStart(eProx);
+        const dFim = new Date(fimAnt + "T00:00:00");
+        const dIni = new Date(iniProx + "T00:00:00");
+        const deltaDays = Math.round((dIni.getTime() - dFim.getTime()) / (1000 * 60 * 60 * 24));
+
+        if (deltaDays < 0 && !eAnt.is_inherited_from_pivo && !eProx.is_inherited_from_pivo) {
+          const diasSobreposicao = Math.abs(deltaDays);
+          const isAutorizado = Boolean(eAnt.permite_sobreposicao || eProx.permite_sobreposicao);
+          // Só acusa conflito se a sobreposição for superior à tolerância do sistema E não for autorizado
+          if (diasSobreposicao > diasTolerancia && !isAutorizado) {
+            unitConf.push({
+              id: `conf-${unit.id}-${eAnt.id}-${eProx.id}`,
+              start: iniProx,
+              end: fimAnt,
+              dias_sobreposicao: diasSobreposicao,
+              label: `CONFLITO (${diasSobreposicao} dias)`,
+              tipo: "CONFLITO",
+              cultura_anterior: eAnt.cultura_nome,
+              cultura_proxima: eProx.cultura_nome,
+              plano_anterior_id: eAnt.id,
+              plano_proximo_id: eProx.id,
+              mensagem: `Sobreposição de ${diasSobreposicao} dias entre ${eAnt.cultura_nome} e ${eProx.cultura_nome} (tolerância: ${diasTolerancia}d)`,
+            });
+          }
+        }
+      }
+
+      freeMap.set(unit.id, unitFree);
+      conflictMap.set(unit.id, unitConf);
+
+      if (combinedEvents.length > 0) {
+        const ultimo = combinedEvents[combinedEvents.length - 1]!;
+        const fimUltimo = getEnd(ultimo);
+
+        // Verifica se há ciclo posterior no pivô físico pai
+        let hasSubsequentInPhysicalPivot = false;
+        if (unit.pivo_fisico_codigo) {
+          const physKey = getCanonicalUnitKey(unit.fazenda, unit.pivo_fisico_codigo);
+          const allPhysEvents = eventsByPhysicalPivot.get(physKey) || [];
+          hasSubsequentInPhysicalPivot = allPhysEvents.some(
+            (pe) => pe.id !== ultimo.id && getStart(pe) >= fimUltimo
+          );
+        }
+
+        if (!hasSubsequentInPhysicalPivot) {
+          semFuturoMap.set(unit.id, {
+            apos_data: fimUltimo,
+            ultima_cultura: ultimo.cultura_nome,
+          });
+        }
+      }
+    }
+
+    return { eventsMap, freeMap, conflictMap, semFuturoMap, eventLanesMap, unitTotalLanesMap, groupedEventIdsMap };
+  }, [calendarData.events, (calendarData as any)?.dias_tolerancia_sobreposicao, planningUnits]);
+
+  // Utilitário para posicionamento percentual no Gantt
+  const calculateBarPosition = (startDateStr: string, endDateStr: string, minWidthPercent = 0.5) => {
+    const start = new Date(startDateStr + "T00:00:00");
+    const end = new Date(endDateStr + "T00:00:00");
+
+    if (end < windowStart || start > windowEnd) {
+      return null;
+    }
+
+    const effectiveStart = start < windowStart ? windowStart : start;
+    const effectiveEnd = end > windowEnd ? windowEnd : end;
+
+    const daysFromStart = Math.max(
+      0,
+      Math.round((effectiveStart.getTime() - windowStart.getTime()) / (1000 * 60 * 60 * 24))
+    );
+    const durationDays = Math.max(
+      1,
+      Math.round((effectiveEnd.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24))
+    );
+
+    const leftPercent = (daysFromStart / totalWindowDays) * 100;
+    const widthPercent = (durationDays / totalWindowDays) * 100;
+
+    return {
+      left: `${Math.max(0, leftPercent)}%`,
+      width: `${Math.max(minWidthPercent, Math.min(100 - leftPercent, widthPercent))}%`,
+      leftPercent,
+      widthPercent,
+      actualDays: Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+    };
+  };
+
+  const handleOpenPlanDetail = async (planId: string) => {
+    if (planId.startsWith("inherited-")) return;
+    try {
+      const groupedIds = timelineByUnit.groupedEventIdsMap?.get(planId) || [planId];
+      const plans = await Promise.all(groupedIds.map((id) => api.getPlan(id)));
+      if (plans.length > 0 && plans[0]) {
+        setSelectedPlanForDetail(plans[0]);
+        setSelectedRelatedPlans(plans);
+        setDetailModalOpen(true);
+      }
+    } catch {
+      // Ignora erro de rede
+    }
+  };
+
+  return (
+    <div className="space-y-4 w-full">
+      {/* Barra de Controles e Filtros do Gantt */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
+              <CalendarDays className="size-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-foreground">
+                  Planejamento dos Pivôs
+                </h3>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Cronograma operacional consolidado por talhão, janelas livres entre ciclos e períodos sem planejamento futuro
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Seletor de Horizonte de Meses */}
+            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+              {([3, 6, 12, 24] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setHorizonMonths(m)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all ${
+                    horizonMonths === m
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {m} meses
+                </button>
+              ))}
+            </div>
+
+            {/* Navegação Temporal: Mover no Tempo (Mês a Mês ou Data Direta) */}
+            <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleShiftMonth(-1)}
+                className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="Voltar 1 mês na data de referência"
+              >
+                <ChevronLeft className="size-3.5" />
+                <span className="hidden sm:inline">-1 Mês</span>
+              </Button>
+
+              <div className="flex items-center gap-1.5 px-2 border-x border-border/60">
+                <History className={`size-3.5 ${isTimeTravelActive ? "text-amber-500" : "text-primary"} shrink-0`} />
+                <input
+                  type="text"
+                  value={manualDateText}
+                  onChange={(e) => handleManualDateChange(e.target.value)}
+                  onBlur={handleManualDateBlur}
+                  onKeyDown={handleManualDateKeyDown}
+                  placeholder="DD/MM/AAAA"
+                  maxLength={10}
+                  className="w-[84px] h-6 bg-transparent text-[11px] font-bold text-foreground focus:outline-none focus:bg-muted/30 focus:ring-1 focus:ring-primary/40 rounded px-1 font-mono tracking-tight"
+                  title="Data de Referência - Digite manualmente (DD/MM/AAAA) ou use o calendário"
+                />
+                <button
+                  type="button"
+                  onClick={() => datePickerRef.current?.showPicker?.() || datePickerRef.current?.click()}
+                  className="p-0.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  title="Abrir seletor de calendário"
+                >
+                  <Calendar className="size-3.5" />
+                </button>
+                <input
+                  ref={datePickerRef}
+                  type="date"
+                  value={effectiveRefDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      handleUpdateReferenceDate(e.target.value);
+                      const target = new Date(e.target.value + "T00:00:00");
+                      if (!isNaN(target.getTime()) && (target < windowStart || target >= windowEnd)) {
+                        setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+                      }
+                    }
+                  }}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleShiftMonth(1)}
+                className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="Avançar 1 mês na data de referência"
+              >
+                <span className="hidden sm:inline">+1 Mês</span>
+                <ChevronRight className="size-3.5" />
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleToday}
+                className={`h-7 px-2 text-xs font-semibold ml-0.5 cursor-pointer ${
+                  !isTimeTravelActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Redefinir para data de Hoje"
+              >
+                Hoje
+              </Button>
+            </div>
+
+            {/* Navegação da Janela do Horizonte */}
+            <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handlePrev}
+                className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Mover janela de visualização para trás"
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleNext}
+                className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                title="Mover janela de visualização para frente"
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+
+            {/* Atualizar */}
+            {showRefreshButton && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  fetchCalendar(true);
+                  loadCatalogsAndBaseEvents();
+                }}
+                disabled={loading}
+                className="h-8 gap-1.5 text-xs"
+                title="Recarregar dados"
+              >
+                <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+            )}
+
+            {/* Novo Planejamento */}
+            {showNewPlanButton && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (onNewPlanClick) {
+                    onNewPlanClick();
+                  } else {
+                    setPlanToEdit(null);
+                    setFormModalOpen(true);
+                  }
+                }}
+                className="h-8 gap-1.5 text-xs font-semibold"
+              >
+                <Plus className="size-3.5" />
+                Novo Planejamento
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-border/60">
+          <SearchableFilterSelect
+            label="Filiais"
+            allLabel="Todas as Filiais com Planejamento"
+            searchPlaceholder="Pesquisar filial por nome..."
+            icon={<Building2 className="size-3.5 text-muted-foreground" />}
+            options={farmOptions}
+            selectedIds={selectedFarms}
+            onChange={setSelectedFarms}
+          />
+
+          <SearchableFilterSelect
+            label="Safras"
+            allLabel="Todas as Safras com Planejamento"
+            searchPlaceholder="Pesquisar safra..."
+            icon={<Calendar className="size-3.5 text-muted-foreground" />}
+            options={seasonOptions}
+            selectedIds={selectedSeasons}
+            onChange={setSelectedSeasons}
+          />
+
+          <SearchableFilterSelect
+            label="Culturas"
+            allLabel="Todas as Culturas com Planejamento"
+            searchPlaceholder="Pesquisar cultura..."
+            icon={<Sprout className="size-3.5 text-muted-foreground" />}
+            options={cropOptions}
+            selectedIds={selectedCrops}
+            onChange={setSelectedCrops}
+          />
+        </div>
+      </div>
+
+      {/* Container Principal do Gantt com Rolagem Vertical/Horizontal e Cabeçalho Fixo */}
+      <TooltipProvider delayDuration={120}>
+      <div className="rounded-xl border border-border bg-card shadow-sm">
+        {loading && planningUnits.length === 0 ? (
+          <div className="py-24 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+            <RefreshCw className="size-5 animate-spin text-primary" />
+            <span>Carregando cronograma de planejamento...</span>
+          </div>
+        ) : planningUnits.length === 0 ? (
+          <div className="py-24 text-center text-xs text-muted-foreground space-y-2">
+            <p className="font-semibold text-foreground text-sm">Nenhuma unidade ou talhão com planejamento encontrado.</p>
+            <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
+          </div>
+        ) : (
+          <div className="overflow-auto max-h-[72vh] rounded-xl select-none w-full">
+            <div className="w-full min-w-[980px]">
+              {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
+              <div className="flex border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
+                {/* Coluna de Identificação da Unidade */}
+                <div className="w-60 shrink-0 p-3 font-bold text-foreground border-r border-border flex items-center justify-between">
+                  <span>Unidade / Talhão</span>
+                  <span className="text-[10px] text-muted-foreground font-normal">Área (ha)</span>
+                </div>
+
+                {/* Meses do Horizonte */}
+                <div className="flex-1 flex relative">
+                  {monthColumns.map((col, idx) => {
+                    const isMonthActive = Boolean(
+                      effectiveRefDate &&
+                      effectiveRefDate.startsWith(`${col.year}-${String(col.month + 1).padStart(2, "0")}`)
+                    );
+
+                    return (
+                      <div
+                        key={idx}
+                        onClick={() => handleMonthClick(col)}
+                        className={`flex-1 p-2.5 text-center font-bold text-[11px] border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
+                          isMonthActive
+                            ? isTimeTravelActive
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
+                              : "bg-primary/15 text-primary border-b-2 border-b-primary font-extrabold shadow-2xs"
+                            : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                        }`}
+                        title={`Clique para ir para ${col.label} e ver o status no Mapa e Gantt`}
+                      >
+                        <div className="flex items-center justify-center gap-1">
+                          <span>{col.label}</span>
+                          {isMonthActive && (
+                            <span
+                              className={`size-1.5 rounded-full ${
+                                isTimeTravelActive ? "bg-amber-500" : "bg-primary"
+                              }`}
+                              title="Mês Atual / Simulado Ativo"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Marcador de topo da Data de Referência / Viagem no Tempo */}
+                  {referenceLineLeftPercent !== null && (
+                    <div
+                      style={{ left: `${referenceLineLeftPercent}%` }}
+                      className="pointer-events-none absolute top-0 bottom-0 z-30 -translate-x-1/2 flex flex-col items-center"
+                    >
+                      <span
+                        className={`px-1.5 py-0.5 rounded-b text-[9px] font-extrabold shadow-sm whitespace-nowrap ${
+                          isTimeTravelActive
+                            ? "bg-amber-500 text-amber-950"
+                            : "bg-primary text-primary-foreground"
+                        }`}
+                      >
+                        {isTimeTravelActive
+                          ? `Simulado: ${effectiveRefDate.split("-").reverse().slice(0, 2).join("/")}`
+                          : "Hoje"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Linhas Agrupadas por Fazenda */}
+              <div className="divide-y divide-border">
+                {unitsByFarm.map((group, gIdx) => (
+                  <div key={gIdx} className="space-y-0">
+                    {/* Header da Fazenda */}
+                    <div className="bg-muted/30 px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border/50">
+                      <Building2 className="size-3.5 text-primary" />
+                      <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
+                      {group.farm?.filial && (
+                        <span className="text-[10px] text-muted-foreground font-normal">
+                          (Filial {group.farm.filial})
+                        </span>
+                      )}
+                      <span className="text-[10px] text-muted-foreground ml-auto font-normal">
+                        {group.units.length} unidade(s)
+                      </span>
+                    </div>
+
+                    {/* Linhas de cada Unidade / Talhão Consolidado */}
+                    {group.units.map((unit) => {
+                      const unitEvents = timelineByUnit.eventsMap.get(unit.id) || [];
+                      const unitFreePeriods = timelineByUnit.freeMap.get(unit.id) || [];
+                      const unitConflicts = timelineByUnit.conflictMap.get(unit.id) || [];
+                      const unitSemFuturo = timelineByUnit.semFuturoMap.get(unit.id);
+
+                      const areaLabel = `${Number(unit.area_ha || 0).toFixed(1)} ha`;
+                      const areaTitle =
+                        unit.areas_por_ciclo.length > 1
+                          ? `Área de referência: ${Number(unit.area_ha || 0).toFixed(1)} ha (variações nos ciclos: ${unit.areas_por_ciclo.map((a) => a.toFixed(1)).join(" / ")} ha)`
+                          : "Área do talhão / pivô";
+
+                      const totalLanes = timelineByUnit.unitTotalLanesMap?.get(unit.id) ?? 1;
+                      const rowMinHeight = totalLanes * 32 + 8;
+
+                      return (
+                        <div
+                          key={unit.id}
+                          style={{ minHeight: `${rowMinHeight}px` }}
+                          className="flex hover:bg-muted/20 transition-colors group relative"
+                        >
+                          {/* Coluna Esquerda da Unidade */}
+                          <div className="w-60 shrink-0 p-3 border-r border-border flex flex-col justify-center bg-card group-hover:bg-muted/10">
+                            <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
+                              <span
+                                className={`size-2 rounded-full ${
+                                  unit.tipo === "PIVO" ? "bg-emerald-500" : "bg-sky-500"
+                                }`}
+                              />
+                              <span className="truncate" title={unit.nome || unit.codigo}>
+                                {unit.nome || unit.codigo}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground font-normal ml-auto shrink-0">
+                                {unit.tipo === "PIVO" ? "Pivô" : "Talhão"}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5 gap-2">
+                              {unit.codigo &&
+                              unit.nome &&
+                              unit.codigo.trim().toLowerCase() !== unit.nome.trim().toLowerCase() ? (
+                                <span className="truncate max-w-[130px] text-[10px] font-mono text-muted-foreground" title={unit.codigo}>
+                                  Cód: {unit.codigo}
+                                </span>
+                              ) : (
+                                <span />
+                              )}
+                              <span className="font-semibold text-foreground shrink-0 ml-auto" title={areaTitle}>
+                                {areaLabel}
+                              </span>
+                            </div>
+                            {(() => {
+                              const subTags = Array.from(
+                                new Set(
+                                  unitEvents
+                                    .map((e) => (e as any)._subTalhaoTag as string | undefined)
+                                    .filter((t): t is string => Boolean(t))
+                                    .map((t) => t.replace(/^PIVO\s+/i, ""))
+                                )
+                              ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+                              if (subTags.length === 0) return null;
+                              return (
+                                <div className="flex items-center gap-1 flex-wrap mt-1">
+                                  {subTags.map((tag) => (
+                                    <span
+                                      key={tag}
+                                      className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25"
+                                    >
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+                          </div>
+
+                          {/* Pista do Gantt (Linha do Tempo) */}
+                          <div
+                            style={{ minHeight: `${rowMinHeight}px` }}
+                            className="flex-1 relative flex items-center"
+                          >
+                            {/* Grid de fundo por mês */}
+                            <div className="absolute inset-0 flex pointer-events-none">
+                              {monthColumns.map((_, idx) => (
+                                <div
+                                  key={idx}
+                                  className="flex-1 border-r border-border/40 last:border-r-0"
+                                />
+                              ))}
+                            </div>
+
+                            {/* Linha vertical da Data de Referência / Viagem no Tempo */}
+                            {referenceLineLeftPercent !== null && (
+                              <div
+                                style={{ left: `${referenceLineLeftPercent}%` }}
+                                className={`pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 -translate-x-1/2 ${
+                                  isTimeTravelActive
+                                    ? "bg-amber-500/80 shadow-[0_0_6px_rgba(245,158,11,0.6)]"
+                                    : "bg-primary/70"
+                                }`}
+                              />
+                            )}
+
+                            {/* BARRAS DE CULTIVO PLANEJADO / REALIZADO (INCLUINDO HERANÇA DE CICLO DO PIVÔ PAI) */}
+                            {unitEvents.map((evt) => {
+                              const pos = calculateBarPosition(evt.data_plantio, evt.data_colheita_prevista, 0.8);
+                              if (!pos) return null;
+
+                              const isInherited = Boolean(evt.is_inherited_from_pivo);
+                              const cropObj = crops.find(
+                                (c) =>
+                                  c.id === evt.cultura_id ||
+                                  c.descricao?.toUpperCase() === evt.cultura_nome?.toUpperCase()
+                              );
+                              const customHex = evt.cultura_cor || cropObj?.cor;
+                              const colors = getCropColors(evt.cultura_nome, customHex);
+                              const cropImg = cropObj?.imagem || evt.cultura_imagem;
+                              const hasRealPlantio = Boolean(evt.data_plantio_real);
+                              const hasRealColheita = Boolean(evt.data_colheita_real);
+
+                              const startEffective = evt.data_plantio_real || evt.data_plantio;
+                              const endEffective = evt.data_colheita_real || evt.data_colheita_prevista;
+                              const isActiveOnRefDate =
+                                !isInherited &&
+                                startEffective <= effectiveRefDate &&
+                                effectiveRefDate <= endEffective;
+
+                              const lane = timelineByUnit.eventLanesMap?.get(evt.id) ?? 0;
+                              const isMultiLane = true;
+
+                              const laneStyle: React.CSSProperties = {
+                                top: `${lane * 32 + 4}px`,
+                                height: "28px",
+                              };
+
+                              return (
+                                <Tooltip key={evt.id}>
+                                  <TooltipTrigger asChild>
+                                    <div
+                                      onClick={() => handleOpenPlanDetail(evt.id)}
+                                      style={{
+                                        left: pos.left,
+                                        width: pos.width,
+                                        ...laneStyle,
+                                        ...(isInherited
+                                          ? {
+                                              backgroundImage:
+                                                "repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(148, 163, 184, 0.14) 6px, rgba(148, 163, 184, 0.14) 12px)",
+                                            }
+                                          : colors.style),
+                                      }}
+                                      className={`absolute z-20 hover:z-30 rounded-md px-2 py-0.5 flex flex-col justify-center transition-all overflow-hidden ${
+                                        isInherited
+                                          ? "border border-dashed border-slate-400/70 bg-slate-100/60 dark:bg-slate-800/35 text-slate-500 dark:text-slate-400 cursor-default"
+                                          : evt.status === "RASCUNHO"
+                                            ? `border-2 border-dashed ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
+                                            : `border ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
+                                      } ${
+                                        isActiveOnRefDate
+                                          ? "ring-2 ring-primary/70 shadow-md"
+                                          : ""
+                                      }`}
+                                    >
+                                  {isMultiLane ? (
+                                    /* Layout compacto para faixas paralelas de culturas simultâneas no pivô */
+                                    <div className="flex items-center justify-between gap-1 leading-none w-full">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {!isInherited && cropImg ? (
+                                          <img
+                                            src={cropImg}
+                                            alt=""
+                                            className="size-3.5 rounded object-cover shrink-0"
+                                          />
+                                        ) : (
+                                          <span
+                                            className={`size-1.5 rounded-full ${
+                                              isInherited ? "bg-slate-400" : colors.dot
+                                            } shrink-0`}
+                                            style={isInherited ? undefined : colors.dotStyle}
+                                          />
+                                        )}
+                                        <span
+                                          className={`font-bold text-[10.5px] truncate ${
+                                            isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
+                                          }`}
+                                          style={isInherited ? undefined : colors.textStyle}
+                                        >
+                                          {evt.cultura_nome}
+                                        </span>
+                                        {evt.ciclo_descricao && (
+                                          <span className="hidden xl:inline-flex items-center px-1 py-0.2 rounded text-[7.5px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
+                                            {evt.ciclo_descricao}
+                                          </span>
+                                        )}
+                                        {evt.area_planejada_ha && (
+                                          <span className="text-[9px] font-medium text-muted-foreground shrink-0 hidden sm:inline">
+                                            · {Number(evt.area_planejada_ha).toFixed(0)} ha
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
+                                        {pos.actualDays}d
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      {/* Rótulo da Cultura, Ciclo e Duração */}
+                                      <div className="flex items-center justify-between gap-1 leading-none">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          {!isInherited && cropImg ? (
+                                            <img
+                                              src={cropImg}
+                                              alt=""
+                                              className="size-3.5 rounded object-cover shrink-0"
+                                            />
+                                          ) : (
+                                            <span
+                                              className={`size-1.5 rounded-full ${
+                                                isInherited ? "bg-slate-400" : colors.dot
+                                              } shrink-0`}
+                                              style={isInherited ? undefined : colors.dotStyle}
+                                            />
+                                          )}
+                                          <span
+                                            className={`font-bold text-[11px] truncate ${
+                                              isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
+                                            }`}
+                                            style={isInherited ? undefined : colors.textStyle}
+                                          >
+                                            {evt.cultura_nome}
+                                          </span>
+                                          {!isInherited && evt.ciclo_descricao && (
+                                            <span className="hidden sm:inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
+                                              {evt.ciclo_descricao}
+                                            </span>
+                                          )}
+                                          {(evt as any).parceiro_nome && !isInherited && (
+                                            <span
+                                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 shrink-0"
+                                              title={`Parceiro: ${(evt as any).parceiro_nome}`}
+                                            >
+                                              {((evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo) ? (
+                                                <img
+                                                  src={(evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo}
+                                                  alt=""
+                                                  className="size-2 rounded object-contain shrink-0"
+                                                />
+                                              ) : (
+                                                <Handshake className="size-2" />
+                                              )}
+                                              {(evt as any).parceiro_nome}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {!isInherited && (
+                                          <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
+                                            {pos.actualDays}d
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {/* Intervalo de Datas, Área e Marco Realizado */}
+                                      <div className="flex items-center justify-between text-[9px] text-muted-foreground mt-0.5 leading-none gap-1">
+                                        <span className="truncate">
+                                          {isInherited
+                                            ? `Área integrada ao ${unit.pivo_fisico_codigo || "pivô"} no ${
+                                                evt.ciclo_descricao || "ciclo anterior"
+                                              } (até ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""})`
+                                            : `${evt.data_plantio ? isoToBR(evt.data_plantio) : ""} → ${
+                                                evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""
+                                              }${
+                                                evt.area_planejada_ha
+                                                  ? ` · ${Number(evt.area_planejada_ha).toFixed(0)} ha`
+                                                  : ""
+                                              }`}
+                                        </span>
+                                        {!isInherited && hasRealPlantio && (
+                                          <span
+                                            className="rounded bg-emerald-600/20 px-1 py-0.2 text-[9px] font-bold text-emerald-700 dark:text-emerald-300"
+                                            title={`Plantio Real: ${evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : ""}`}
+                                          >
+                                            ✓ Real
+                                          </span>
+                                        )}
+                                      </div>
+                                    </>
+                                  )}
+                                    </div>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="top"
+                                    sideOffset={6}
+                                    className="p-0 bg-popover text-popover-foreground border border-border shadow-xl rounded-xl overflow-hidden min-w-[240px] max-w-[300px]"
+                                  >
+                                    {isInherited ? (
+                                      <div className="p-3 space-y-1.5 text-xs">
+                                        <div className="font-bold text-foreground">
+                                          {unit.codigo} · {evt.cultura_nome}
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                          Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(evt.data_plantio)} a {isoToBR(evt.data_colheita_prevista)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
+                                        </p>
+                                      </div>
+                                    ) : (
+                                      <div className="p-3 space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            {cropImg ? (
+                                              <img
+                                                src={cropImg}
+                                                alt=""
+                                                className="size-6 rounded-md object-cover border border-border shrink-0"
+                                              />
+                                            ) : (
+                                              <span
+                                                className={`size-3 rounded-full shrink-0 ${colors.dot}`}
+                                                style={colors.dotStyle}
+                                              />
+                                            )}
+                                            <div className="min-w-0">
+                                              <div className="font-bold text-xs text-foreground truncate">
+                                                {evt.cultura_nome}
+                                              </div>
+                                              <div className="text-[10px] text-muted-foreground truncate">
+                                                {unit.nome || unit.codigo}
+                                                {evt.safra_nome ? ` · Safra ${evt.safra_nome}` : ""}
+                                                {evt.ciclo_descricao ? ` · ${evt.ciclo_descricao}` : ""}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <span className="px-1.5 py-0.5 rounded-md bg-muted text-[9.5px] font-semibold text-foreground shrink-0 border border-border/60">
+                                            {evt.status_display}
+                                          </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-border/60 text-[11px]">
+                                          <div className="rounded-md bg-muted/40 px-2 py-1">
+                                            <span className="text-[9.5px] text-muted-foreground block">Área</span>
+                                            <span className="font-bold text-foreground">
+                                              {Number(evt.area_planejada_ha || 0).toFixed(2)} ha
+                                            </span>
+                                          </div>
+                                          <div className="rounded-md bg-muted/40 px-2 py-1">
+                                            <span className="text-[9.5px] text-muted-foreground block">Duração</span>
+                                            <span className="font-bold text-foreground">
+                                              {pos.actualDays} dias
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        <div className="space-y-1 text-[10.5px]">
+                                          <div className="flex items-center justify-between text-muted-foreground">
+                                            <span>Previsto:</span>
+                                            <span className="font-semibold text-foreground">
+                                              {isoToBR(evt.data_plantio)} → {isoToBR(evt.data_colheita_prevista)}
+                                            </span>
+                                          </div>
+                                          {(hasRealPlantio || hasRealColheita) && (
+                                            <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
+                                              <span>Realizado:</span>
+                                              <span className="font-semibold">
+                                                {hasRealPlantio && evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : "—"} → {hasRealColheita && evt.data_colheita_real ? isoToBR(evt.data_colheita_real) : "—"}
+                                              </span>
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        {(timelineByUnit.groupedEventIdsMap?.get(evt.id)?.length ?? 1) > 1 && (
+                                          <div className="text-[10px] font-medium text-primary pt-1 border-t border-border/50">
+                                            {timelineByUnit.groupedEventIdsMap.get(evt.id)!.length} variedades agrupadas · clique para detalhar
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </TooltipContent>
+                                </Tooltip>
+                              );
+                            })}
+
+                            {/* FAIXAS DE PERÍODO LIVRE (JANELAS LIVRES ENTRE CICLOS) */}
+                            {unitFreePeriods.map((fp) => {
+                              const pos = calculateBarPosition(fp.start, fp.end, 0);
+                              if (!pos) return null;
+
+                              const wp = pos.widthPercent ?? 0;
+                              const isWide = wp >= 5.5;
+                              const isMedium = wp >= 1.8 && !isWide;
+
+                              return (
+                                <div
+                                  key={fp.id}
+                                  style={{ left: pos.left, width: pos.width }}
+                                  className="absolute top-2 bottom-2 z-10 hover:z-30 group/fp cursor-default flex items-center justify-center"
+                                >
+                                  {/* Faixa visual da janela livre (cinza neutro discreto) */}
+                                  <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
+                                    {fp.dias_livres >= 20 && isWide ? (
+                                      <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
+                                        <span>Livre ({fp.dias_livres}d)</span>
+                                      </span>
+                                    ) : fp.dias_livres >= 20 && isMedium ? (
+                                      <span className="text-[9.5px] font-semibold whitespace-nowrap">
+                                        {fp.dias_livres}d
+                                      </span>
+                                    ) : null}
+                                  </div>
+
+                                  {/* Tooltip flutuante superior no hover para visualização completa */}
+                                  <div className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover/fp:flex items-center gap-1.5 rounded-md bg-zinc-900/95 dark:bg-zinc-100/95 text-zinc-100 dark:text-zinc-900 text-[10px] font-bold px-2.5 py-1 shadow-lg border border-zinc-700/50 z-50 whitespace-nowrap">
+                                    <Clock className="size-3 shrink-0 text-emerald-400 dark:text-emerald-600" />
+                                    <span>
+                                      JANELA LIVRE ({fp.dias_livres} dias) · {fp.start ? isoToBR(fp.start) : ""} a{" "}
+                                      {fp.end ? isoToBR(fp.end) : ""}
+                                    </span>
+                                    {fp.cultura_anterior && fp.cultura_proxima && (
+                                      <span className="text-zinc-400 dark:text-zinc-500 font-normal ml-0.5">
+                                        ({fp.cultura_anterior} → {fp.cultura_proxima})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {/* FAIXAS DE CONFLITO / SOBREPOSIÇÃO */}
+                            {unitConflicts.map((conf) => {
+                              const pos = calculateBarPosition(conf.start, conf.end, 0.4);
+                              if (!pos) return null;
+
+                              const wp = pos.widthPercent ?? 0;
+                              const isWide = wp >= 6;
+
+                              return (
+                                <div
+                                  key={conf.id}
+                                  style={{ left: pos.left, width: pos.width }}
+                                  className="absolute top-1 bottom-1 z-30 group/conf cursor-default"
+                                >
+                                  <div className="w-full h-full rounded border-2 border-rose-500 bg-rose-500/30 px-1 flex items-center justify-center text-[10px] font-bold text-rose-700 dark:text-rose-300 animate-pulse shadow-sm overflow-hidden whitespace-nowrap">
+                                    <span className="flex items-center gap-1 shrink-0">
+                                      <AlertTriangle className="size-3 text-rose-600 shrink-0" />
+                                      {isWide ? (
+                                        <span>CONFLITO ({conf.dias_sobreposicao}d)</span>
+                                      ) : (
+                                        <span>{conf.dias_sobreposicao}d</span>
+                                      )}
+                                    </span>
+                                  </div>
+
+                                  {/* Tooltip flutuante de conflito no hover */}
+                                  <div className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover/conf:flex items-center gap-1.5 rounded-md bg-rose-950/95 text-rose-100 text-[10px] font-bold px-2 py-1 shadow-lg border border-rose-700 z-50 whitespace-nowrap">
+                                    <AlertTriangle className="size-3 shrink-0 text-rose-400" />
+                                    <span>
+                                      CONFLITO ({conf.dias_sobreposicao} dias) ·{" "}
+                                      {conf.mensagem || `${conf.cultura_anterior} e ${conf.cultura_proxima}`}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {/* MARCADOR DE SEM PLANEJAMENTO FUTURO */}
+                            {unitSemFuturo &&
+                              (() => {
+                                const pos = calculateBarPosition(unitSemFuturo.apos_data, unitSemFuturo.apos_data);
+                                if (!pos) return null;
+
+                                return (
+                                  <div
+                                    style={{ left: pos.left }}
+                                    className="absolute top-3 bottom-3 z-0 flex items-center pl-1.5 text-[9px] text-muted-foreground/60 italic pointer-events-none whitespace-nowrap"
+                                  >
+                                    <span>• Sem planejamento futuro</span>
+                                  </div>
+                                );
+                              })()}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      </TooltipProvider>
+
+      {/* Modais de Ação Integrados */}
+      {selectedPlanForDetail && (
+        <PlanDetailModal
+          isOpen={detailModalOpen}
+          plan={selectedPlanForDetail}
+          relatedPlans={selectedRelatedPlans}
+          crops={crops}
+          onClose={() => setDetailModalOpen(false)}
+          onEdit={(plan) => {
+            setDetailModalOpen(false);
+            setPlanToEdit(plan);
+            setFormModalOpen(true);
+          }}
+          onTransitionStatus={() => {
+            setDetailModalOpen(false);
+            fetchCalendar(true);
+            loadCatalogsAndBaseEvents();
+          }}
+        />
+      )}
+
+      {formModalOpen && (
+        <PlanFormModal
+          isOpen={formModalOpen}
+          planToEdit={planToEdit}
+          onClose={() => setFormModalOpen(false)}
+          onSuccess={() => {
+            fetchCalendar(true);
+            loadCatalogsAndBaseEvents();
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,745 @@
+import { useEffect, useMemo, useState } from "react";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CalendarX2,
+  CheckCircle2,
+  Edit3,
+  RefreshCw,
+  Search,
+  Sprout,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  api,
+  type CropPlanStatus,
+  type PlanDateAlertCode,
+  type PlanDateAlertItem,
+} from "@/services/api";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+function formatDateBR(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const parts = iso.slice(0, 10).split("-");
+  if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return iso;
+}
+
+const ALERT_META: Record<
+  PlanDateAlertCode,
+  { label: string; className: string }
+> = {
+  SEM_PREVISAO_COLHEITA: {
+    label: "Sem previsão de colheita",
+    className:
+      "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30",
+  },
+  SEM_PLANTIO_REAL: {
+    label: "Plantio sem data real",
+    className:
+      "bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30",
+  },
+  SEM_COLHEITA_REAL: {
+    label: "Colheita sem data real",
+    className:
+      "bg-orange-500/15 text-orange-800 dark:text-orange-300 border-orange-500/30",
+  },
+  RASCUNHO_NA_DATA_PLANTIO: {
+    label: "Ainda em rascunho",
+    className:
+      "bg-slate-500/15 text-slate-800 dark:text-slate-300 border-slate-500/30",
+  },
+  NAO_FINALIZADO: {
+    label: "Pendente de finalização",
+    className:
+      "bg-purple-500/15 text-purple-800 dark:text-purple-300 border-purple-500/30",
+  },
+  SEM_CICLO: {
+    label: "Sem ciclo vinculado",
+    className:
+      "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30",
+  },
+};
+
+export function PlanningAlertsView() {
+  const queryClient = useQueryClient();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [tipoFiltro, setTipoFiltro] = useState<string>("TODOS");
+  const [fazendaFiltro, setFazendaFiltro] = useState<string>("TODAS");
+
+  const [editingItem, setEditingItem] = useState<PlanDateAlertItem | null>(null);
+  const [formColheitaPrevista, setFormColheitaPrevista] = useState("");
+  const [formPlantioReal, setFormPlantioReal] = useState("");
+  const [formColheitaReal, setFormColheitaReal] = useState("");
+  const [formStatus, setFormStatus] = useState<CropPlanStatus>("PLANEJADO");
+  const [formCicloId, setFormCicloId] = useState<string>("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["plan-date-alerts"],
+    queryFn: () => api.getPlanDateAlerts(),
+  });
+
+  const { data: cycles = [] } = useQuery({
+    queryKey: ["ciclos"],
+    queryFn: () => api.getCiclos({ ativo: true }).catch(() => []),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (payload: {
+      id: string;
+      data_colheita_prevista?: string | null;
+      data_plantio_real?: string | null;
+      data_colheita_real?: string | null;
+      status?: CropPlanStatus;
+      ciclo?: string | null;
+    }) => {
+      const { id, ...body } = payload;
+      return api.updatePlan(id, body as any);
+    },
+    onSuccess: () => {
+      toast.success("Planejamento atualizado com sucesso!");
+      setEditingItem(null);
+      queryClient.invalidateQueries({ queryKey: ["plan-date-alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["planos"] });
+      queryClient.invalidateQueries({ queryKey: ["planos-gantt"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao atualizar datas do planejamento.");
+    },
+  });
+
+  const itens = data?.itens ?? [];
+  const resumo = data?.resumo ?? {
+    total: 0,
+    sem_previsao_colheita: 0,
+    sem_plantio_real: 0,
+    sem_colheita_real: 0,
+    rascunho_na_data_plantio: 0,
+    nao_finalizado: 0,
+  };
+
+  const fazendasDisponiveis = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of itens) {
+      if (item.fazenda_id && item.fazenda_nome) {
+        map.set(item.fazenda_id, item.fazenda_nome);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [itens]);
+
+  const filteredItens = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return itens.filter((item) => {
+      if (
+        tipoFiltro !== "TODOS" &&
+        !item.alertas.includes(tipoFiltro as PlanDateAlertCode)
+      ) {
+        return false;
+      }
+      if (fazendaFiltro !== "TODAS" && item.fazenda_id !== fazendaFiltro) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        item.fazenda_nome,
+        item.pivo_talhao_codigo,
+        item.talhao_codigo,
+        item.cultura_nome,
+        item.variedade_descricao,
+        item.safra_nome,
+        item.ciclo_descricao,
+        item.id_externo,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [itens, tipoFiltro, fazendaFiltro, searchTerm]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [tipoFiltro, fazendaFiltro, searchTerm]);
+
+  const totalPages = Math.ceil(filteredItens.length / pageSize) || 1;
+  const paginatedItens = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredItens.slice(start, start + pageSize);
+  }, [filteredItens, currentPage, pageSize]);
+
+  const openEditModal = (item: PlanDateAlertItem) => {
+    setEditingItem(item);
+    setFormColheitaPrevista(item.data_colheita_prevista ?? "");
+    setFormPlantioReal(item.data_plantio_real ?? "");
+    setFormColheitaReal(item.data_colheita_real ?? "");
+    setFormStatus(item.status || "PLANEJADO");
+    setFormCicloId(item.ciclo_id ?? "");
+  };
+
+  const handleSaveDates = () => {
+    if (!editingItem) return;
+    updateMutation.mutate({
+      id: editingItem.id,
+      data_colheita_prevista: formColheitaPrevista || null,
+      data_plantio_real: formPlantioReal || null,
+      data_colheita_real: formColheitaReal || null,
+      status: formStatus,
+      ...(editingItem.alertas.includes("SEM_CICLO")
+        ? { ciclo: formCicloId || null }
+        : {}),
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Cards de Resumo (clicáveis para filtrar) */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("TODOS")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "TODOS"
+              ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Total de Pendências
+            </span>
+            <AlertTriangle className="size-4 text-primary" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-foreground">
+            {resumo.total}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Planejamentos com datas incompletas
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("SEM_PREVISAO_COLHEITA")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "SEM_PREVISAO_COLHEITA"
+              ? "border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Sem Previsão de Colheita
+            </span>
+            <CalendarX2 className="size-4 text-amber-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-amber-600 dark:text-amber-400">
+            {resumo.sem_previsao_colheita}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Planos sem data prevista de colheita
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("SEM_PLANTIO_REAL")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "SEM_PLANTIO_REAL"
+              ? "border-rose-500 bg-rose-500/10 ring-1 ring-rose-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Plantio s/ Data Real
+            </span>
+            <Sprout className="size-4 text-rose-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-rose-600 dark:text-rose-400">
+            {resumo.sem_plantio_real}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Plantio previsto já passou sem data real
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("SEM_COLHEITA_REAL")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "SEM_COLHEITA_REAL"
+              ? "border-orange-500 bg-orange-500/10 ring-1 ring-orange-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Colheita s/ Data Real
+            </span>
+            <CalendarClock className="size-4 text-orange-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-orange-600 dark:text-orange-400">
+            {resumo.sem_colheita_real}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Colheita prevista já passou sem data real
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("RASCUNHO_NA_DATA_PLANTIO")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "RASCUNHO_NA_DATA_PLANTIO"
+              ? "border-slate-500 bg-slate-500/10 ring-1 ring-slate-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Rascunho no Plantio
+            </span>
+            <AlertTriangle className="size-4 text-slate-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-slate-700 dark:text-slate-300">
+            {resumo.rascunho_na_data_plantio ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Chegou na data de plantio e segue rascunho
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("NAO_FINALIZADO")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "NAO_FINALIZADO"
+              ? "border-purple-500 bg-purple-500/10 ring-1 ring-purple-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Sem Finalizar
+            </span>
+            <CheckCircle2 className="size-4 text-purple-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
+            {resumo.nao_finalizado ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Colheita passou e status não finalizado
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("SEM_CICLO")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "SEM_CICLO"
+              ? "border-sky-500 bg-sky-500/10 ring-1 ring-sky-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Sem Ciclo
+            </span>
+            <AlertTriangle className="size-4 text-sky-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-sky-600 dark:text-sky-400">
+            {resumo.sem_ciclo ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Planejamentos sem ciclo vinculado
+          </p>
+        </button>
+      </div>
+
+      {/* Barra de Filtros */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar pivô, fazenda, cultura, ID externo..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+
+          <Select value={fazendaFiltro} onValueChange={setFazendaFiltro}>
+            <SelectTrigger className="w-full sm:w-[220px]">
+              <SelectValue placeholder="Todas as fazendas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="TODAS">Todas as fazendas</SelectItem>
+              {fazendasDisponiveis.map(([id, nome]) => (
+                <SelectItem key={id} value={id}>
+                  {nome}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={tipoFiltro} onValueChange={setTipoFiltro}>
+            <SelectTrigger className="w-full sm:w-[240px]">
+              <SelectValue placeholder="Todos os alertas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="TODOS">Todos os alertas</SelectItem>
+              <SelectItem value="SEM_PREVISAO_COLHEITA">
+                Sem previsão de colheita
+              </SelectItem>
+              <SelectItem value="SEM_PLANTIO_REAL">
+                Plantio sem data real
+              </SelectItem>
+              <SelectItem value="SEM_COLHEITA_REAL">
+                Colheita sem data real
+              </SelectItem>
+              <SelectItem value="RASCUNHO_NA_DATA_PLANTIO">
+                Ainda em rascunho
+              </SelectItem>
+              <SelectItem value="NAO_FINALIZADO">
+                Pendente de finalização
+              </SelectItem>
+              <SelectItem value="SEM_CICLO">
+                Sem ciclo vinculado
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="gap-2 shrink-0"
+        >
+          <RefreshCw className={`size-4 ${isFetching ? "animate-spin" : ""}`} />
+          Atualizar
+        </Button>
+      </div>
+
+      {/* Lista de Alertas */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        {isLoading ? (
+          <div className="p-8 text-center text-sm text-muted-foreground">
+            Carregando alertas de planejamento...
+          </div>
+        ) : filteredItens.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 p-10 text-center">
+            <CheckCircle2 className="size-10 text-emerald-500" />
+            <p className="text-sm font-semibold text-foreground">
+              Nenhuma pendência de datas encontrada
+            </p>
+            <p className="text-xs text-muted-foreground max-w-md">
+              Todos os planejamentos filtrados possuem previsão de colheita e
+              datas reais preenchidas conforme o cronograma.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <DataTablePagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              pageSize={pageSize}
+              totalItems={filteredItens.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              itemName="alerta(s)"
+              position="top"
+            />
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3">Fazenda / Pivô</th>
+                  <th className="px-4 py-3">Cultura / Safra</th>
+                  <th className="px-4 py-3">Plantio Prev.</th>
+                  <th className="px-4 py-3">Colheita Prev.</th>
+                  <th className="px-4 py-3">Plantio Real</th>
+                  <th className="px-4 py-3">Colheita Real</th>
+                  <th className="px-4 py-3">Alertas</th>
+                  <th className="px-4 py-3 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {paginatedItens.map((item) => (
+                  <tr
+                    key={item.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-foreground">
+                        {item.pivo_talhao_codigo || item.talhao_codigo || "—"}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {item.fazenda_nome || "Sem fazenda"}
+                        {item.id_externo ? ` · Ext: ${item.id_externo}` : ""}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-foreground">
+                        {item.cultura_nome}
+                        {item.variedade_descricao
+                          ? ` (${item.variedade_descricao})`
+                          : ""}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {item.safra_nome}
+                        {item.ciclo_descricao ? ` · ${item.ciclo_descricao}` : ""}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap font-medium">
+                      {formatDateBR(item.data_plantio)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {item.data_colheita_prevista ? (
+                        <span className="font-medium">
+                          {formatDateBR(item.data_colheita_prevista)}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-amber-600 dark:text-amber-400">
+                          Não informada
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {item.data_plantio_real ? (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                          {formatDateBR(item.data_plantio_real)}
+                        </span>
+                      ) : item.alertas.includes("SEM_PLANTIO_REAL") ? (
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">
+                          Pendente
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {item.data_colheita_real ? (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                          {formatDateBR(item.data_colheita_real)}
+                        </span>
+                      ) : item.alertas.includes("SEM_COLHEITA_REAL") ? (
+                        <span className="font-semibold text-orange-600 dark:text-orange-400">
+                          Pendente
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {item.alertas.map((code) => {
+                          const meta = ALERT_META[code];
+                          return (
+                            <Badge
+                              key={code}
+                              variant="outline"
+                              className={`text-[10px] font-semibold ${meta.className}`}
+                            >
+                              {meta.label}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEditModal(item)}
+                        className="h-7 gap-1.5 text-xs"
+                      >
+                        <Edit3 className="size-3.5" />
+                        Editar
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <DataTablePagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              pageSize={pageSize}
+              totalItems={filteredItens.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+              itemName="alerta(s)"
+              position="bottom"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Modal de Edição Focada nas Pendências */}
+      <Dialog
+        open={Boolean(editingItem)}
+        onOpenChange={(open) => {
+          if (!open) setEditingItem(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Editar Pendências do Planejamento</DialogTitle>
+            <DialogDescription>
+              {editingItem
+                ? `${editingItem.pivo_talhao_codigo || editingItem.talhao_codigo} · ${editingItem.cultura_nome} (${editingItem.fazenda_nome})`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {editingItem && (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between">
+                <span>
+                  Plantio Previsto:{" "}
+                  <strong className="text-foreground">
+                    {formatDateBR(editingItem.data_plantio)}
+                  </strong>
+                </span>
+                <span>
+                  Colheita Prev.:{" "}
+                  <strong className="text-foreground">
+                    {formatDateBR(editingItem.data_colheita_prevista)}
+                  </strong>
+                </span>
+              </div>
+
+              {editingItem.alertas.includes("SEM_PREVISAO_COLHEITA") && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="alert-colheita-prevista">
+                    Previsão de Colheita
+                  </Label>
+                  <Input
+                    id="alert-colheita-prevista"
+                    type="date"
+                    value={formColheitaPrevista}
+                    onChange={(e) => setFormColheitaPrevista(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {editingItem.alertas.includes("SEM_PLANTIO_REAL") && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="alert-plantio-real">Data Real de Plantio</Label>
+                  <Input
+                    id="alert-plantio-real"
+                    type="date"
+                    value={formPlantioReal}
+                    onChange={(e) => setFormPlantioReal(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {editingItem.alertas.includes("SEM_COLHEITA_REAL") && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="alert-colheita-real">Data Real de Colheita</Label>
+                  <Input
+                    id="alert-colheita-real"
+                    type="date"
+                    value={formColheitaReal}
+                    onChange={(e) => setFormColheitaReal(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {(editingItem.alertas.includes("RASCUNHO_NA_DATA_PLANTIO") ||
+                editingItem.alertas.includes("NAO_FINALIZADO")) && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="alert-status">Status do Planejamento</Label>
+                  <Select
+                    value={formStatus}
+                    onValueChange={(val) => setFormStatus(val as CropPlanStatus)}
+                  >
+                    <SelectTrigger id="alert-status">
+                      <SelectValue placeholder="Selecione o status..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="RASCUNHO">Rascunho</SelectItem>
+                      <SelectItem value="PLANEJADO">Planejado</SelectItem>
+                      <SelectItem value="FINALIZADO">Plantado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {editingItem.alertas.includes("SEM_CICLO") && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="alert-ciclo">Ciclo Agrícola</Label>
+                  <Select
+                    value={formCicloId}
+                    onValueChange={(val) => setFormCicloId(val)}
+                  >
+                    <SelectTrigger id="alert-ciclo">
+                      <SelectValue placeholder="Selecione o ciclo..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {cycles.map((c: any) => (
+                        <SelectItem key={c.id} value={String(c.id)}>
+                          {c.descricao}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setEditingItem(null)}
+              disabled={updateMutation.isPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSaveDates}
+              disabled={updateMutation.isPending}
+            >
+              {updateMutation.isPending ? "Salvando..." : "Salvar Alterações"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
