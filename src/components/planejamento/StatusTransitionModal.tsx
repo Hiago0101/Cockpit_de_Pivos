@@ -56,6 +56,8 @@ export function StatusTransitionModal({
         return "Aprovar e Marcar como Planejado";
       case "EM_ANDAMENTO":
         return "Iniciar Execução do Plantio";
+      case "FINALIZADO":
+        return "Marcar como Plantado";
       case "CONCLUIDO":
         return "Finalizar e Concluir Ciclo de Cultivo";
       case "CANCELADO":

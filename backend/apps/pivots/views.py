@@ -3,24 +3,27 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from apps.core.models import AuditLog
+from apps.core.audit import AuditedModelViewSetMixin, registrar_log
 from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove
-from .models import Empresa, Fazenda, Talhao, Pivo
-from .serializers import EmpresaSerializer, FazendaSerializer, TalhaoSerializer, PivoSerializer
+from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao
+from .serializers import EmpresaSerializer, FazendaSerializer, TalhaoSerializer, PivoSerializer, PivoTalhaoSerializer
 
-class EmpresaViewSet(viewsets.ModelViewSet):
+class EmpresaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Empresas e Organizações Agrícolas."""
     queryset = Empresa.objects.all()
     serializer_class = EmpresaSerializer
+    audit_tabela_nome = "Empresa"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
             return [IsAuthenticated()]
         return [IsAdminOrManager()]
 
-class FazendaViewSet(viewsets.ModelViewSet):
+class FazendaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Fazendas e Unidades Agrícolas."""
     queryset = Fazenda.objects.all()
     serializer_class = FazendaSerializer
+    audit_tabela_nome = "Fazenda"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -36,42 +39,9 @@ class FazendaViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(id__in=profile.fazendas.values_list("id", flat=True))
         return qs
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        user = self.request.user if self.request.user.is_authenticated else None
-        AuditLog.objects.create(
-            tabela="Fazenda",
-            entidade_id=str(instance.id),
-            acao="CREATE",
-            detalhes={
-                "nome": instance.nome,
-                "filial": instance.filial,
-                "id_pims": instance.id_pims,
-                "codigo": instance.codigo,
-            },
-            usuario=user,
-        )
-
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        user = self.request.user if self.request.user.is_authenticated else None
-        AuditLog.objects.create(
-            tabela="Fazenda",
-            entidade_id=str(instance.id),
-            acao="UPDATE",
-            detalhes={
-                "nome": instance.nome,
-                "filial": instance.filial,
-                "id_pims": instance.id_pims,
-                "codigo": instance.codigo,
-            },
-            usuario=user,
-        )
-
     def destroy(self, request, *args, **kwargs):
         from django.db.models import ProtectedError
         instance = self.get_object()
-        user = request.user if request.user.is_authenticated else None
 
         # Validação 1: Bloquear exclusão se existirem talhões vinculados
         talhoes_count = instance.talhoes.count()
@@ -98,26 +68,7 @@ class FazendaViewSet(viewsets.ModelViewSet):
             )
 
         try:
-            nome_fazenda = instance.nome
-            filial_fazenda = instance.filial
-            id_pims_fazenda = instance.id_pims
-            codigo_fazenda = instance.codigo
-            entidade_id = str(instance.id)
-
-            instance.delete()
-
-            AuditLog.objects.create(
-                tabela="Fazenda",
-                entidade_id=entidade_id,
-                acao="DELETE",
-                detalhes={
-                    "nome": nome_fazenda,
-                    "filial": filial_fazenda,
-                    "id_pims": id_pims_fazenda,
-                    "codigo": codigo_fazenda,
-                },
-                usuario=user,
-            )
+            self.perform_destroy(instance)
             return Response(status=status.HTTP_204_NO_CONTENT)
         except ProtectedError as pe:
             pivos_nomes = [getattr(obj, "nome", str(obj)) for obj in pe.protected_objects if hasattr(obj, "codigo") or hasattr(obj, "nome")]
@@ -128,7 +79,7 @@ class FazendaViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        except Exception as e:
+        except Exception:
             return Response(
                 {
                     "detail": f"Não é possível excluir a fazenda '{instance.nome}' pois existem registros vinculados a ela. Remova os pivôs e talhões associados primeiro."
@@ -136,12 +87,13 @@ class FazendaViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-class TalhaoViewSet(viewsets.ModelViewSet):
+class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Talhões vinculados às Fazendas."""
     queryset = Talhao.objects.select_related("fazenda").all()
     serializer_class = TalhaoSerializer
     filterset_fields = ["fazenda"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial"]
+    audit_tabela_nome = "Talhao"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -160,60 +112,11 @@ class TalhaoViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
         return qs
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        user = self.request.user if self.request.user.is_authenticated else None
-        AuditLog.objects.create(
-            tabela="Talhao",
-            entidade_id=str(instance.id),
-            acao="CREATE",
-            detalhes={
-                "fazenda_id": str(instance.fazenda_id),
-                "fazenda_nome": instance.fazenda.nome,
-                "codigo": instance.codigo,
-                "descricao": instance.descricao or instance.nome,
-            },
-            usuario=user,
-        )
-
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        user = self.request.user if self.request.user.is_authenticated else None
-        AuditLog.objects.create(
-            tabela="Talhao",
-            entidade_id=str(instance.id),
-            acao="UPDATE",
-            detalhes={
-                "fazenda_id": str(instance.fazenda_id),
-                "fazenda_nome": instance.fazenda.nome,
-                "codigo": instance.codigo,
-                "descricao": instance.descricao or instance.nome,
-            },
-            usuario=user,
-        )
-
     def destroy(self, request, *args, **kwargs):
         from django.db.models import ProtectedError
         instance = self.get_object()
-        user = request.user if request.user.is_authenticated else None
         try:
-            entidade_id = str(instance.id)
-            codigo = instance.codigo
-            descricao = instance.descricao or instance.nome
-            fazenda_nome = instance.fazenda.nome
-            instance.delete()
-
-            AuditLog.objects.create(
-                tabela="Talhao",
-                entidade_id=entidade_id,
-                acao="DELETE",
-                detalhes={
-                    "fazenda_nome": fazenda_nome,
-                    "codigo": codigo,
-                    "descricao": descricao,
-                },
-                usuario=user,
-            )
+            self.perform_destroy(instance)
             return Response(status=status.HTTP_204_NO_CONTENT)
         except ProtectedError as pe:
             pivos_nomes = [getattr(obj, "nome", str(obj)) for obj in pe.protected_objects if hasattr(obj, "codigo") or hasattr(obj, "nome")]
@@ -224,7 +127,7 @@ class TalhaoViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        except Exception as e:
+        except Exception:
             return Response(
                 {
                     "detail": f"Não é possível excluir o talhão '{instance.codigo}' pois existem registros vinculados a ele."
@@ -232,10 +135,63 @@ class TalhaoViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-class PivoViewSet(viewsets.ModelViewSet):
+class PivoTalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+    """Gestão de Pivôs Talhões (subdivisões agronômicas) vinculados às Fazendas e Ciclos."""
+    queryset = PivoTalhao.objects.select_related("fazenda", "pivo_fisico", "ciclo").all()
+    serializer_class = PivoTalhaoSerializer
+    filterset_fields = ["fazenda", "pivo_fisico", "ciclo"]
+    search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial", "id_externo", "id_externo_fisico"]
+    audit_tabela_nome = "PivoTalhao"
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [IsAuthenticated()]
+        return [IsAdminOrManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        fazenda_id = self.request.query_params.get("fazenda")
+        if fazenda_id:
+            qs = qs.filter(fazenda_id=fazenda_id)
+        ciclo_id = self.request.query_params.get("ciclo")
+        if ciclo_id:
+            qs = qs.filter(ciclo_id=ciclo_id)
+        pivo_fisico_id = self.request.query_params.get("pivo_fisico")
+        if pivo_fisico_id:
+            qs = qs.filter(pivo_fisico_id=pivo_fisico_id)
+        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+            profile = getattr(user, "profile", None)
+            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                qs = qs.filter(fazenda__in=profile.fazendas.all())
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": f"Não é possível excluir o pivô talhão '{instance.codigo}' porque existem registros vinculados a ele."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception:
+            return Response(
+                {
+                    "detail": f"Não é possível excluir o pivô talhão '{instance.codigo}' pois existem registros vinculados a ele."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+class PivoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Cadastro, consulta e operação de Pivôs Centrais."""
     queryset = Pivo.objects.select_related("fazenda").filter(ativo=True)
     serializer_class = PivoSerializer
+    audit_tabela_nome = "pivos_pivo"
 
     def get_permissions(self):
         """
@@ -265,34 +221,10 @@ class PivoViewSet(viewsets.ModelViewSet):
             qs = qs.filter(status_operacional=status_op)
         return qs
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        AuditLog.objects.create(
-            tabela="pivos_pivo",
-            entidade_id=str(instance.id),
-            acao="CREATE",
-            detalhes={"codigo": instance.codigo, "nome": instance.nome, "fazenda": str(instance.fazenda_id)},
-            usuario=self.request.user if self.request.user.is_authenticated else None,
-        )
-
-    def perform_update(self, serializer):
-        instance = serializer.save()
-        AuditLog.objects.create(
-            tabela="pivos_pivo",
-            entidade_id=str(instance.id),
-            acao="UPDATE",
-            detalhes={"codigo": instance.codigo, "status": instance.status_operacional, "percentimetro": instance.percentimetro_atual},
-            usuario=self.request.user if self.request.user.is_authenticated else None,
-        )
-
     @action(detail=True, methods=["post"], url_path="comando-rapido")
     def comando_rapido(self, request, pk=None):
         """
         Atualização de estado operacional do pivô no banco de dados.
-        NOTA TÉCNICA E OPERACIONAL:
-        Esta funcionalidade atua estritamente como apontamento/simulação no banco de dados.
-        Não existe integração direta com CLPs ou painéis físicos de pivôs (Zimmatic FieldNET, Valley AgSense).
-        O estado retornado é o 'estado_registrado', e não 'estado_confirmado_hardware'.
         """
         pivo = self.get_object()
         novo_status = request.data.get("status_operacional")
@@ -301,30 +233,40 @@ class PivoViewSet(viewsets.ModelViewSet):
         lamina = request.data.get("lamina_atual_mm")
 
         estado_anterior = pivo.status_operacional
+        percentimetro_ant = pivo.percentimetro_atual
+        sentido_ant = pivo.sentido_rotacao
+        lamina_ant = float(pivo.lamina_atual_mm)
 
-        if novo_status:
+        alteracoes = []
+        if novo_status and novo_status != estado_anterior:
             pivo.status_operacional = novo_status
-        if percentimetro is not None:
+            alteracoes.append({"campo": "status_operacional", "rotulo": "Status Operacional", "de": estado_anterior, "para": novo_status})
+        if percentimetro is not None and int(percentimetro) != percentimetro_ant:
             pivo.percentimetro_atual = int(percentimetro)
-        if sentido:
+            alteracoes.append({"campo": "percentimetro_atual", "rotulo": "Percentímetro (%)", "de": percentimetro_ant, "para": int(percentimetro)})
+        if sentido and sentido != sentido_ant:
             pivo.sentido_rotacao = sentido
-        if lamina is not None:
+            alteracoes.append({"campo": "sentido_rotacao", "rotulo": "Sentido de Rotação", "de": sentido_ant, "para": sentido})
+        if lamina is not None and float(lamina) != lamina_ant:
             pivo.lamina_atual_mm = float(lamina)
+            alteracoes.append({"campo": "lamina_atual_mm", "rotulo": "Lâmina Atual (mm)", "de": lamina_ant, "para": float(lamina)})
 
         pivo.save()
         
-        AuditLog.objects.create(
+        registrar_log(
             tabela="pivos_pivo",
             entidade_id=str(pivo.id),
             acao="COMANDO_RAPIDO_SIMULADO",
-            detalhes={
+            request=request,
+            entidade_nome=str(pivo),
+            alteracoes=alteracoes,
+            detalhes_extras={
                 "modo": "SIMULACAO_INTERNA",
                 "estado_anterior": estado_anterior,
                 "estado_solicitado": novo_status,
                 "percentimetro": percentimetro,
                 "sentido": sentido,
             },
-            usuario=request.user if request.user.is_authenticated else None,
         )
 
         response_data = PivoSerializer(pivo).data

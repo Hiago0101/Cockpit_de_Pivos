@@ -11,7 +11,13 @@ import {
   Dimensions,
   TextInput,
   Alert,
+  LogBox,
 } from "react-native";
+
+LogBox.ignoreLogs([
+  "Encountered an error loading page",
+  "SSL error: The certificate authority is not trusted",
+]);
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   Menu,
@@ -33,6 +39,7 @@ import {
 } from "lucide-react-native";
 import { SyncQueueScreen } from "./src/screens/SyncQueueScreen";
 import { PlanningScreen } from "./src/screens/PlanningScreen";
+import { CockpitScreen } from "./src/screens/CockpitScreen";
 import { FarmsScreen } from "./src/screens/FarmsScreen";
 import { FieldsScreen } from "./src/screens/FieldsScreen";
 import { SeasonsScreen } from "./src/screens/SeasonsScreen";
@@ -218,7 +225,7 @@ function AppContent() {
   if (isInitializing) {
     return (
       <SafeAreaView style={styles.splashContainer}>
-        <StatusBar barStyle="light-content" backgroundColor="#0d281e" />
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
         <ActivityIndicator size="large" color="#10b981" />
         <Text style={styles.splashText}>Cockpit de Pivôs · Carregando...</Text>
       </SafeAreaView>
@@ -228,7 +235,7 @@ function AppContent() {
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="light-content" backgroundColor="#0d281e" />
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
         <LoginScreen onLoginSuccess={handleLoginSuccess} />
       </SafeAreaView>
     );
@@ -236,9 +243,9 @@ function AppContent() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor="#0d281e" />
+      <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
 
-      {/* TOP HEADER MODERNO — DESIGN IDÊNTICO AO NAVEGADOR (Com ícone de 3 traços no topo) */}
+      {/* TOP HEADER MODERNO — DESIGN IDÊNTICO AO NAVEGADOR DO PC */}
       <View style={styles.topHeader}>
         <View style={styles.headerLeft}>
           {/* Botão de 3 traços para abrir o Menu Lateral */}
@@ -248,7 +255,7 @@ function AppContent() {
             activeOpacity={0.7}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Menu size={22} color="#ffffff" strokeWidth={2.2} />
+            <Menu size={20} color="#0f172a" strokeWidth={2.2} />
           </TouchableOpacity>
 
           {/* Marca / Logo Idêntica ao Navegador */}
@@ -266,20 +273,44 @@ function AppContent() {
             </View>
           </TouchableOpacity>
         </View>
+
+        {/* Lado Direito do Cabeçalho: Online + Role Badge + Avatar */}
+        <View style={styles.headerRight}>
+          <View style={styles.onlineStatusBox}>
+            <View style={styles.onlineDot} />
+            <Text style={styles.onlineText}>Online</Text>
+          </View>
+
+          {currentUser && (
+            <View style={styles.roleTag}>
+              <Text style={styles.roleTagText}>{roleDisplay}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={styles.avatarButton}
+            onPress={() => setIsDrawerOpen(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.avatarButtonText}>
+              {(currentUser?.first_name?.[0] || currentUser?.username?.[0] || "U").toUpperCase()}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* CONTEÚDO PRINCIPAL (100% da Altura sem Barra Inferior) */}
       <View style={styles.mainContainer}>
         <View style={styles.screenContainer}>
-          {/* 1. Cockpit: Mapa de Gantt Operacional em Tela Cheia */}
+          {/* 1. Cockpit: Cronograma & Mapa Territorial dos Pivôs + Indicadores */}
           {currentScreen === "cockpit" && (
-            <PlanningScreen
-              initialViewMode="GANTT"
+            <CockpitScreen
               onOpenSync={() => {
                 setPreviousScreen("cockpit");
                 setCurrentScreen("sync_queue");
               }}
               userRole={role}
+              onNavigateToScreen={(screen) => navigateTo(screen as ScreenName)}
             />
           )}
 
@@ -630,7 +661,7 @@ function AppContent() {
                 style={styles.settingsInput}
                 value={customApiUrl}
                 onChangeText={setCustomApiUrl}
-                placeholder="http://192.168.0.15:8000/api/v1"
+                placeholder="http://10.10.0.100:8000/api/v1"
                 placeholderTextColor="#94a3b8"
                 autoCapitalize="none"
               />
@@ -665,7 +696,7 @@ function AppContent() {
               <View style={styles.settingsTipBox}>
                 <Server size={16} color="#64748b" />
                 <Text style={styles.settingsTipText}>
-                  Para uso em celular físico, configure o endereço IP da máquina na rede Wi-Fi local (ex: http://192.168.0.15:8000/api/v1).
+                  Para uso em celular físico, configure o endereço IP da máquina na rede Wi-Fi local (ex: http://10.10.0.100:8000/api/v1).
                 </Text>
               </View>
             </ScrollView>
@@ -679,16 +710,16 @@ function AppContent() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#0d281e",
+    backgroundColor: "#ffffff",
   },
   splashContainer: {
     flex: 1,
-    backgroundColor: "#0d281e",
+    backgroundColor: "#ffffff",
     justifyContent: "center",
     alignItems: "center",
   },
   splashText: {
-    color: "#a7f3d0",
+    color: "#0f172a",
     fontSize: 13,
     marginTop: 14,
     fontWeight: "600",
@@ -698,10 +729,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: "#0d281e",
+    paddingVertical: 10,
+    backgroundColor: "#ffffff",
     borderBottomWidth: 1,
-    borderBottomColor: "#17382b",
+    borderBottomColor: "#e2e8f0",
   },
   headerLeft: {
     flexDirection: "row",
@@ -709,10 +740,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   menuButton: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -725,7 +758,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: "rgba(16, 185, 129, 0.18)",
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(16, 185, 129, 0.25)",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -733,14 +768,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandTitleText: {
-    color: "#ffffff",
+    color: "#0f172a",
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 0.8,
     lineHeight: 15,
   },
   brandSubtitleText: {
-    color: "rgba(255, 255, 255, 0.65)",
+    color: "#64748b",
     fontSize: 9,
     fontWeight: "700",
     letterSpacing: 1.2,
@@ -751,16 +786,33 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  onlineStatusBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginRight: 2,
+  },
+  onlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: "#10b981",
+  },
+  onlineText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#64748b",
+  },
   roleTag: {
-    backgroundColor: "rgba(16, 185, 129, 0.16)",
-    borderColor: "rgba(16, 185, 129, 0.35)",
+    backgroundColor: "rgba(16, 185, 129, 0.10)",
+    borderColor: "rgba(16, 185, 129, 0.3)",
     borderWidth: 1,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 5,
+    borderRadius: 6,
   },
   roleTagText: {
-    color: "#34d399",
+    color: "#059669",
     fontSize: 10,
     fontWeight: "800",
   },
@@ -779,7 +831,7 @@ const styles = StyleSheet.create({
   },
   mainContainer: {
     flex: 1,
-    backgroundColor: "#f8fafc",
+    backgroundColor: "#f8faf9",
   },
   screenContainer: {
     flex: 1,
@@ -799,9 +851,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: width * 0.82,
     maxWidth: 320,
-    backgroundColor: "#0d281e",
+    backgroundColor: "#132a22",
     borderRightWidth: 1,
-    borderRightColor: "#1a3a2e",
+    borderRightColor: "#1d3d32",
     flexDirection: "column",
   },
   drawerHeader: {
@@ -811,7 +863,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#17382b",
+    borderBottomColor: "#1d3d32",
   },
   drawerBrandGroup: {
     flexDirection: "row",
@@ -822,7 +874,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 8,
-    backgroundColor: "rgba(16, 185, 129, 0.2)",
+    backgroundColor: "rgba(16, 185, 129, 0.25)",
     justifyContent: "center",
     alignItems: "center",
   },
@@ -833,7 +885,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   drawerBrandSubtitle: {
-    color: "rgba(16, 185, 129, 0.9)",
+    color: "rgba(255, 255, 255, 0.65)",
     fontSize: 9,
     fontWeight: "700",
     letterSpacing: 1.5,
@@ -852,7 +904,7 @@ const styles = StyleSheet.create({
     padding: 16,
     backgroundColor: "rgba(255, 255, 255, 0.04)",
     borderBottomWidth: 1,
-    borderBottomColor: "#17382b",
+    borderBottomColor: "#1d3d32",
   },
   drawerUserAvatar: {
     width: 44,
@@ -897,7 +949,7 @@ const styles = StyleSheet.create({
   drawerSectionLabel: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#475569",
+    color: "#6b9080",
     letterSpacing: 1.2,
     paddingHorizontal: 20,
     marginTop: 14,
@@ -911,7 +963,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   drawerItemActive: {
-    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    backgroundColor: "rgba(16, 185, 129, 0.18)",
     borderLeftWidth: 3,
     borderLeftColor: "#10b981",
   },
@@ -924,7 +976,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   drawerItemIconActive: {
-    backgroundColor: "rgba(16, 185, 129, 0.2)",
+    backgroundColor: "#10b981",
   },
   drawerItemText: {
     flex: 1,
@@ -939,7 +991,7 @@ const styles = StyleSheet.create({
   drawerFooter: {
     padding: 16,
     borderTopWidth: 1,
-    borderTopColor: "#17382b",
+    borderTopColor: "#1d3d32",
     backgroundColor: "rgba(0, 0, 0, 0.2)",
     gap: 10,
   },
@@ -955,14 +1007,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   drawerLogoutText: {
-    color: "#f87171",
+    color: "#ef4444",
     fontSize: 13,
     fontWeight: "700",
   },
   drawerVersionText: {
-    color: "#475569",
     fontSize: 10,
+    color: "#6b9080",
     textAlign: "center",
+    marginTop: 4,
   },
   settingsOverlay: {
     flex: 1,

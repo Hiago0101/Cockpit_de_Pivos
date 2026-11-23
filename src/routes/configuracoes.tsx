@@ -1,39 +1,55 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  Plus,
   Users,
   Shield,
   ShieldCheck,
   UserPlus,
-  KeyRound,
   CheckCircle2,
-  XCircle,
   Search,
-  Building,
-  Briefcase,
   AlertTriangle,
   Loader2,
   RefreshCw,
-  LogOut,
   Edit2,
   PowerOff,
   Power,
   Copy,
   Trash2,
-  Cloud,
   Check,
-  HelpCircle,
   Sparkles,
-  ExternalLink,
-  Lock,
+  Webhook,
+  ArrowRightLeft,
+  Play,
+  RotateCcw,
+  Save,
+  Eye,
+  EyeOff,
+  PlusCircle,
+  Pencil,
+  Ban,
+  Globe,
+  KeyRound,
+  Code2,
+  History,
+  FileDiff,
+  LogIn,
+  LogOut,
+  Monitor,
+  Download,
+  ArrowRight,
+  Clock,
+  SlidersHorizontal,
+  Sprout,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -45,7 +61,6 @@ import {
 import {
   api,
   getStoredUser,
-  getAuthToken,
   type UserData,
   type Farm,
   type CreateUserData,
@@ -53,21 +68,113 @@ import {
   type GrupoPermissao,
   type GrupoPermissaoItem,
   type AzureUserInfo,
+  type ConfiguracaoIntegracaoAPI,
+  type AuditLogEntry,
+  type AuditLogFieldChange,
+  type ParametroSistema,
 } from "@/services/api";
 
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
     meta: [
-      { title: "Usuários e Permissões — Cockpit de Pivôs" },
-      { name: "description", content: "Gerenciamento de usuários Microsoft 365, grupos de permissões e matriz RBAC." },
-      { property: "og:title", content: "Usuários e Permissões — Cockpit de Pivôs" },
-      { property: "og:description", content: "Gerenciamento de usuários Microsoft 365, grupos de permissões e matriz RBAC." },
+      { title: "Usuários, Permissões e Integrações — Cockpit de Pivôs" },
+      { name: "description", content: "Gerenciamento de colaboradores Microsoft 365, grupos de permissões por tela e configuração de APIs e payloads de integração." },
+      { property: "og:title", content: "Usuários, Permissões e Integrações — Cockpit de Pivôs" },
+      { property: "og:description", content: "Gerenciamento de colaboradores Microsoft 365, grupos de permissões por tela e configuração de APIs e payloads de integração." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
   component: ConfiguracoesPage,
 });
+
+export interface AbaPermissaoDef {
+  codigo: string;
+  nome: string;
+  rota: string;
+  isCadastro: boolean;
+  subtitulo: string;
+}
+
+export const ABAS_SISTEMA: AbaPermissaoDef[] = [
+  {
+    codigo: "cockpit",
+    nome: "Cockpit",
+    rota: "/",
+    isCadastro: false,
+    subtitulo: "Mapa interativo de pivôs, linha do tempo (data atual) e cronograma Gantt consolidado",
+  },
+  {
+    codigo: "planejamento",
+    nome: "Planejamento",
+    rota: "/planejamento",
+    isCadastro: true,
+    subtitulo: "Planejamento de culturas por pivô e ciclo, divisão de shapes e datas de plantio/colheita",
+  },
+  {
+    codigo: "ciclos",
+    nome: "Ciclos",
+    rota: "/ciclos",
+    isCadastro: true,
+    subtitulo: "Cadastro e manutenção de ciclos de produção agrícola (1º Ciclo, 2º Ciclo, etc.)",
+  },
+  {
+    codigo: "safras",
+    nome: "Safras",
+    rota: "/safras",
+    isCadastro: true,
+    subtitulo: "Cadastro de safras agrícolas e sincronização via API externa",
+  },
+  {
+    codigo: "fazendas",
+    nome: "Fazendas",
+    rota: "/fazendas",
+    isCadastro: true,
+    subtitulo: "Cadastro de fazendas/filiais e sincronização via API externa",
+  },
+  {
+    codigo: "talhoes",
+    nome: "Talhão Físico",
+    rota: "/talhoes",
+    isCadastro: true,
+    subtitulo: "Cadastro de talhões físicos (pivôs), importação de shapes KML e sincronização via API",
+  },
+  {
+    codigo: "pivos_talhao",
+    nome: "Talhão",
+    rota: "/pivos-talhao",
+    isCadastro: true,
+    subtitulo: "Cadastro de subdivisões agronômicas vinculadas a talhões físicos e ciclos",
+  },
+  {
+    codigo: "culturas",
+    nome: "Culturas",
+    rota: "/culturas",
+    isCadastro: true,
+    subtitulo: "Catálogo de culturas agrícolas, cores/imagens e sincronização via API",
+  },
+  {
+    codigo: "variedades",
+    nome: "Variedades",
+    rota: "/variedades",
+    isCadastro: true,
+    subtitulo: "Catálogo de variedades vinculadas às culturas e sincronização via API",
+  },
+  {
+    codigo: "parceiros",
+    nome: "Parceiros",
+    rota: "/parceiros",
+    isCadastro: true,
+    subtitulo: "Cadastro de parceiros (clientes/fornecedores), CPF/CNPJ, ID Externo e importação via API",
+  },
+  {
+    codigo: "usuarios_grupos",
+    nome: "Usuários & Acessos",
+    rota: "/configuracoes",
+    isCadastro: true,
+    subtitulo: "Gestão de colaboradores Microsoft 365, grupos de permissões e integrações de API",
+  },
+];
 
 function ConfiguracoesPage() {
   const currentUser = getStoredUser();
@@ -77,12 +184,154 @@ function ConfiguracoesPage() {
     currentUser?.is_staff ||
     currentUser?.profile?.grupo?.is_admin_padrao;
 
+  const initialTab = (() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get("tab");
+      if (
+        t === "grupos" ||
+        t === "parametros" ||
+        t === "integracoes" ||
+        t === "usuarios" ||
+        t === "logs_alteracoes" ||
+        t === "logs_acessos"
+      ) {
+        return t;
+      }
+    }
+    return "usuarios";
+  })();
+
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
+
   // Estados principais
   const [users, setUsers] = useState<UserData[]>([]);
   const [grupos, setGrupos] = useState<GrupoPermissao[]>([]);
-  const [modulosDisponiveis, setModulosDisponiveis] = useState<{ codigo: string; nome: string }[]>([]);
+  const [modulosDisponiveis, setModulosDisponiveis] = useState<AbaPermissaoDef[]>(ABAS_SISTEMA);
   const [farms, setFarms] = useState<Farm[]>([]);
-  const [azureStatus, setAzureStatus] = useState<any>(null);
+  const [, setAzureStatus] = useState<any>(null);
+
+  // Estados de Parâmetros Operacionais do Sistema
+  const [parametros, setParametros] = useState<ParametroSistema[]>([]);
+  const [isSavingParametro, setIsSavingParametro] = useState(false);
+  const [diasSobreposicaoVal, setDiasSobreposicaoVal] = useState<number>(5);
+
+  const handleSalvarParametros = async () => {
+    setIsSavingParametro(true);
+    try {
+      const param = parametros.find((p) => p.chave === "dias_sobreposicao_maximo");
+      if (param) {
+        const updated = await api.updateParametro(param.id, {
+          valor: String(diasSobreposicaoVal),
+        });
+        setParametros((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+      } else {
+        const list = await api.getParametros();
+        setParametros(list);
+        const newlyFound = list.find((p) => p.chave === "dias_sobreposicao_maximo");
+        if (newlyFound) {
+          await api.updateParametro(newlyFound.id, { valor: String(diasSobreposicaoVal) });
+        }
+      }
+      toast.success("Parâmetros do sistema salvos com sucesso!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar parâmetros do sistema.");
+    } finally {
+      setIsSavingParametro(false);
+    }
+  };
+
+  // Estados de Integrações API & Payload
+  const [integracoes, setIntegracoes] = useState<ConfiguracaoIntegracaoAPI[]>([]);
+  const [selectedEntidade, setSelectedEntidade] = useState<string>("fazendas");
+  const [editIntegracao, setEditIntegracao] = useState<ConfiguracaoIntegracaoAPI | null>(null);
+  const [isSavingIntegracao, setIsSavingIntegracao] = useState(false);
+  const [isTestingApi, setIsTestingApi] = useState(false);
+  const [apiTestResult, setApiTestResult] = useState<{
+    sucesso: boolean;
+    status_code?: number | null;
+    tempo_ms: number;
+    total_itens?: number;
+    mensagem: string;
+    detalhe?: string;
+    amostra_recebida?: any[];
+    amostra_mapeada?: any[];
+  } | null>(null);
+
+  const handleTestarConexaoApi = async () => {
+    if (!editIntegracao) return;
+    if (!editIntegracao.url_endpoint?.trim()) {
+      toast.warning("Informe a URL da API para realizar o teste.");
+      return;
+    }
+
+    setIsTestingApi(true);
+    setApiTestResult(null);
+    try {
+      const res = await api.testarConexaoApi(editIntegracao.id, {
+        url_endpoint: editIntegracao.url_endpoint,
+        metodo_http: editIntegracao.metodo_http,
+        headers_requisicao: editIntegracao.headers_requisicao || [],
+        caminho_lista_json: editIntegracao.caminho_lista_json,
+        mapeamento_payload: editIntegracao.mapeamento_payload,
+      });
+
+      setApiTestResult(res);
+      if (res.sucesso) {
+        toast.success(res.mensagem);
+      } else {
+        toast.error(res.mensagem);
+      }
+    } catch (err: any) {
+      const msg = err?.message || "Falha ao executar teste da API.";
+      setApiTestResult({
+        sucesso: false,
+        tempo_ms: 0,
+        mensagem: msg,
+      });
+      toast.error(msg);
+    } finally {
+      setIsTestingApi(false);
+    }
+  };
+  const [showToken, setShowToken] = useState(false);
+  const [showHeaders, setShowHeaders] = useState<Record<number, boolean>>({});
+
+  const handleAddHeader = () => {
+    if (!editIntegracao) return;
+    const current = editIntegracao.headers_requisicao || [];
+    setEditIntegracao({
+      ...editIntegracao,
+      headers_requisicao: [...current, { chave: "", valor: "" }],
+    });
+  };
+
+  const handleUpdateHeader = (index: number, field: "chave" | "valor", value: string) => {
+    if (!editIntegracao) return;
+    const current = [...(editIntegracao.headers_requisicao || [])];
+    if (current[index]) {
+      current[index] = { ...current[index], [field]: value };
+      setEditIntegracao({
+        ...editIntegracao,
+        headers_requisicao: current,
+      });
+    }
+  };
+
+  const handleRemoveHeader = (index: number) => {
+    if (!editIntegracao) return;
+    const current = (editIntegracao.headers_requisicao || []).filter((_, i) => i !== index);
+    setEditIntegracao({
+      ...editIntegracao,
+      headers_requisicao: current,
+    });
+  };
+  const [isTestingPayload, setIsTestingPayload] = useState(false);
+  const [sampleIncomingJson, setSampleIncomingJson] = useState<string>("");
+  const [mappedResultPreview, setMappedResultPreview] = useState<any[] | null>(null);
+  const [payloadTestError, setPayloadTestError] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +341,7 @@ function ConfiguracoesPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [grupoFilter, setGrupoFilter] = useState<string>("TODOS");
 
-  // --- Modal de Usuário (AD 365) ---
+  // --- Modal de Usuário ---
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserData | null>(null);
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
@@ -125,23 +374,86 @@ function ConfiguracoesPage() {
   const [grupoNome, setGrupoNome] = useState("");
   const [grupoDescricao, setGrupoDescricao] = useState("");
   const [grupoIsAdmin, setGrupoIsAdmin] = useState(false);
-  const [grupoAtivo, setGrupoAtivo] = useState(true);
   const [grupoPermissoes, setGrupoPermissoes] = useState<Record<string, GrupoPermissaoItem>>({});
+
+  // --- Estados de Auditoria (Log de Alterações & Log de Acesso) ---
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogEntry | null>(null);
+
+  // Filtros: Log de Alterações
+  const [logAltSearch, setLogAltSearch] = useState("");
+  const [logAltTabela, setLogAltTabela] = useState("TODAS");
+  const [logAltAcao, setLogAltAcao] = useState("TODAS");
+  const [logAltUsuario, setLogAltUsuario] = useState("TODOS");
+  const [logAltDataInicio, setLogAltDataInicio] = useState("");
+  const [logAltDataFim, setLogAltDataFim] = useState("");
+
+  // Filtros: Log de Acesso
+  const [logAccSearch, setLogAccSearch] = useState("");
+  const [logAccAcao, setLogAccAcao] = useState("TODAS");
+  const [logAccUsuario, setLogAccUsuario] = useState("TODOS");
+  const [logAccDataInicio, setLogAccDataInicio] = useState("");
+  const [logAccDataFim, setLogAccDataFim] = useState("");
 
   const loadData = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [farmsData, gruposData, modulosData, azureCfg] = await Promise.all([
+      const [farmsData, gruposData, modulosData, azureCfg, integracoesData, auditLogsData, parametrosData] = await Promise.all([
         api.getFarms().catch(() => []),
         api.getGruposPermissao().catch(() => []),
         api.getModulosDisponiveis().catch(() => []),
         api.getAzureStatus().catch(() => null),
+        api.getIntegracoesApi().catch(() => []),
+        api.getAuditLogs({ page_size: 1000 }).catch(() => []),
+        api.getParametros().catch(() => []),
       ]);
       setFarms(farmsData);
       setGrupos(gruposData);
-      setModulosDisponiveis(modulosData);
+      setIntegracoes(integracoesData);
+      setAuditLogs(auditLogsData);
+      setParametros(parametrosData);
+      const paramSobreposicao = parametrosData.find((p) => p.chave === "dias_sobreposicao_maximo");
+      if (paramSobreposicao) {
+        setDiasSobreposicaoVal(Number(paramSobreposicao.valor) || 0);
+      }
+
+      // Sincroniza os módulos com as 11 telas oficiais do sistema
+      const abasMapeadas = ABAS_SISTEMA.map((aba) => {
+        const itemBackend = Array.isArray(modulosData)
+          ? modulosData.find((m: any) => m.codigo === aba.codigo)
+          : null;
+        return {
+          ...aba,
+          nome: itemBackend?.nome || aba.nome,
+          isCadastro: itemBackend?.is_cadastro !== undefined ? Boolean(itemBackend.is_cadastro) : aba.isCadastro,
+        };
+      });
+      setModulosDisponiveis(abasMapeadas);
       setAzureStatus(azureCfg);
+
+      if (integracoesData.length > 0) {
+        const currentCfg =
+          integracoesData.find((i) => i.entidade === selectedEntidade) || integracoesData[0]!;
+        setSelectedEntidade(currentCfg.entidade);
+        const headersInit = currentCfg.headers_requisicao && currentCfg.headers_requisicao.length > 0
+          ? currentCfg.headers_requisicao
+          : currentCfg.header_autenticacao || currentCfg.token_autenticacao
+          ? [{ chave: currentCfg.header_autenticacao || "client_id", valor: currentCfg.token_autenticacao || "" }]
+          : [{ chave: "client_id", valor: "" }];
+
+        setEditIntegracao({
+          ...currentCfg,
+          headers_requisicao: headersInit,
+          mapeamento_payload: { ...(currentCfg.mapeamento_payload || {}) },
+        });
+        setSampleIncomingJson(
+          JSON.stringify(currentCfg.exemplo_payload_recebimento || {}, null, 2)
+        );
+        setMappedResultPreview(
+          currentCfg.exemplo_payload_gravacao ? [currentCfg.exemplo_payload_gravacao] : null
+        );
+      }
 
       if (isAdmin) {
         const usersData = await api.getUsers();
@@ -164,7 +476,123 @@ function ConfiguracoesPage() {
       const timer = setTimeout(() => setSuccessMessage(null), 5000);
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [successMessage]);
+
+  const handleSelectEntidadeIntegracao = (entidade: string) => {
+    setSelectedEntidade(entidade);
+    setPayloadTestError(null);
+    setApiTestResult(null);
+    const found = integracoes.find((i) => i.entidade === entidade);
+    if (found) {
+      const headersInit = found.headers_requisicao && found.headers_requisicao.length > 0
+        ? found.headers_requisicao
+        : found.header_autenticacao || found.token_autenticacao
+        ? [{ chave: found.header_autenticacao || "client_id", valor: found.token_autenticacao || "" }]
+        : [{ chave: "client_id", valor: "" }];
+
+      setEditIntegracao({
+        ...found,
+        headers_requisicao: headersInit,
+        mapeamento_payload: { ...(found.mapeamento_payload || {}) },
+      });
+      setSampleIncomingJson(JSON.stringify(found.exemplo_payload_recebimento || {}, null, 2));
+      setMappedResultPreview(found.exemplo_payload_gravacao ? [found.exemplo_payload_gravacao] : null);
+    }
+  };
+
+  const handleUpdateMapeamentoField = (campoSistema: string, caminhoRecebimento: string) => {
+    if (!editIntegracao) return;
+    setEditIntegracao({
+      ...editIntegracao,
+      mapeamento_payload: {
+        ...(editIntegracao.mapeamento_payload || {}),
+        [campoSistema]: caminhoRecebimento,
+      },
+    });
+  };
+
+  const handleTestarMapeamento = async () => {
+    if (!editIntegracao) return;
+    setPayloadTestError(null);
+    setIsTestingPayload(true);
+    try {
+      let parsedSample: any = undefined;
+      if (sampleIncomingJson.trim()) {
+        try {
+          parsedSample = JSON.parse(sampleIncomingJson);
+        } catch {
+          setPayloadTestError("O JSON informado no Payload de Recebimento de exemplo é inválido.");
+          setIsTestingPayload(false);
+          return;
+        }
+      }
+      const res = await api.testIntegracaoMapeamento(editIntegracao.id, {
+        payload_recebimento: parsedSample,
+        mapeamento_payload: editIntegracao.mapeamento_payload,
+      });
+      setMappedResultPreview(res.payload_gravacao_sistema || []);
+    } catch (err: any) {
+      setPayloadTestError(err?.message || "Erro ao testar amarra de payload.");
+    } finally {
+      setIsTestingPayload(false);
+    }
+  };
+
+  const handleSaveIntegracao = async () => {
+    if (!editIntegracao) return;
+    setIsSavingIntegracao(true);
+    setError(null);
+    try {
+      const updated = await api.updateIntegracaoApi(editIntegracao.id, {
+        nome_integracao: editIntegracao.nome_integracao,
+        url_endpoint: editIntegracao.url_endpoint,
+        metodo_http: editIntegracao.metodo_http,
+        headers_requisicao: editIntegracao.headers_requisicao || [],
+        caminho_lista_json: editIntegracao.caminho_lista_json,
+        mapeamento_payload: editIntegracao.mapeamento_payload,
+        ativo: editIntegracao.ativo,
+      });
+      setIntegracoes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setEditIntegracao({
+        ...updated,
+        mapeamento_payload: { ...(updated.mapeamento_payload || {}) },
+      });
+      if (updated.exemplo_payload_gravacao) {
+        setMappedResultPreview([updated.exemplo_payload_gravacao]);
+      }
+      setSuccessMessage(`Configuração de API e Amarra de Payload para '${updated.entidade_display}' salva com sucesso.`);
+      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Erro ao salvar configuração de integração.");
+    } finally {
+      setIsSavingIntegracao(false);
+    }
+  };
+
+  const handleRestoreDefaultIntegracao = async () => {
+    if (!editIntegracao) return;
+    setIsSavingIntegracao(true);
+    setError(null);
+    try {
+      const restored = await api.restoreDefaultIntegracaoApi(editIntegracao.id);
+      setIntegracoes((prev) => prev.map((item) => (item.id === restored.id ? restored : item)));
+      setEditIntegracao({
+        ...restored,
+        mapeamento_payload: { ...(restored.mapeamento_payload || {}) },
+      });
+      setSampleIncomingJson(JSON.stringify(restored.exemplo_payload_recebimento || {}, null, 2));
+      setMappedResultPreview(
+        restored.exemplo_payload_gravacao ? [restored.exemplo_payload_gravacao] : null
+      );
+      setSuccessMessage(`Mapeamento de payload padrão restaurado para '${restored.entidade_display}'.`);
+      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Erro ao restaurar mapeamento padrão.");
+    } finally {
+      setIsSavingIntegracao(false);
+    }
+  };
 
   // =========================================================================
   // GESTÃO DE USUÁRIOS
@@ -250,6 +678,18 @@ function ConfiguracoesPage() {
     );
   };
 
+  const handleSelectAllFarms = () => {
+    setFormSelectedFarms(farms.map((f) => f.id));
+  };
+
+  const handleDeselectAllFarms = () => {
+    setFormSelectedFarms([]);
+  };
+
+  const areAllFarmsSelected = farms.length > 0 && formSelectedFarms.length === farms.length;
+  const selectedGrupo = grupos.find((g) => g.id === formGrupoId);
+  const isGrupoAdmin = selectedGrupo?.is_admin_padrao ?? false;
+
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setUserModalError(null);
@@ -325,16 +765,14 @@ function ConfiguracoesPage() {
   };
 
   // =========================================================================
-  // GESTÃO DE GRUPOS DE PERMISSÕES (RBAC GRANULAR)
+  // GESTÃO DE GRUPOS DE PERMISSÕES POR TELA DO SISTEMA
   // =========================================================================
   const handleOpenCreateGrupo = () => {
     setEditingGrupo(null);
     setGrupoNome("");
     setGrupoDescricao("");
     setGrupoIsAdmin(false);
-    setGrupoAtivo(true);
 
-    // Inicializa permissões de todos os módulos
     const initialPerms: Record<string, GrupoPermissaoItem> = {};
     modulosDisponiveis.forEach((m) => {
       initialPerms[m.codigo] = {
@@ -357,19 +795,20 @@ function ConfiguracoesPage() {
     setGrupoNome(grupo.nome);
     setGrupoDescricao(grupo.descricao || "");
     setGrupoIsAdmin(grupo.is_admin_padrao);
-    setGrupoAtivo(grupo.ativo);
 
     const permsMap: Record<string, GrupoPermissaoItem> = {};
     modulosDisponiveis.forEach((m) => {
       const existing = grupo.permissoes?.find((p) => p.modulo === m.codigo);
+      const isCad = m.isCadastro;
+      const canAccess = existing ? existing.pode_acessar_tela : grupo.is_admin_padrao;
       permsMap[m.codigo] = {
         modulo: m.codigo,
         modulo_display: m.nome,
-        pode_acessar_tela: existing ? existing.pode_acessar_tela : grupo.is_admin_padrao,
-        pode_visualizar_completo: existing ? existing.pode_visualizar_completo : grupo.is_admin_padrao,
-        pode_incluir: existing ? existing.pode_incluir : grupo.is_admin_padrao,
-        pode_alterar: existing ? existing.pode_alterar : grupo.is_admin_padrao,
-        pode_excluir: existing ? existing.pode_excluir : grupo.is_admin_padrao,
+        pode_acessar_tela: canAccess,
+        pode_visualizar_completo: canAccess,
+        pode_incluir: isCad ? (existing ? existing.pode_incluir : grupo.is_admin_padrao) : false,
+        pode_alterar: isCad ? (existing ? existing.pode_alterar : grupo.is_admin_padrao) : false,
+        pode_excluir: isCad ? (existing ? existing.pode_excluir : grupo.is_admin_padrao) : false,
       };
     });
     setGrupoPermissoes(permsMap);
@@ -381,23 +820,65 @@ function ConfiguracoesPage() {
     moduloCodigo: string,
     field: keyof Omit<GrupoPermissaoItem, "id" | "modulo" | "modulo_display">
   ) => {
+    const moduloDef = modulosDisponiveis.find((m) => m.codigo === moduloCodigo);
+    if (!moduloDef?.isCadastro && (field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir")) {
+      return;
+    }
+
     setGrupoPermissoes((prev) => {
       const current = prev[moduloCodigo] || {
         modulo: moduloCodigo,
+        modulo_display: moduloDef?.nome || moduloCodigo,
         pode_acessar_tela: true,
         pode_visualizar_completo: true,
         pode_incluir: false,
         pode_alterar: false,
         pode_excluir: false,
       };
+
+      const nextValue = !current[field];
+      const updated: GrupoPermissaoItem = {
+        ...current,
+        [field]: nextValue,
+      };
+
+      if (field === "pode_acessar_tela") {
+        updated.pode_visualizar_completo = nextValue;
+        if (!nextValue) {
+          updated.pode_incluir = false;
+          updated.pode_alterar = false;
+          updated.pode_excluir = false;
+        }
+      } else if (
+        (field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir") &&
+        nextValue
+      ) {
+        updated.pode_acessar_tela = true;
+        updated.pode_visualizar_completo = true;
+      }
+
       return {
         ...prev,
-        [moduloCodigo]: {
-          ...current,
-          [field]: !current[field],
-        },
+        [moduloCodigo]: updated,
       };
     });
+  };
+
+  const handleSetRowPreset = (moduloCodigo: string, mode: "COMPLETO" | "LEITURA" | "BLOQUEAR") => {
+    const moduloDef = modulosDisponiveis.find((m) => m.codigo === moduloCodigo);
+    const isCad = Boolean(moduloDef?.isCadastro);
+    setGrupoPermissoes((prev) => ({
+      ...prev,
+      [moduloCodigo]: {
+        modulo: moduloCodigo,
+        modulo_display: moduloDef?.nome || moduloCodigo,
+        pode_acessar_tela: mode !== "BLOQUEAR",
+        pode_visualizar_completo: mode !== "BLOQUEAR",
+        pode_incluir: mode === "COMPLETO" && isCad,
+        pode_alterar: mode === "COMPLETO" && isCad,
+        pode_excluir: mode === "COMPLETO" && isCad,
+      },
+    }));
   };
 
   const handleSetAllInColumn = (
@@ -406,11 +887,36 @@ function ConfiguracoesPage() {
   ) => {
     setGrupoPermissoes((prev) => {
       const next = { ...prev };
-      Object.keys(next).forEach((key) => {
-        next[key] = {
-          ...next[key],
-          [field]: value,
+      modulosDisponiveis.forEach((m) => {
+        const isWriteAction = field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir";
+        const valToSet = isWriteAction && !m.isCadastro ? false : value;
+        const current = next[m.codigo] || {
+          pode_acessar_tela: false,
+          pode_visualizar_completo: false,
+          pode_incluir: false,
+          pode_alterar: false,
+          pode_excluir: false,
+          modulo: m.codigo,
+          modulo_display: m.nome,
         };
+        const updated: GrupoPermissaoItem = {
+          ...current,
+          modulo: m.codigo,
+          modulo_display: m.nome,
+          [field]: valToSet,
+        };
+        if (field === "pode_acessar_tela") {
+          updated.pode_visualizar_completo = valToSet;
+          if (!valToSet) {
+            updated.pode_incluir = false;
+            updated.pode_alterar = false;
+            updated.pode_excluir = false;
+          }
+        } else if (isWriteAction && valToSet) {
+          updated.pode_acessar_tela = true;
+          updated.pode_visualizar_completo = true;
+        }
+        next[m.codigo] = updated;
       });
       return next;
     });
@@ -428,12 +934,27 @@ function ConfiguracoesPage() {
 
     setIsSubmittingGrupo(true);
     try {
+      const sanitizedPermissoes = modulosDisponiveis.map((m) => {
+        const p = grupoPermissoes[m.codigo];
+        const isCad = m.isCadastro;
+        const canAccess = grupoIsAdmin ? true : Boolean(p?.pode_acessar_tela);
+        return {
+          modulo: m.codigo,
+          modulo_display: m.nome,
+          pode_acessar_tela: canAccess,
+          pode_visualizar_completo: canAccess,
+          pode_incluir: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_incluir)) : false,
+          pode_alterar: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_alterar)) : false,
+          pode_excluir: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_excluir)) : false,
+        };
+      });
+
       const payload: Partial<GrupoPermissao> = {
         nome: nomeClean,
         descricao: grupoDescricao.trim(),
         is_admin_padrao: grupoIsAdmin,
-        ativo: grupoAtivo,
-        permissoes: Object.values(grupoPermissoes),
+        ativo: true,
+        permissoes: sanitizedPermissoes,
       };
 
       if (editingGrupo) {
@@ -463,10 +984,6 @@ function ConfiguracoesPage() {
   };
 
   const handleDeleteGrupo = async (grupo: GrupoPermissao) => {
-    if (grupo.is_admin_padrao) {
-      setError("Não é permitido excluir o grupo de Administrador Padrão.");
-      return;
-    }
     if ((grupo.usuarios_count || 0) > 0) {
       setError(`O grupo possui ${grupo.usuarios_count} usuário(s) vinculado(s). Reatribua-os antes de excluir.`);
       return;
@@ -499,16 +1016,637 @@ function ConfiguracoesPage() {
     return matchSearch && matchGrupo;
   });
 
+  const defaultSchemasEntidade: Record<string, Array<{ campo: string; label: string; obrigatorio?: boolean }>> = {
+    fazendas: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "filial", label: "Código da Filial (6 dígitos)", obrigatorio: true },
+      { campo: "nome", label: "Nome da Fazenda", obrigatorio: true },
+    ],
+    talhoes_fisicos: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "codigo", label: "Código do Talhão Físico", obrigatorio: true },
+      { campo: "descricao", label: "Descrição / Nome", obrigatorio: true },
+      { campo: "area_ha", label: "Área Produtiva (ha)", obrigatorio: false },
+      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+    ],
+    talhoes: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "codigo", label: "Código do Talhão", obrigatorio: true },
+      { campo: "descricao", label: "Descrição", obrigatorio: true },
+      { campo: "area_ha", label: "Área (ha)", obrigatorio: false },
+      { campo: "id_externo_fisico", label: "ID Externo do Talhão Físico Pai", obrigatorio: false },
+      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+    ],
+    safras: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "nome", label: "Safra (AA/AA)", obrigatorio: true },
+      { campo: "descricao", label: "Descrição da Safra", obrigatorio: false },
+      { campo: "data_inicio", label: "Data de Início", obrigatorio: false },
+      { campo: "data_fim", label: "Data de Término", obrigatorio: false },
+    ],
+    culturas: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "descricao_abreviada", label: "Descrição Abreviada", obrigatorio: false },
+      { campo: "descricao", label: "Descrição Completa", obrigatorio: true },
+    ],
+    variedades: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "descricao", label: "Descrição da Variedade", obrigatorio: true },
+      { campo: "cultura_id_externo", label: "ID Externo da Cultura", obrigatorio: true },
+    ],
+    parceiros: [
+      { campo: "id_externo", label: "ID Externo (RECNO)", obrigatorio: false },
+      { campo: "nome", label: "Nome do Parceiro", obrigatorio: true },
+      { campo: "cpf_cnpj", label: "CPF / CNPJ", obrigatorio: false },
+      { campo: "descricao", label: "Descrição / Observações", obrigatorio: false },
+    ],
+    planejamento: [
+      { campo: "id_externo", label: "ID Externo (Ordem / Plano)", obrigatorio: false },
+      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+      { campo: "safra_id_externo", label: "Safra Agrícola (AA/AA)", obrigatorio: true },
+      { campo: "ciclo_numero", label: "Ciclo de Produção", obrigatorio: false },
+      { campo: "cultura_id_externo", label: "Cultura (ID ou Nome)", obrigatorio: true },
+      { campo: "variedade_id_externo", label: "Variedade / Cultivar", obrigatorio: false },
+      { campo: "parceiro_id_externo", label: "Parceiro Agrícola (ID, CNPJ ou Nome)", obrigatorio: false },
+      { campo: "talhao_fisico_codigo", label: "Pivô / Talhão Físico", obrigatorio: true },
+      { campo: "pivo_talhao_codigo", label: "Subdivisão / Talhão", obrigatorio: false },
+      { campo: "data_plantio", label: "Data Prevista de Plantio", obrigatorio: true },
+      { campo: "data_colheita_prevista", label: "Data Prevista de Colheita", obrigatorio: true },
+      { campo: "data_plantio_real", label: "Data Real de Plantio", obrigatorio: false },
+      { campo: "data_colheita_real", label: "Data Real de Colheita", obrigatorio: false },
+      { campo: "area_planejada_ha", label: "Área Planejada (ha)", obrigatorio: false },
+      { campo: "status", label: "Status do Plano", obrigatorio: false },
+      { campo: "observacoes", label: "Observações", obrigatorio: false },
+    ],
+  };
+
+  const camposSistemaParaEditar = useMemo(() => {
+    if (!editIntegracao) return [];
+    if (editIntegracao.campos_gravacao_sistema && editIntegracao.campos_gravacao_sistema.length > 0) {
+      return editIntegracao.campos_gravacao_sistema.map((c) => ({
+        campo: c.campo,
+        label: c.label || (c as any).rotulo || c.campo,
+        obrigatorio: Boolean(c.obrigatorio),
+      }));
+    }
+    return defaultSchemasEntidade[editIntegracao.entidade] || [];
+  }, [editIntegracao]);
+
+  // =========================================================================
+  // LOG DE ALTERAÇÕES & LOG DE ACESSO — DERIVADOS, FILTROS E EXPORTAÇÃO
+  // =========================================================================
+  const ACCESS_ACTION_CODES = useMemo(
+    () =>
+      new Set([
+        "LOGIN_SUCESSO",
+        "LOGIN_AZURE_365",
+        "LOGOUT",
+        "LOGIN_NEGADO",
+        "LOGIN_NEGADO_CREDENCIAIS",
+        "LOGIN_NEGADO_DESATIVADO",
+        "LOGIN_NEGADO_AD_BLOQUEADO",
+        "LOGIN_NEGADO_GRUPO_INATIVO",
+      ]),
+    []
+  );
+
+  const isAccessLogEntry = (entry: AuditLogEntry) => {
+    if (entry.categoria === "ACESSO") return true;
+    if (entry.categoria === "ALTERACAO") return false;
+    return entry.tabela === "auth" || ACCESS_ACTION_CODES.has(entry.acao);
+  };
+
+  const logsAlteracoes = useMemo(
+    () => auditLogs.filter((l) => !isAccessLogEntry(l)),
+    [auditLogs]
+  );
+
+  const logsAcessos = useMemo(
+    () => auditLogs.filter((l) => isAccessLogEntry(l)),
+    [auditLogs]
+  );
+
+  const formatDateTimeLog = (isoString: string) => {
+    if (!isoString) return "—";
+    try {
+      const d = new Date(isoString);
+      return d.toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    } catch {
+      return isoString;
+    }
+  };
+
+  const AUDIT_FIELD_LABELS: Record<string, string> = {
+    nome: "Nome",
+    descricao: "Descrição",
+    descricao_abreviada: "Descrição Abreviada",
+    codigo: "Código",
+    filial: "Filial",
+    id_externo: "ID Externo",
+    id_externo_fisico: "ID Externo Físico",
+    cpf_cnpj: "CPF / CNPJ",
+    cnpj: "CNPJ",
+    municipio: "Município",
+    uf: "UF",
+    latitude: "Latitude",
+    longitude: "Longitude",
+    area_ha: "Área (ha)",
+    area_total_ha: "Área Total (ha)",
+    area_planejada_ha: "Área Planejada (ha)",
+    area_kml_ha: "Área KML (ha)",
+    kml_nome: "Arquivo KML",
+    geojson_geometria: "Geometria",
+    data_inicio: "Data de Início",
+    data_fim: "Data de Término",
+    data_plantio: "Data de Plantio Prevista",
+    data_colheita_prevista: "Data de Colheita Prevista",
+    data_plantio_real: "Data de Plantio Real",
+    data_colheita_real: "Data de Colheita Real",
+    status: "Status",
+    ativo: "Ativo",
+    ativa: "Ativa",
+    empresa: "Empresa",
+    fazenda: "Fazenda",
+    talhao: "Talhão Físico",
+    pivo_fisico: "Talhão Físico",
+    pivo_talhao: "Talhão",
+    pivo: "Pivô Central",
+    cultura: "Cultura",
+    variedade: "Variedade",
+    safra: "Safra",
+    ciclo: "Ciclo",
+    parceiro: "Parceiro",
+    observacoes: "Observações",
+    motivo: "Motivo",
+    total_criados: "Criados",
+    total_atualizados: "Atualizados",
+    total_processados: "Processados",
+  };
+
+  const formatAuditValue = (val: unknown): string => {
+    if (val === null || val === undefined || val === "") return "—";
+    if (typeof val === "boolean") return val ? "Sim" : "Não";
+    if (typeof val === "object") {
+      try {
+        return JSON.stringify(val);
+      } catch {
+        return String(val);
+      }
+    }
+    return String(val);
+  };
+
+  const getAuditFieldLabel = (key: string): string => {
+    if (AUDIT_FIELD_LABELS[key]) return AUDIT_FIELD_LABELS[key];
+    return key
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
+  const extractAlteracoesFromLog = (entry: AuditLogEntry): AuditLogFieldChange[] => {
+    const det = (entry.detalhes || {}) as Record<string, any>;
+    if (Array.isArray(det["alteracoes"]) && det["alteracoes"].length > 0) {
+      return det["alteracoes"];
+    }
+
+    const dadosAnteriores =
+      det["dados_anteriores"] && typeof det["dados_anteriores"] === "object"
+        ? (det["dados_anteriores"] as Record<string, unknown>)
+        : null;
+    const dadosNovos =
+      det["dados_novos"] && typeof det["dados_novos"] === "object"
+        ? (det["dados_novos"] as Record<string, unknown>)
+        : null;
+
+    const derived: AuditLogFieldChange[] = [];
+
+    // Caso 1: Temos estado anterior e novo -> compara campo a campo
+    if (dadosAnteriores && dadosNovos) {
+      const keys = Array.from(
+        new Set([...Object.keys(dadosAnteriores), ...Object.keys(dadosNovos)])
+      );
+      for (const key of keys) {
+        const prev = dadosAnteriores[key];
+        const next = dadosNovos[key];
+        const normPrev = prev === null || prev === undefined ? "" : String(prev);
+        const normNext = next === null || next === undefined ? "" : String(next);
+        if (normPrev !== normNext) {
+          derived.push({
+            campo: key,
+            rotulo: getAuditFieldLabel(key),
+            de: formatAuditValue(prev),
+            para: formatAuditValue(next),
+          });
+        }
+      }
+      if (derived.length > 0) return derived;
+    }
+
+    // Caso 2: Exclusão (apenas dados_anteriores)
+    if (dadosAnteriores && !dadosNovos) {
+      for (const [key, prev] of Object.entries(dadosAnteriores)) {
+        if (prev === null || prev === undefined || prev === "") continue;
+        derived.push({
+          campo: key,
+          rotulo: getAuditFieldLabel(key),
+          de: formatAuditValue(prev),
+          para: entry.acao === "DELETE" ? "Excluído" : "—",
+        });
+      }
+      if (derived.length > 0) return derived;
+    }
+
+    // Caso 3: Inclusão (apenas dados_novos)
+    if (!dadosAnteriores && dadosNovos) {
+      for (const [key, next] of Object.entries(dadosNovos)) {
+        if (next === null || next === undefined || next === "") continue;
+        derived.push({
+          campo: key,
+          rotulo: getAuditFieldLabel(key),
+          de: "—",
+          para: formatAuditValue(next),
+        });
+      }
+      if (derived.length > 0) return derived;
+    }
+
+    // Fallback para registros legados sem array `alteracoes`
+    const fallback: AuditLogFieldChange[] = [];
+    if (det["antigo_status"] !== undefined || det["novo_status"] !== undefined) {
+      fallback.push({
+        campo: "status",
+        rotulo: "Status",
+        de: formatAuditValue(det["antigo_status"]),
+        para: formatAuditValue(det["novo_status"]),
+      });
+    } else if (det["de"] !== undefined || det["para"] !== undefined) {
+      fallback.push({
+        campo: "status",
+        rotulo: "Status",
+        de: formatAuditValue(det["de"]),
+        para: formatAuditValue(det["para"]),
+      });
+    }
+    if (det["comando"]) {
+      fallback.push({
+        campo: "comando",
+        rotulo: "Comando Executado",
+        de: "—",
+        para: String(det["comando"]),
+      });
+    }
+    if (det["criados"] !== undefined || det["atualizados"] !== undefined) {
+      fallback.push({
+        campo: "sincronizacao",
+        rotulo: "Resultado da Sincronização",
+        de: "—",
+        para: `Criados: ${det["criados"] ?? 0} | Atualizados: ${det["atualizados"] ?? 0}`,
+      });
+    }
+    if (det["total_criados"] !== undefined || det["total_atualizados"] !== undefined) {
+      fallback.push({
+        campo: "sincronizacao",
+        rotulo: "Resultado da Sincronização",
+        de: "—",
+        para: `Criados: ${det["total_criados"] ?? 0} | Atualizados: ${det["total_atualizados"] ?? 0}`,
+      });
+    }
+    return fallback;
+  };
+
+  const getRegistroNomeFromLog = (entry: AuditLogEntry): string => {
+    const det = entry.detalhes || {};
+    if (det.entidade_nome) return String(det.entidade_nome);
+    if (det.registro_nome) return String(det.registro_nome);
+    if (det.nome) return String(det.nome);
+    if (det.username) return `@${det.username}`;
+    if (det.email) return String(det.email);
+    if (det.cultura) return String(det.cultura);
+    if (det.pivo) return String(det.pivo);
+    if (det.entidade) return String(det.entidade);
+    return entry.entidade_id || "—";
+  };
+
+  const getIpFromLog = (entry: AuditLogEntry): string => {
+    return String(entry.ip_address || entry.detalhes?.ip || "");
+  };
+
+  const getUsuarioLabelFromLog = (entry: AuditLogEntry): { nome: string; email: string } => {
+    const det = entry.detalhes || {};
+    const nome =
+      entry.usuario_nome ||
+      det.usuario_nome ||
+      entry.usuario_username ||
+      det.username_tentativa ||
+      det.email ||
+      "Sistema / Automático";
+    const email =
+      entry.usuario_email ||
+      det.usuario_email ||
+      det.email ||
+      (det.username_tentativa ? `@${det.username_tentativa}` : "");
+    return { nome: String(nome), email: String(email) };
+  };
+
+  const normalizeTabelaKey = (tabela: string): string => {
+    const t = (tabela || "").toLowerCase();
+    if (t === "planooperacional" || t === "operations_planooperacional" || t === "plano_operacional")
+      return "plano_operacional";
+    if (t === "janelaoportunidade" || t === "operations_janelaoportunidade" || t === "janela_oportunidade")
+      return "janela_oportunidade";
+    if (
+      t === "fazenda" ||
+      t === "fazendas" ||
+      t === "sincronizacao_fazendas" ||
+      t === "pivots_fazenda"
+    )
+      return "fazenda";
+    if (
+      t === "talhao" ||
+      t === "talhoes_fisicos" ||
+      t === "sincronizacao_talhoes_fisicos" ||
+      t === "pivots_talhao"
+    )
+      return "talhao";
+    if (
+      t === "pivotalhao" ||
+      t === "pivo_talhao" ||
+      t === "talhoes" ||
+      t === "sincronizacao_talhoes" ||
+      t === "pivots_pivotalhao"
+    )
+      return "pivo_talhao";
+    if (t === "pivo" || t === "pivots_pivo" || t === "pivos_pivo") return "pivo";
+    if (
+      t === "cultura" ||
+      t === "culturas" ||
+      t === "sincronizacao_culturas" ||
+      t === "operations_cultura"
+    )
+      return "cultura";
+    if (
+      t === "variedade" ||
+      t === "variedades" ||
+      t === "sincronizacao_variedades" ||
+      t === "operations_variedade"
+    )
+      return "variedade";
+    if (
+      t === "safra" ||
+      t === "safras" ||
+      t === "sincronizacao_safras" ||
+      t === "operations_safra"
+    )
+      return "safra";
+    if (t === "ciclo" || t === "ciclos" || t === "operations_ciclo") return "ciclo";
+    if (
+      t === "parceiro" ||
+      t === "parceiros" ||
+      t === "sincronizacao_parceiros" ||
+      t === "operations_parceiro"
+    )
+      return "parceiro";
+    if (t === "user" || t === "auth_user" || t === "core_userprofile" || t === "usuario")
+      return "usuario";
+    if (t === "grupopermissao" || t === "core_grupopermissao" || t === "grupo_permissao")
+      return "grupo_permissao";
+    if (t === "configuracaointegracaoapi" || t === "core_configuracaointegracaoapi" || t === "integracao_api")
+      return "integracao_api";
+    return t;
+  };
+
+  const matchesDateRange = (isoDate: string, startStr: string, endStr: string) => {
+    if (!startStr && !endStr) return true;
+    const datePart = (isoDate || "").slice(0, 10);
+    if (!datePart) return false;
+    if (startStr && datePart < startStr) return false;
+    if (endStr && datePart > endStr) return false;
+    return true;
+  };
+
+  const filteredLogsAlteracoes = useMemo(() => {
+    return logsAlteracoes.filter((entry) => {
+      if (logAltTabela !== "TODAS" && normalizeTabelaKey(entry.tabela) !== logAltTabela) {
+        return false;
+      }
+
+      if (logAltAcao !== "TODAS") {
+        if (logAltAcao === "CREATE" && entry.acao !== "CREATE") return false;
+        if (
+          logAltAcao === "UPDATE" &&
+          entry.acao !== "UPDATE" &&
+          entry.acao !== "TOGGLE_ACTIVE" &&
+          entry.acao !== "RESTORE_DEFAULT"
+        )
+          return false;
+        if (logAltAcao === "DELETE" && entry.acao !== "DELETE") return false;
+        if (
+          logAltAcao === "STATUS_CHANGE" &&
+          entry.acao !== "STATUS_CHANGE" &&
+          entry.acao !== "COMANDO_OPERACIONAL"
+        )
+          return false;
+        if (logAltAcao === "SYNC" && !entry.acao.includes("SYNC")) return false;
+      }
+
+      if (logAltUsuario !== "TODOS") {
+        const uid = entry.usuario !== null && entry.usuario !== undefined ? String(entry.usuario) : "";
+        if (uid !== logAltUsuario) return false;
+      }
+
+      if (!matchesDateRange(entry.criado_em, logAltDataInicio, logAltDataFim)) {
+        return false;
+      }
+
+      if (logAltSearch.trim()) {
+        const q = logAltSearch.trim().toLowerCase();
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        const regNome = getRegistroNomeFromLog(entry);
+        const altList = extractAlteracoesFromLog(entry);
+        const altText = altList
+          .map((a) => `${a.rotulo} ${a.campo} ${a.de} ${a.para}`)
+          .join(" ")
+          .toLowerCase();
+        const resumo = String(entry.detalhes?.resumo || "").toLowerCase();
+        const ip = getIpFromLog(entry).toLowerCase();
+        const modDisplay = String(entry.tabela_display || entry.tabela || "").toLowerCase();
+
+        const matched =
+          nome.toLowerCase().includes(q) ||
+          email.toLowerCase().includes(q) ||
+          regNome.toLowerCase().includes(q) ||
+          altText.includes(q) ||
+          resumo.includes(q) ||
+          ip.includes(q) ||
+          modDisplay.includes(q);
+        if (!matched) return false;
+      }
+
+      return true;
+    });
+  }, [
+    logsAlteracoes,
+    logAltTabela,
+    logAltAcao,
+    logAltUsuario,
+    logAltDataInicio,
+    logAltDataFim,
+    logAltSearch,
+  ]);
+
+  const filteredLogsAcessos = useMemo(() => {
+    return logsAcessos.filter((entry) => {
+      if (logAccAcao !== "TODAS") {
+        if (logAccAcao === "LOGIN_NEGADO") {
+          if (!entry.acao.startsWith("LOGIN_NEGADO") && entry.detalhes?.status_acesso !== "NEGADO") {
+            return false;
+          }
+        } else if (entry.acao !== logAccAcao) {
+          return false;
+        }
+      }
+
+      if (logAccUsuario !== "TODOS") {
+        const uid = entry.usuario !== null && entry.usuario !== undefined ? String(entry.usuario) : "";
+        if (uid !== logAccUsuario) return false;
+      }
+
+      if (!matchesDateRange(entry.criado_em, logAccDataInicio, logAccDataFim)) {
+        return false;
+      }
+
+      if (logAccSearch.trim()) {
+        const q = logAccSearch.trim().toLowerCase();
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        const ip = getIpFromLog(entry).toLowerCase();
+        const disp = String(entry.detalhes?.dispositivo || entry.detalhes?.user_agent || "").toLowerCase();
+        const metodo = String(entry.detalhes?.metodo || "").toLowerCase();
+        const motivo = String(entry.detalhes?.motivo || entry.acao_display || "").toLowerCase();
+
+        const matched =
+          nome.toLowerCase().includes(q) ||
+          email.toLowerCase().includes(q) ||
+          ip.includes(q) ||
+          disp.includes(q) ||
+          metodo.includes(q) ||
+          motivo.includes(q);
+        if (!matched) return false;
+      }
+
+      return true;
+    });
+  }, [logsAcessos, logAccAcao, logAccUsuario, logAccDataInicio, logAccDataFim, logAccSearch]);
+
+  const handleExportLogsAlteracoesCsv = () => {
+    if (filteredLogsAlteracoes.length === 0) {
+      toast.warning("Não há registros de alterações para exportar com os filtros atuais.");
+      return;
+    }
+    const headers = [
+      "Data/Hora",
+      "Usuario",
+      "E-mail",
+      "Modulo",
+      "Acao",
+      "Registro",
+      "O que foi alterado (De -> Para)",
+      "Endereco IP",
+      "Navegador / Dispositivo",
+    ];
+    const rows = filteredLogsAlteracoes.map((entry) => {
+      const { nome, email } = getUsuarioLabelFromLog(entry);
+      const regNome = getRegistroNomeFromLog(entry);
+      const altList = extractAlteracoesFromLog(entry);
+      const diffStr =
+        altList.length > 0
+          ? altList.map((a) => `${a.rotulo}: "${a.de}" -> "${a.para}"`).join(" | ")
+          : String(entry.detalhes?.resumo || "—");
+      return [
+        formatDateTimeLog(entry.criado_em),
+        nome,
+        email,
+        entry.tabela_display || entry.tabela,
+        entry.acao_display || entry.acao,
+        regNome,
+        diffStr,
+        getIpFromLog(entry) || "—",
+        String(entry.detalhes?.dispositivo || "—"),
+      ];
+    });
+    const csvContent =
+      "\uFEFF" +
+      [headers, ...rows]
+        .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
+        .join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `log_alteracoes_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportLogsAcessosCsv = () => {
+    if (filteredLogsAcessos.length === 0) {
+      toast.warning("Não há registros de acesso para exportar com os filtros atuais.");
+      return;
+    }
+    const headers = [
+      "Data/Hora",
+      "Colaborador",
+      "E-mail",
+      "Evento de Acesso",
+      "Metodo de Autenticacao",
+      "Endereco IP",
+      "Navegador / Dispositivo",
+      "Status / Motivo",
+    ];
+    const rows = filteredLogsAcessos.map((entry) => {
+      const { nome, email } = getUsuarioLabelFromLog(entry);
+      const det = entry.detalhes || {};
+      return [
+        formatDateTimeLog(entry.criado_em),
+        nome,
+        email,
+        entry.acao_display || entry.acao,
+        String(det.metodo || (entry.acao === "LOGIN_AZURE_365" ? "Microsoft 365 (SSO)" : "Credenciais Locais")),
+        getIpFromLog(entry) || "—",
+        String(det.dispositivo || det.user_agent || "—"),
+        String(det.motivo || det.status_acesso || "SUCESSO"),
+      ];
+    });
+    const csvContent =
+      "\uFEFF" +
+      [headers, ...rows]
+        .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
+        .join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `log_acessos_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="flex-1 space-y-6 p-6 sm:p-8">
+    <div className="flex-1 min-w-0 max-w-full space-y-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Usuários & Controle de Permissões
+            Usuários, Permissões & Integrações API
           </h1>
           <p className="text-sm text-muted-foreground">
-            Acesso corporativo exclusivo Microsoft 365 e matriz granular de permissões RBAC.
+            Acesso corporativo Microsoft 365, matriz de permissões por tela e amarra de payloads de integração externa.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -522,14 +1660,24 @@ function ConfiguracoesPage() {
             <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
             Atualizar
           </Button>
-          {isAdmin && (
+          {isAdmin && activeTab === "usuarios" && (
             <Button
               size="sm"
               onClick={handleOpenCreateUser}
               className="cursor-pointer gap-1.5 font-semibold shadow-sm"
             >
               <UserPlus className="size-4" />
-              Novo Usuário (AD 365)
+              Novo Usuário
+            </Button>
+          )}
+          {isAdmin && activeTab === "grupos" && (
+            <Button
+              size="sm"
+              onClick={handleOpenCreateGrupo}
+              className="cursor-pointer gap-1.5 font-semibold shadow-sm"
+            >
+              <Shield className="size-4" />
+              Novo Grupo de Permissões
             </Button>
           )}
         </div>
@@ -555,27 +1703,35 @@ function ConfiguracoesPage() {
       )}
 
       {/* Tabs */}
-      <Tabs defaultValue="usuarios" className="space-y-6">
-        <TabsList className="bg-muted/70 p-1">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList className="bg-muted/70 p-1 flex-wrap h-auto">
           <TabsTrigger value="usuarios" className="gap-2 cursor-pointer text-xs sm:text-sm">
             <Users className="size-4" />
-            Usuários (AD 365)
+            Usuários
           </TabsTrigger>
           <TabsTrigger value="grupos" className="gap-2 cursor-pointer text-xs sm:text-sm">
             <Shield className="size-4" />
-            Grupos de Permissões (RBAC)
+            Grupos de Permissões
           </TabsTrigger>
-          <TabsTrigger value="azure" className="gap-2 cursor-pointer text-xs sm:text-sm">
-            <Cloud className="size-4" />
-            Integração Azure Entra ID
+          <TabsTrigger value="parametros" className="gap-2 cursor-pointer text-xs sm:text-sm">
+            <SlidersHorizontal className="size-4" />
+            Parâmetros do Sistema
           </TabsTrigger>
-          <TabsTrigger value="minha-conta" className="gap-2 cursor-pointer text-xs sm:text-sm">
-            <KeyRound className="size-4" />
-            Minha Conta & Sessão
+          <TabsTrigger value="integracoes" className="gap-2 cursor-pointer text-xs sm:text-sm">
+            <Webhook className="size-4" />
+            Integrações & API (Payload)
+          </TabsTrigger>
+          <TabsTrigger value="logs_alteracoes" className="gap-2 cursor-pointer text-xs sm:text-sm">
+            <FileDiff className="size-4" />
+            Log de Alterações
+          </TabsTrigger>
+          <TabsTrigger value="logs_acessos" className="gap-2 cursor-pointer text-xs sm:text-sm">
+            <History className="size-4" />
+            Log de Acesso
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: Gestão de Usuários (AD 365) */}
+        {/* TAB 1: Gestão de Usuários */}
         <TabsContent value="usuarios" className="space-y-6">
           {!isAdmin ? (
             <Card className="border-amber-500/30 bg-amber-500/5">
@@ -623,7 +1779,7 @@ function ConfiguracoesPage() {
                     <option value="TODOS">Todos os Grupos de Permissão</option>
                     {grupos.map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.nome} {g.is_admin_padrao ? "(Admin Padrão)" : ""}
+                        {g.nome}
                       </option>
                     ))}
                   </select>
@@ -635,7 +1791,7 @@ function ConfiguracoesPage() {
                 <CardHeader className="pb-3 border-b border-border/50">
                   <div className="flex items-center justify-between">
                     <div>
-                      <CardTitle className="text-base">Colaboradores Pré-Cadastrados (Microsoft 365)</CardTitle>
+                      <CardTitle className="text-base">Colaboradores Cadastrados</CardTitle>
                       <CardDescription className="text-xs">
                         {filteredUsers.length} colaborador(es) autorizado(s) no sistema.
                       </CardDescription>
@@ -653,8 +1809,8 @@ function ConfiguracoesPage() {
                       Nenhum usuário encontrado com os filtros selecionados.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
+                    <div className="overflow-x-auto w-full">
+                      <table className="w-full text-left text-xs min-w-[760px]">
                         <thead className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
                           <tr>
                             <th className="py-3 px-4">Colaborador / E-mail</th>
@@ -769,250 +1925,1215 @@ function ConfiguracoesPage() {
           )}
         </TabsContent>
 
-        {/* TAB 2: Grupos de Permissões (RBAC Granular) */}
-        <TabsContent value="grupos" className="space-y-6">
-          <div className="flex items-center justify-between">
+        {/* TAB 2: Grupos de Permissões */}
+        <TabsContent value="grupos" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-foreground">Grupos de Permissões Cadastrados</h2>
+              <h2 className="text-base font-semibold text-foreground">
+                Grupos de Permissões
+              </h2>
               <p className="text-xs text-muted-foreground">
-                Configuração granular de permissões por tela e cadastro: visualizar por completo, incluir, alterar e excluir.
+                Gerencie os grupos de acesso. Para visualizar ou configurar as permissões por tela, clique em Acessar no registro desejado.
               </p>
             </div>
             {isAdmin && (
-              <Button size="sm" onClick={handleOpenCreateGrupo} className="cursor-pointer gap-1.5 font-semibold">
-                <Shield className="size-4" />
+              <Button
+                size="sm"
+                onClick={handleOpenCreateGrupo}
+                className="cursor-pointer gap-1.5 font-semibold shadow-xs shrink-0"
+              >
+                <Plus className="size-4" />
                 Novo Grupo de Permissões
               </Button>
             )}
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {grupos.map((g) => (
-              <Card key={g.id} className="border-border hover:border-primary/40 transition-colors flex flex-col justify-between">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between mb-1">
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] font-bold ${
-                        g.is_admin_padrao
-                          ? "border-primary/40 bg-primary/10 text-primary"
-                          : "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                      }`}
-                    >
-                      {g.is_admin_padrao ? "ADMINISTRADOR GERAL" : "GRUPO RBAC"}
-                    </Badge>
-                    <span className="text-[11px] text-muted-foreground">
-                      {g.usuarios_count || 0} usuário(s)
-                    </span>
-                  </div>
-                  <CardTitle className="text-base text-foreground">{g.nome}</CardTitle>
-                  <CardDescription className="text-xs line-clamp-2">
-                    {g.descricao || "Sem descrição informada."}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0 border-t border-border/50 py-3 mt-auto">
-                  <div className="flex items-center justify-between gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleOpenEditGrupo(g)}
-                      className="flex-1 h-8 text-xs cursor-pointer gap-1"
-                    >
-                      <Edit2 className="size-3" />
-                      Editar Matriz
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleCloneGrupo(g)}
-                      className="h-8 px-2 text-xs cursor-pointer"
-                      title="Clonar Grupo"
-                    >
-                      <Copy className="size-3" />
-                    </Button>
-                    {!g.is_admin_padrao && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteGrupo(g)}
-                        className="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
-                        title="Excluir Grupo"
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
+          <Card className="border border-border/80 shadow-xs overflow-hidden">
+            <CardContent className="p-0">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-xs text-left min-w-[680px]">
+                  <thead className="bg-muted/60 border-b border-border/80 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4 w-72">Nome do Grupo</th>
+                      <th className="py-3 px-4">Descrição</th>
+                      <th className="py-3 px-4 w-44 text-center">Colaboradores</th>
+                      <th className="py-3 px-4 w-48 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {grupos.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-12 text-center text-muted-foreground">
+                          Nenhum grupo de permissões cadastrado.
+                        </td>
+                      </tr>
+                    ) : (
+                      grupos.map((g) => (
+                        <tr
+                          key={g.id}
+                          className="hover:bg-muted/30 transition-colors"
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-foreground text-sm">
+                                {g.nome}
+                              </span>
+
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-muted-foreground">
+                            {g.descricao || "—"}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted/50 border border-border/60 text-muted-foreground font-medium text-xs">
+                              <Users className="size-3.5 text-primary" />
+                              <span>{g.usuarios_count || 0} colaborador(es)</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenEditGrupo(g)}
+                                className="h-8 text-xs cursor-pointer gap-1.5 font-semibold border-border hover:bg-muted"
+                                title="Acessar e configurar permissões do grupo"
+                              >
+                                <Edit2 className="size-3.5" />
+                                <span>Acessar / Configurar</span>
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleCloneGrupo(g)}
+                                className="size-8 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                                title="Clonar Grupo"
+                              >
+                                <Copy className="size-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteGrupo(g)}
+                                className="size-8 p-0 cursor-pointer text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                title="Excluir Grupo"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
                     )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: Parâmetros do Sistema */}
+        <TabsContent value="parametros" className="space-y-4">
+          <Card className="border border-border/80 shadow-xs overflow-hidden">
+            <CardHeader className="py-4 px-5 border-b border-border/60 bg-muted/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                  <SlidersHorizontal className="size-4 text-primary" />
+                  Parâmetros do Sistema
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Diretrizes e limites operacionais que controlam as regras do cockpit.
+                </CardDescription>
+              </div>
+              {isAdmin && (
+                <Button
+                  size="sm"
+                  onClick={handleSalvarParametros}
+                  disabled={isSavingParametro}
+                  className="cursor-pointer gap-1.5 font-semibold text-xs shadow-xs shrink-0"
+                >
+                  {isSavingParametro ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Save className="size-3.5" />
+                  )}
+                  Salvar Alterações
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-left text-xs min-w-[680px]">
+                  <thead className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="py-3 px-5 w-64">Parâmetro</th>
+                      <th className="py-3 px-5">O que ele impacta</th>
+                      <th className="py-3 px-5 w-44 text-right">Valor Configurado</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    <tr className="hover:bg-muted/20 transition-colors">
+                      <td className="py-4 px-5 align-middle">
+                        <div className="font-semibold text-foreground text-sm">
+                          Dias de Sobreposição
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">
+                          Planejamento Agrícola
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 align-middle text-muted-foreground leading-relaxed text-xs">
+                        Define a quantidade máxima de dias em que você permite cadastrar uma cultura sobreposta a outra no mesmo pivô. Permite que a data inicial da próxima cultura seja até essa quantidade de dias antes de colher a cultura atual sem acusar conflito no cronograma Gantt nem bloquear o cadastro.
+                      </td>
+                      <td className="py-4 px-5 align-middle text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Input
+                            id="dias_sobreposicao"
+                            type="number"
+                            min={0}
+                            max={90}
+                            step={1}
+                            value={diasSobreposicaoVal}
+                            onChange={(e) => setDiasSobreposicaoVal(Math.max(0, parseInt(e.target.value) || 0))}
+                            disabled={!isAdmin}
+                            className="w-24 text-center font-bold text-sm h-9 bg-background"
+                          />
+                          <span className="text-xs text-muted-foreground font-medium">dias</span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: Integrações via API Configurável & Amarra de Payload */}
+        <TabsContent value="integracoes" className="space-y-4">
+          {/* Barra superior de seleção de cadastro */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {integracoes.map((item) => {
+                const isSelected = item.entidade === selectedEntidade;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectEntidadeIntegracao(item.entidade)}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      isSelected
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {item.entidade_display}
+                  </button>
+                );
+              })}
+            </div>
+
+            {editIntegracao && (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleTestarConexaoApi}
+                  disabled={isTestingApi || !editIntegracao.url_endpoint?.trim()}
+                  className="h-8 text-xs cursor-pointer gap-1.5 font-semibold border-primary/30 text-primary hover:bg-primary/10 shadow-xs"
+                >
+                  {isTestingApi ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Play className="size-3.5 fill-current" />
+                  )}
+                  Testar API
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRestoreDefaultIntegracao}
+                  disabled={isSavingIntegracao}
+                  className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1.5"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Restaurar Padrão
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveIntegracao}
+                  disabled={isSavingIntegracao}
+                  className="h-8 text-xs cursor-pointer gap-1.5 font-semibold"
+                >
+                  {isSavingIntegracao ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Save className="size-3.5" />
+                  )}
+                  Salvar Integração
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {editIntegracao ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Coluna Principal: URL + De/Para */}
+              <Card className="lg:col-span-8 border-border shadow-2xs">
+                <CardContent className="p-5 space-y-6">
+                  {/* 1. Conexão da API */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                        <Globe className="size-4 text-primary" />
+                        Endpoint da API — {editIntegracao.entidade_display}
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        Opcional se os dados forem enviados diretamente para a rota do sistema
+                      </span>
+                    </div>
+
+                    {/* Linha 1: Método + URL Completa (Espaçosa e sem corte) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-2">
+                        <Label className="text-[11px] font-medium text-muted-foreground mb-1 block">Método</Label>
+                        <select
+                          value={editIntegracao.metodo_http}
+                          onChange={(e) =>
+                            setEditIntegracao({
+                              ...editIntegracao,
+                              metodo_http: e.target.value as "GET" | "POST",
+                            })
+                          }
+                          className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs font-semibold cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring"
+                        >
+                          <option value="GET">GET</option>
+                          <option value="POST">POST</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-10">
+                        <Label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                          URL da API Externa
+                        </Label>
+                        <Input
+                          value={editIntegracao.url_endpoint}
+                          onChange={(e) =>
+                            setEditIntegracao({ ...editIntegracao, url_endpoint: e.target.value })
+                          }
+                          title={editIntegracao.url_endpoint}
+                          placeholder={`https://api.empresa.com.br/${editIntegracao.entidade}`}
+                          className="h-9 text-xs font-mono w-full"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Cabeçalhos HTTP da Requisição (Múltiplos Headers Dinâmicos) */}
+                    <div className="space-y-2 pt-2 border-t border-border/40">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                            <KeyRound className="size-3.5 text-primary" />
+                            Cabeçalhos HTTP da Requisição (Headers)
+                          </Label>
+                          <span className="text-[11px] text-muted-foreground">
+                            Configure quantos parâmetros de cabeçalho forem necessários (ex: client_id, client_secret, Authorization, etc.)
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleAddHeader}
+                          className="h-7 text-xs px-2.5 gap-1 cursor-pointer font-medium border-dashed text-primary hover:bg-primary/10"
+                        >
+                          <PlusCircle className="size-3.5" />
+                          Adicionar Header
+                        </Button>
+                      </div>
+
+                      {(!editIntegracao.headers_requisicao || editIntegracao.headers_requisicao.length === 0) ? (
+                        <div className="rounded-md border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
+                          Nenhum cabeçalho configurado. Clique em <strong className="text-foreground">"Adicionar Header"</strong> para incluir parâmetros como <code>client_id</code>.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-muted-foreground px-1">
+                            <div className="col-span-5 sm:col-span-4">Nome do Header (Chave)</div>
+                            <div className="col-span-6 sm:col-span-7">Valor do Parâmetro</div>
+                            <div className="col-span-1 text-center"></div>
+                          </div>
+
+                          {editIntegracao.headers_requisicao.map((hdr, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                              <div className="col-span-5 sm:col-span-4">
+                                <Input
+                                  value={hdr.chave}
+                                  onChange={(e) => handleUpdateHeader(idx, "chave", e.target.value)}
+                                  placeholder="ex: client_id"
+                                  className="h-8.5 text-xs font-mono"
+                                />
+                              </div>
+                              <div className="col-span-6 sm:col-span-7 relative">
+                                <Input
+                                  type={showHeaders[idx] ? "text" : "password"}
+                                  value={hdr.valor}
+                                  onChange={(e) => handleUpdateHeader(idx, "valor", e.target.value)}
+                                  placeholder="Valor do header..."
+                                  className="h-8.5 text-xs font-mono pr-8"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowHeaders((prev) => ({ ...prev, [idx]: !prev[idx] }))
+                                  }
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
+                                  title={showHeaders[idx] ? "Ocultar" : "Exibir"}
+                                >
+                                  {showHeaders[idx] ? (
+                                    <EyeOff className="size-3.5" />
+                                  ) : (
+                                    <Eye className="size-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                              <div className="col-span-1 flex justify-center">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleRemoveHeader(idx)}
+                                  className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                                  title="Remover este header"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {apiTestResult && (
+                      <div
+                        className={`p-3.5 rounded-lg border text-xs space-y-1.5 transition-all ${
+                          apiTestResult.sucesso
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-foreground"
+                            : "bg-destructive/10 border-destructive/30 text-foreground"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 font-semibold text-sm">
+                            {apiTestResult.sucesso ? (
+                              <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <AlertTriangle className="size-4 text-destructive" />
+                            )}
+                            <span className={apiTestResult.sucesso ? "text-emerald-700 dark:text-emerald-300 font-bold" : "text-destructive font-bold"}>
+                              {apiTestResult.sucesso
+                                ? "Teste da API Concluído com Sucesso"
+                                : "Falha na Comunicação com a API"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {apiTestResult.status_code && (
+                              <Badge variant={apiTestResult.sucesso ? "outline" : "destructive"} className="text-[11px] font-mono">
+                                HTTP {apiTestResult.status_code}
+                              </Badge>
+                            )}
+                            <span className="text-[11px] text-muted-foreground font-mono">
+                              {apiTestResult.tempo_ms}ms
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-foreground/90 font-medium">
+                          {apiTestResult.mensagem}
+                        </p>
+                        {apiTestResult.detalhe && (
+                          <p className="text-[11px] font-mono text-muted-foreground bg-background/50 p-2 rounded border border-border/40">
+                            {apiTestResult.detalhe}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Mapeamento De/Para Simplificado */}
+                  <div className="space-y-3 pt-2 border-t border-border/60">
+                    <div>
+                      <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                        <ArrowRightLeft className="size-4 text-primary" />
+                        Amarração de Campos (Payload Recebido &rarr; Gravação no Sistema)
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Informe o nome do campo que vem no JSON da API externa para cada campo do sistema.
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-border overflow-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-muted/50 text-[11px] font-semibold text-muted-foreground border-b border-border">
+                          <tr>
+                            <th className="py-2.5 px-4 w-[48%]">Campo no Payload Recebido (API Externa)</th>
+                            <th className="py-2.5 px-2 text-center w-[6%]"></th>
+                            <th className="py-2.5 px-4 w-[46%]">Campo de Gravação (Sistema)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {camposSistemaParaEditar.map((campoDef: { campo: string; label: string; obrigatorio?: boolean }) => {
+                            const valorAtual =
+                              editIntegracao.mapeamento_payload?.[campoDef.campo] ?? "";
+                            return (
+                              <tr key={campoDef.campo} className="hover:bg-muted/20">
+                                <td className="py-2.5 px-4">
+                                  <Input
+                                    value={valorAtual}
+                                    onChange={(e) =>
+                                      handleUpdateMapeamentoField(campoDef.campo, e.target.value)
+                                    }
+                                    placeholder={campoDef.campo}
+                                    className="h-8 text-xs font-mono bg-background"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-2 text-center text-muted-foreground font-bold">
+                                  &rarr;
+                                </td>
+                                <td className="py-2.5 px-4">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <span className="font-semibold text-foreground block">
+                                        {campoDef.label}
+                                      </span>
+                                      <code className="text-[11px] text-primary font-mono">
+                                        {campoDef.campo}
+                                      </code>
+                                    </div>
+                                    {campoDef.obrigatorio && (
+                                      <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                        Obrigatório
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
-            ))}
-          </div>
+
+              {/* Coluna Lateral: Resumo Visual do Contrato JSON */}
+              <Card className="lg:col-span-4 border-border shadow-2xs bg-muted/10">
+                <CardContent className="p-5 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Code2 className="size-4 text-primary" />
+                    <h3 className="text-sm font-bold text-foreground">
+                      Prévia do Contrato JSON
+                    </h3>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground block">
+                      1. JSON Recebido da API Externa:
+                    </span>
+                    <pre className="rounded-lg border border-border bg-background p-3 font-mono text-[11px] text-foreground overflow-x-auto">
+                      {JSON.stringify(
+                        Object.fromEntries(
+                          camposSistemaParaEditar.map((c: { campo: string; label: string; obrigatorio?: boolean }) => {
+                            const rawMap = editIntegracao.mapeamento_payload?.[c.campo] || c.campo;
+                            const firstKey = rawMap.split(",")[0]?.trim() || c.campo;
+                            const sampleVal =
+                              (editIntegracao.exemplo_payload_gravacao as any)?.[c.campo] ??
+                              (c.campo === "id_externo" ? "101" : "VALOR");
+                            return [firstKey, sampleVal];
+                          })
+                        ),
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block">
+                      2. JSON Gravado no Sistema:
+                    </span>
+                    <pre className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 font-mono text-[11px] text-foreground overflow-x-auto">
+                      {JSON.stringify(
+                        Object.fromEntries(
+                          camposSistemaParaEditar.map((c: { campo: string; label: string; obrigatorio?: boolean }) => {
+                            const sampleVal =
+                              (editIntegracao.exemplo_payload_gravacao as any)?.[c.campo] ??
+                              (c.campo === "id_externo" ? "101" : "VALOR");
+                            return [c.campo, sampleVal];
+                          })
+                        ),
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          ) : null}
         </TabsContent>
 
-        {/* TAB 3: Integração Azure Entra ID */}
-        <TabsContent value="azure" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-3">
-                  <Cloud className="size-6 text-primary" />
-                  <div>
-                    <CardTitle className="text-base">App Registration no Azure AD</CardTitle>
-                    <CardDescription className="text-xs">
-                      Status da conexão com o locatário corporativo Microsoft 365.
-                    </CardDescription>
-                  </div>
+        {/* TAB 4: Log de Alterações (O que foi alterado: De -> Para) */}
+        <TabsContent value="logs_alteracoes" className="space-y-4">
+          {/* Cards de Resumo de Auditoria de Alterações */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Total de Alterações
+                  </p>
+                  <p className="text-2xl font-bold text-foreground mt-0.5">
+                    {filteredLogsAlteracoes.length}
+                  </p>
                 </div>
-              </CardHeader>
-              <CardContent className="space-y-4 text-xs">
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Status da Integração:</span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      azureStatus?.is_configured
-                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
-                        : "border-amber-500/30 bg-amber-500/10 text-amber-600"
+                <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                  <FileDiff className="size-4" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Inclusões
+                  </p>
+                  <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {filteredLogsAlteracoes.filter((l) => l.acao === "CREATE").length}
+                  </p>
+                </div>
+                <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <PlusCircle className="size-4" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Edições / Status
+                  </p>
+                  <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                    {
+                      filteredLogsAlteracoes.filter(
+                        (l) =>
+                          l.acao === "UPDATE" ||
+                          l.acao === "STATUS_CHANGE" ||
+                          l.acao === "TOGGLE_ACTIVE" ||
+                          l.acao === "RESTORE_DEFAULT" ||
+                          l.acao === "COMANDO_OPERACIONAL"
+                      ).length
                     }
-                  >
-                    {azureStatus?.is_configured ? "Conectado ao Azure AD" : "Pendente de Chaves no .env"}
-                  </Badge>
+                  </p>
                 </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Application (Client) ID:</span>
-                  <span className="font-mono text-foreground font-semibold">
-                    {azureStatus?.client_id || "Não configurado"}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Directory (Tenant) ID:</span>
-                  <span className="font-mono text-foreground">
-                    {azureStatus?.tenant_id || "common"}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Client Secret:</span>
-                  <span className="font-semibold text-foreground">
-                    {azureStatus?.has_client_secret ? "✓ Registrado no backend" : "Ausente no .env"}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Redirect URI:</span>
-                  <span className="font-mono text-[11px] text-foreground">
-                    {azureStatus?.redirect_uri ||
-                      (typeof window !== "undefined" ? window.location.origin + "/login" : "http://localhost:8080/login")}
-                  </span>
-                </div>
-
-                <div className="rounded-lg bg-muted/40 p-3 text-muted-foreground leading-relaxed">
-                  As chaves corporativas do Azure registradas permitem a busca automática de nomes e cargos
-                  de novos colaboradores via Microsoft Graph API e validação estrita de contas ativas no Active Directory.
+                <div className="size-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <Pencil className="size-4" />
                 </div>
               </CardContent>
             </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="size-6 text-primary" />
-                  <div>
-                    <CardTitle className="text-base">Políticas de Segurança e AD</CardTitle>
-                    <CardDescription className="text-xs">
-                      Regras de negócio de acesso 365 aplicadas no Cockpit.
-                    </CardDescription>
-                  </div>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Exclusões / Sinc.
+                  </p>
+                  <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                    {
+                      filteredLogsAlteracoes.filter(
+                        (l) => l.acao === "DELETE" || l.acao.includes("SYNC")
+                      ).length
+                    }
+                  </p>
                 </div>
-              </CardHeader>
-              <CardContent className="space-y-3 text-xs text-muted-foreground leading-relaxed">
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="size-4 text-primary shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Sem Autocadastro:</strong> Mesmo colaboradores com e-mails `@grupofarroupilha.com` só conseguem efetuar login após serem expressamente pré-cadastrados por um Administrador.
-                  </span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="size-4 text-primary shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Bloqueio Automático via AD:</strong> Se a conta do colaborador for bloqueada ou desativada no Azure Active Directory (`accountEnabled: false`), o login é imediatamente negado pelo sistema.
-                  </span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="size-4 text-primary shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Sem Senhas Locais:</strong> Nenhum hash de senha é mantido ou aceito. Toda a segurança criptográfica de login é delegada aos servidores da Microsoft.
-                  </span>
+                <div className="size-9 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <Trash2 className="size-4" />
                 </div>
               </CardContent>
             </Card>
           </div>
+
+          {/* Barra de Filtros */}
+          <Card className="border-border shadow-2xs">
+            <CardContent className="p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="relative sm:col-span-4">
+                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    placeholder="Buscar por registro, campo alterado, valor De/Para ou usuário..."
+                    value={logAltSearch}
+                    onChange={(e) => setLogAltSearch(e.target.value)}
+                    className="pl-9 h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={logAltTabela}
+                    onChange={(e) => setLogAltTabela(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="TODAS">Todos os Módulos / Cadastros</option>
+                    <option value="plano_operacional">Planejamento Agrícola</option>
+                    <option value="janela_oportunidade">Janelas de Oportunidade</option>
+                    <option value="fazenda">Fazendas</option>
+                    <option value="talhao">Talhão Físico</option>
+                    <option value="pivo_talhao">Talhão (Subdivisão)</option>
+                    <option value="pivo">Pivôs Centrais</option>
+                    <option value="cultura">Culturas</option>
+                    <option value="variedade">Variedades</option>
+                    <option value="safra">Safras</option>
+                    <option value="ciclo">Ciclos</option>
+                    <option value="parceiro">Parceiros</option>
+                    <option value="usuario">Usuários & Acessos</option>
+                    <option value="grupo_permissao">Grupos de Permissões</option>
+                    <option value="integracao_api">Integrações & API</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <select
+                    value={logAltAcao}
+                    onChange={(e) => setLogAltAcao(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="TODAS">Todas as Ações</option>
+                    <option value="CREATE">Inclusão</option>
+                    <option value="UPDATE">Alteração</option>
+                    <option value="DELETE">Exclusão</option>
+                    <option value="STATUS_CHANGE">Transição de Status / Comando</option>
+                    <option value="SYNC">Sincronização API</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={logAltUsuario}
+                    onChange={(e) => setLogAltUsuario(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="TODOS">Todos os Colaboradores</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={String(u.id)}>
+                        {u.first_name ? `${u.first_name} ${u.last_name || ""}` : u.username} ({u.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">De:</span>
+                    <Input
+                      type="date"
+                      value={logAltDataInicio}
+                      onChange={(e) => setLogAltDataInicio(e.target.value)}
+                      className="h-8 text-xs w-36 bg-background"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Até:</span>
+                    <Input
+                      type="date"
+                      value={logAltDataFim}
+                      onChange={(e) => setLogAltDataFim(e.target.value)}
+                      className="h-8 text-xs w-36 bg-background"
+                    />
+                  </div>
+                  {(logAltSearch ||
+                    logAltTabela !== "TODAS" ||
+                    logAltAcao !== "TODAS" ||
+                    logAltUsuario !== "TODOS" ||
+                    logAltDataInicio ||
+                    logAltDataFim) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setLogAltSearch("");
+                        setLogAltTabela("TODAS");
+                        setLogAltAcao("TODAS");
+                        setLogAltUsuario("TODOS");
+                        setLogAltDataInicio("");
+                        setLogAltDataFim("");
+                      }}
+                      className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Limpar Filtros
+                    </Button>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportLogsAlteracoesCsv}
+                  className="h-8 text-xs cursor-pointer gap-1.5 font-semibold"
+                >
+                  <Download className="size-3.5" />
+                  Exportar CSV
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Tabela de Log de Alterações */}
+          <Card className="border-border shadow-2xs overflow-hidden">
+            <CardHeader className="py-3 px-4 border-b border-border/60 bg-muted/20">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold">
+                    Histórico de Alterações no Sistema (Trilha de Auditoria)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {filteredLogsAlteracoes.length} registro(s) de auditoria exibido(s). Clique em{" "}
+                    <strong className="text-foreground">Ver Detalhes</strong> para inspecionar o comparativo completo de campos (Antes e Depois).
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {isLoading ? (
+                <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
+                  <Loader2 className="size-5 animate-spin text-primary" />
+                  <span className="text-sm">Carregando trilha de auditoria...</span>
+                </div>
+              ) : filteredLogsAlteracoes.length === 0 ? (
+                <div className="py-12 text-center text-muted-foreground text-sm">
+                  Nenhuma alteração encontrada para os filtros selecionados.
+                </div>
+              ) : (
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full text-left text-xs min-w-[980px]">
+                    <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
+                      <tr>
+                        <th className="py-3 px-4 w-36 whitespace-nowrap">Data / Hora</th>
+                        <th className="py-3 px-4 w-48">Usuário</th>
+                        <th className="py-3 px-4 w-36">Módulo</th>
+                        <th className="py-3 px-4 w-28 text-center">Ação</th>
+                        <th className="py-3 px-4 min-w-[300px]">Registro & O que foi alterado (De &rarr; Para)</th>
+                        <th className="py-3 px-4 w-36 text-right whitespace-nowrap">Detalhes</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {filteredLogsAlteracoes.map((entry) => {
+                        const { nome, email } = getUsuarioLabelFromLog(entry);
+                        const regNome = getRegistroNomeFromLog(entry);
+                        const altList = extractAlteracoesFromLog(entry);
+                        const isCreate = entry.acao === "CREATE";
+                        const isDelete = entry.acao === "DELETE";
+                        const isSync = entry.acao.includes("SYNC");
+
+                        const badgeClass = isCreate
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          : isDelete
+                          ? "border-destructive/30 bg-destructive/10 text-destructive"
+                          : isSync
+                          ? "border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400";
+
+                        return (
+                          <tr key={entry.id} className="hover:bg-muted/25 transition-colors align-top">
+                            <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                              <div className="flex items-center gap-1.5 text-foreground font-medium">
+                                <Clock className="size-3 text-primary shrink-0" />
+                                <span>{formatDateTimeLog(entry.criado_em)}</span>
+                              </div>
+                              {getIpFromLog(entry) && (
+                                <div className="text-[10px] text-muted-foreground mt-0.5">
+                                  IP: {getIpFromLog(entry)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-foreground">{nome}</div>
+                              {email && (
+                                <div className="text-[11px] text-muted-foreground font-mono truncate max-w-[200px]">
+                                  {email}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="font-medium text-foreground">
+                                {entry.tabela_display || entry.tabela}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <Badge variant="outline" className={`text-[10px] font-bold ${badgeClass}`}>
+                                {entry.acao_display || entry.acao}
+                              </Badge>
+                            </td>
+                            <td className="py-3 px-4 space-y-1.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-semibold text-foreground">
+                                  {regNome}
+                                </span>
+                                {entry.detalhes?.resumo && (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    — {entry.detalhes.resumo}
+                                  </span>
+                                )}
+                              </div>
+
+                              {altList.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {altList.slice(0, 4).map((chg, idx) => (
+                                    <div
+                                      key={`${chg.campo}-${idx}`}
+                                      className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px]"
+                                    >
+                                      <span className="font-semibold text-foreground">
+                                        {chg.rotulo || chg.campo}:
+                                      </span>
+                                      {!isCreate && chg.de && chg.de !== "—" && (
+                                        <>
+                                          <span className="line-through text-rose-600/80 dark:text-rose-400/80 max-w-[140px] truncate">
+                                            {chg.de}
+                                          </span>
+                                          <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
+                                        </>
+                                      )}
+                                      <span className="font-medium text-emerald-700 dark:text-emerald-400 max-w-[180px] truncate">
+                                        {isDelete ? chg.de : chg.para}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {altList.length > 4 && (
+                                    <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                      +{altList.length - 4} campo(s)
+                                    </span>
+                                  )}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="py-3 px-4 text-right whitespace-nowrap w-36">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setSelectedAuditLog(entry)}
+                                className="h-7 px-2.5 text-xs cursor-pointer gap-1 font-medium whitespace-nowrap shrink-0"
+                              >
+                                <Eye className="size-3.5" />
+                                Ver Detalhes
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
-        {/* TAB 4: Minha Conta & Sessão */}
-        <TabsContent value="minha-conta" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Informações do Usuário Autenticado</CardTitle>
-                <CardDescription className="text-xs">
-                  Dados do colaborador conectado atualmente no Cockpit.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4 text-xs sm:text-sm">
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Nome Completo:</span>
-                  <span className="font-semibold text-foreground">
-                    {currentUser?.first_name ? `${currentUser.first_name} ${currentUser.last_name || ""}` : currentUser?.username}
-                  </span>
+        {/* TAB 5: Log de Acesso (Logins, Logouts e Tentativas Negadas) */}
+        <TabsContent value="logs_acessos" className="space-y-4">
+          {/* Cards de Resumo de Acessos */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Total de Eventos
+                  </p>
+                  <p className="text-2xl font-bold text-foreground mt-0.5">
+                    {filteredLogsAcessos.length}
+                  </p>
                 </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">E-mail Microsoft 365:</span>
-                  <span className="font-mono text-foreground font-medium">{currentUser?.email || "—"}</span>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Grupo de Permissões:</span>
-                  <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary font-bold">
-                    {currentUser?.profile?.grupo?.nome || currentUser?.profile?.role_display || "Usuário"}
-                  </Badge>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Cargo:</span>
-                  <span className="font-medium text-foreground">{currentUser?.profile?.cargo || "—"}</span>
-                </div>
-                <div className="flex justify-between border-b border-border/50 pb-2">
-                  <span className="text-muted-foreground">Empresa:</span>
-                  <span className="font-medium text-foreground">{currentUser?.profile?.empresa_nome || "Grupo Farroupilha"}</span>
+                <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                  <History className="size-4" />
                 </div>
               </CardContent>
             </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Token de Sessão & Revogação</CardTitle>
-                <CardDescription className="text-xs">
-                  Encerramento da sessão corporativa e revogação do token no backend.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4 text-xs sm:text-sm">
-                <div className="rounded-md border border-border bg-muted/40 p-3 font-mono text-xs break-all">
-                  <span className="text-muted-foreground block mb-1">Authorization Token:</span>
-                  <span className="text-foreground">
-                    {getAuthToken() ? `${getAuthToken()?.substring(0, 10)}••••••••••••••••••••••••` : "Não autenticado"}
-                  </span>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Logins Microsoft 365
+                  </p>
+                  <p className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-0.5">
+                    {filteredLogsAcessos.filter((l) => l.acao === "LOGIN_AZURE_365").length}
+                  </p>
                 </div>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={async () => {
-                    await api.logout();
-                    window.location.href = "/login";
-                  }}
-                  className="w-full gap-2 cursor-pointer"
-                >
+                <div className="size-9 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                  <LogIn className="size-4" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Logins Locais / Logouts
+                  </p>
+                  <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {
+                      filteredLogsAcessos.filter(
+                        (l) => l.acao === "LOGIN_SUCESSO" || l.acao === "LOGOUT"
+                      ).length
+                    }
+                  </p>
+                </div>
+                <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                   <LogOut className="size-4" />
-                  Encerrar Sessão e Revogar Token
-                </Button>
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="border-border shadow-2xs">
+              <CardContent className="p-4 flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Acessos Negados
+                  </p>
+                  <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                    {
+                      filteredLogsAcessos.filter(
+                        (l) =>
+                          l.acao.startsWith("LOGIN_NEGADO") ||
+                          l.detalhes?.status_acesso === "NEGADO"
+                      ).length
+                    }
+                  </p>
+                </div>
+                <div className="size-9 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <Ban className="size-4" />
+                </div>
               </CardContent>
             </Card>
           </div>
+
+          {/* Barra de Filtros do Log de Acesso */}
+          <Card className="border-border shadow-2xs">
+            <CardContent className="p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="relative sm:col-span-5">
+                  <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    placeholder="Buscar por colaborador, e-mail, endereço IP, navegador ou motivo..."
+                    value={logAccSearch}
+                    onChange={(e) => setLogAccSearch(e.target.value)}
+                    className="pl-9 h-9 text-xs bg-background"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={logAccAcao}
+                    onChange={(e) => setLogAccAcao(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="TODAS">Todos os Eventos de Acesso</option>
+                    <option value="LOGIN_AZURE_365">Login Microsoft 365 (SSO)</option>
+                    <option value="LOGIN_SUCESSO">Login Local Autorizado</option>
+                    <option value="LOGOUT">Logout (Encerramento de Sessão)</option>
+                    <option value="LOGIN_NEGADO">Tentativas de Acesso Negadas / Bloqueadas</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <select
+                    value={logAccUsuario}
+                    onChange={(e) => setLogAccUsuario(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="TODOS">Todos os Colaboradores</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={String(u.id)}>
+                        {u.first_name ? `${u.first_name} ${u.last_name || ""}` : u.username} ({u.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">De:</span>
+                    <Input
+                      type="date"
+                      value={logAccDataInicio}
+                      onChange={(e) => setLogAccDataInicio(e.target.value)}
+                      className="h-8 text-xs w-36 bg-background"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Até:</span>
+                    <Input
+                      type="date"
+                      value={logAccDataFim}
+                      onChange={(e) => setLogAccDataFim(e.target.value)}
+                      className="h-8 text-xs w-36 bg-background"
+                    />
+                  </div>
+                  {(logAccSearch ||
+                    logAccAcao !== "TODAS" ||
+                    logAccUsuario !== "TODOS" ||
+                    logAccDataInicio ||
+                    logAccDataFim) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setLogAccSearch("");
+                        setLogAccAcao("TODAS");
+                        setLogAccUsuario("TODOS");
+                        setLogAccDataInicio("");
+                        setLogAccDataFim("");
+                      }}
+                      className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Limpar Filtros
+                    </Button>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportLogsAcessosCsv}
+                  className="h-8 text-xs cursor-pointer gap-1.5 font-semibold"
+                >
+                  <Download className="size-3.5" />
+                  Exportar CSV
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Tabela de Log de Acesso */}
+          <Card className="border-border shadow-2xs overflow-hidden">
+            <CardHeader className="py-3 px-4 border-b border-border/60 bg-muted/20">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-bold">
+                    Histórico de Acessos ao Sistema
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {filteredLogsAcessos.length} evento(s) de autenticação e sessão registrado(s) com IP e identificação de dispositivo.
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {isLoading ? (
+                <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
+                  <Loader2 className="size-5 animate-spin text-primary" />
+                  <span className="text-sm">Carregando histórico de acessos...</span>
+                </div>
+              ) : filteredLogsAcessos.length === 0 ? (
+                <div className="py-12 text-center text-muted-foreground text-sm">
+                  Nenhum evento de acesso encontrado com os filtros selecionados.
+                </div>
+              ) : (
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full text-left text-xs min-w-[960px]">
+                    <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
+                      <tr>
+                        <th className="py-3 px-4 w-40 whitespace-nowrap">Data / Hora</th>
+                        <th className="py-3 px-4 w-52">Colaborador / E-mail</th>
+                        <th className="py-3 px-4 w-36 text-center whitespace-nowrap">Evento de Acesso</th>
+                        <th className="py-3 px-4 w-36 whitespace-nowrap">Método</th>
+                        <th className="py-3 px-4 w-32 whitespace-nowrap">Endereço IP</th>
+                        <th className="py-3 px-4 min-w-[180px]">Navegador / Dispositivo</th>
+                        <th className="py-3 px-4 min-w-[160px]">Status / Observação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {filteredLogsAcessos.map((entry) => {
+                        const { nome, email } = getUsuarioLabelFromLog(entry);
+                        const det = entry.detalhes || {};
+                        const isDenied =
+                          entry.acao.startsWith("LOGIN_NEGADO") || det.status_acesso === "NEGADO";
+                        const isLogout = entry.acao === "LOGOUT";
+                        const isAzure = entry.acao === "LOGIN_AZURE_365";
+
+                        const badgeClass = isDenied
+                          ? "border-destructive/40 bg-destructive/10 text-destructive"
+                          : isLogout
+                          ? "border-border bg-muted text-muted-foreground"
+                          : isAzure
+                          ? "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
+
+                        return (
+                          <tr key={entry.id} className="hover:bg-muted/25 transition-colors">
+                            <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px]">
+                              <div className="flex items-center gap-1.5 text-foreground font-medium">
+                                <Clock className="size-3 text-primary shrink-0" />
+                                <span>{formatDateTimeLog(entry.criado_em)}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-foreground">{nome}</div>
+                              {email && (
+                                <div className="text-[11px] text-muted-foreground font-mono">
+                                  {email}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <Badge variant="outline" className={`text-[10px] font-bold ${badgeClass}`}>
+                                {entry.acao_display || entry.acao}
+                              </Badge>
+                            </td>
+                            <td className="py-3 px-4 text-muted-foreground font-medium">
+                              {det.metodo ||
+                                (isAzure
+                                  ? "Microsoft 365 (SSO)"
+                                  : isLogout
+                                  ? "Encerramento de Sessão"
+                                  : "Credenciais Locais")}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-[11px] text-foreground">
+                              {getIpFromLog(entry) || "—"}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div
+                                className="flex items-center gap-1.5 text-foreground"
+                                title={det.user_agent || ""}
+                              >
+                                <Monitor className="size-3.5 text-muted-foreground shrink-0" />
+                                <span>{det.dispositivo || "Navegador Web"}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4">
+                              {isDenied ? (
+                                <span className="text-destructive font-medium">
+                                  {det.motivo || "Acesso negado"}
+                                </span>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                  {det.resumo || (isLogout ? "Sessão finalizada" : "Acesso autorizado")}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 
@@ -1020,13 +3141,13 @@ function ConfiguracoesPage() {
           MODAL DE CADASTRO / EDIÇÃO DE USUÁRIO (MICROSOFT 365 — SEM SENHA)
          ===================================================================== */}
       <Dialog open={isUserModalOpen} onOpenChange={setIsUserModalOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-w-3xl max-h-[92vh] overflow-y-auto p-5 sm:p-6">
           <DialogHeader>
             <DialogTitle>
-              {editingUser ? `Editar Colaborador: @${editingUser.username}` : "Novo Colaborador (Microsoft 365)"}
+              {editingUser ? `Editar Colaborador: @${editingUser.username}` : "Novo Colaborador"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Pré-cadastro corporativo integrado ao Active Directory. O usuário utilizará a conta Microsoft 365 para login.
+              Pré-cadastro corporativo integrado ao Active Directory. O usuário utilizará a conta corporativa para login.
             </DialogDescription>
           </DialogHeader>
 
@@ -1037,12 +3158,11 @@ function ConfiguracoesPage() {
             </Alert>
           )}
 
-          {/* Banner de Usuário Localizado no Azure */}
           {azureSearchResult?.found && (
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold">
                 <Check className="size-4 text-emerald-600" />
-                <span>Colaborador verificado no Microsoft Active Directory</span>
+                <span>Colaborador verificado no Active Directory</span>
               </div>
               <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
                 Dados oficiais importados: {azureSearchResult.displayName} ({azureSearchResult.jobTitle || "Sem cargo"}) — {azureSearchResult.department || "Geral"}.
@@ -1051,10 +3171,9 @@ function ConfiguracoesPage() {
           )}
 
           <form onSubmit={handleSaveUser} className="space-y-4">
-            {/* Campo E-mail + Botão Buscar no Azure AD */}
             <div className="space-y-1.5">
               <Label htmlFor="form-email" className="text-xs font-semibold">
-                E-mail Corporativo (Microsoft 365)*
+                E-mail Corporativo*
               </Label>
               <div className="flex gap-2">
                 <Input
@@ -1088,8 +3207,7 @@ function ConfiguracoesPage() {
               </p>
             </div>
 
-            {/* Nome e Sobrenome */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="form-first-name" className="text-xs font-semibold">
                   Nome*
@@ -1115,32 +3233,29 @@ function ConfiguracoesPage() {
                   className="h-9 text-xs"
                 />
               </div>
-            </div>
-
-            {/* Grupo de Permissões */}
-            <div className="space-y-1.5">
-              <Label htmlFor="form-grupo" className="text-xs font-semibold">
-                Grupo de Permissões (RBAC)*
-              </Label>
-              <select
-                id="form-grupo"
-                required
-                value={formGrupoId}
-                onChange={(e) => setFormGrupoId(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                {grupos.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.nome} {g.is_admin_padrao ? "(Acesso Total Irrestrito)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Cargo e Departamento */}
-            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="form-cargo" className="text-xs">
+                <Label htmlFor="form-grupo" className="text-xs font-semibold">
+                  Grupo de Permissões*
+                </Label>
+                <select
+                  id="form-grupo"
+                  required
+                  value={formGrupoId}
+                  onChange={(e) => setFormGrupoId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  {grupos.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="form-cargo" className="text-xs font-semibold">
                   Cargo
                 </Label>
                 <Input
@@ -1152,7 +3267,7 @@ function ConfiguracoesPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="form-departamento" className="text-xs">
+                <Label htmlFor="form-departamento" className="text-xs font-semibold">
                   Departamento
                 </Label>
                 <Input
@@ -1163,24 +3278,8 @@ function ConfiguracoesPage() {
                   className="h-9 text-xs"
                 />
               </div>
-            </div>
-
-            {/* Telefone e Empresa */}
-            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="form-telefone" className="text-xs">
-                  Telefone / WhatsApp
-                </Label>
-                <Input
-                  id="form-telefone"
-                  value={formTelefone}
-                  onChange={(e) => setFormTelefone(e.target.value)}
-                  placeholder="(00) 00000-0000"
-                  className="h-9 text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="form-empresa" className="text-xs">
+                <Label htmlFor="form-empresa" className="text-xs font-semibold">
                   Unidade / Empresa
                 </Label>
                 <Input
@@ -1193,42 +3292,104 @@ function ConfiguracoesPage() {
               </div>
             </div>
 
-            {/* Fazendas Autorizadas */}
             {farms.length > 0 && (
-              <div className="space-y-2 border-t border-border pt-3">
-                <Label className="text-xs font-semibold block">
-                  Fazendas com Acesso Autorizado
-                </Label>
-                <p className="text-[11px] text-muted-foreground mb-2">
-                  (Administradores têm acesso a todas as fazendas. Para demais grupos, restrinja o escopo abaixo).
-                </p>
-                <div className="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto rounded-md border border-border p-2">
-                  {farms.map((farm) => (
-                    <label
-                      key={farm.id}
-                      className="flex items-center gap-2 text-xs text-foreground cursor-pointer hover:bg-muted/50 p-1 rounded"
+              <div className="space-y-2.5 border-t border-border pt-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Label className="text-xs font-semibold">
+                        Fazendas com Acesso Autorizado
+                      </Label>
+                      <Badge
+                        variant={areAllFarmsSelected ? "default" : formSelectedFarms.length > 0 ? "secondary" : "outline"}
+                        className="text-[10px] font-semibold"
+                      >
+                        {areAllFarmsSelected
+                          ? "Todas selecionadas"
+                          : `${formSelectedFarms.length} de ${farms.length} selecionadas`}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Defina quais fazendas este colaborador poderá visualizar e operar.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={areAllFarmsSelected ? handleDeselectAllFarms : handleSelectAllFarms}
+                      className="h-7 px-2.5 text-xs font-medium cursor-pointer"
                     >
-                      <input
-                        type="checkbox"
-                        checked={formSelectedFarms.includes(farm.id)}
-                        onChange={() => handleToggleFarm(farm.id)}
-                        className="rounded border-input text-primary focus:ring-primary"
-                      />
-                      <span className="truncate">{farm.nome}</span>
-                    </label>
-                  ))}
+                      {areAllFarmsSelected ? "Desmarcar Tudo" : "Selecionar Tudo"}
+                    </Button>
+                    {formSelectedFarms.length > 0 && !areAllFarmsSelected && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleDeselectAllFarms}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Limpar
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {isGrupoAdmin && (
+                  <div className="flex items-center gap-2 rounded-md bg-primary/10 border border-primary/20 px-3 py-1.5 text-[11px] text-primary">
+                    <ShieldCheck className="size-3.5 shrink-0" />
+                    <span>Administradores possuem permissão de acesso a todas as fazendas do sistema por padrão.</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto rounded-lg border border-border bg-muted/20 p-2.5">
+                  {farms.map((farm) => {
+                    const isSelected = formSelectedFarms.includes(farm.id);
+                    return (
+                      <button
+                        key={farm.id}
+                        type="button"
+                        onClick={() => handleToggleFarm(farm.id)}
+                        className={`flex items-center gap-2.5 p-2 rounded-md border text-left text-xs transition-all cursor-pointer ${
+                          isSelected
+                            ? "border-primary/50 bg-primary/10 text-foreground font-medium shadow-xs ring-1 ring-primary/20"
+                            : "border-border/60 bg-background/80 text-muted-foreground hover:text-foreground hover:border-border hover:bg-muted/50"
+                        }`}
+                      >
+                        <div
+                          className={`size-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
+                            isSelected
+                              ? "bg-primary border-primary text-primary-foreground"
+                              : "border-muted-foreground/40 bg-background"
+                          }`}
+                        >
+                          {isSelected && <Check className="size-3 stroke-[3]" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-foreground">{farm.nome}</div>
+                          {farm.filial || farm.codigo ? (
+                            <div className="text-[10px] text-muted-foreground truncate">
+                              {farm.codigo ? `Cód: ${farm.codigo}` : ""} {farm.filial ? `• Filial: ${farm.filial}` : ""}
+                            </div>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Status Ativo / Inativo */}
             <div className="flex items-center gap-2 border-t border-border pt-3">
               <input
                 type="checkbox"
                 id="form-ativo"
                 checked={formAtivo}
                 onChange={(e) => setFormAtivo(e.target.checked)}
-                className="rounded border-input text-primary focus:ring-primary"
+                className="rounded border-input text-primary focus:ring-primary cursor-pointer"
               />
               <Label htmlFor="form-ativo" className="text-xs font-semibold cursor-pointer">
                 Colaborador Ativo no Cockpit de Pivôs
@@ -1260,7 +3421,7 @@ function ConfiguracoesPage() {
                 ) : editingUser ? (
                   "Salvar Alterações"
                 ) : (
-                  "Concluir Pré-Cadastro 365"
+                  "Concluir Cadastro"
                 )}
               </Button>
             </DialogFooter>
@@ -1269,16 +3430,16 @@ function ConfiguracoesPage() {
       </Dialog>
 
       {/* =====================================================================
-          MODAL DE GRUPO DE PERMISSÕES & MATRIZ GRANULAR
+          MODAL DE GRUPO DE PERMISSÕES POR TELA
          ===================================================================== */}
       <Dialog open={isGrupoModalOpen} onOpenChange={setIsGrupoModalOpen}>
-        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-5xl max-w-5xl max-h-[92vh] overflow-y-auto p-5 sm:p-6">
           <DialogHeader>
             <DialogTitle>
-              {editingGrupo ? `Editar Matriz de Permissões: ${editingGrupo.nome}` : "Novo Grupo de Permissões"}
+              {editingGrupo ? `Editar Grupo de Permissões: ${editingGrupo.nome}` : "Novo Grupo de Permissões"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Defina as permissões granulares para cada tela e cadastro: visualizar por completo, incluir, alterar ou excluir.
+              Defina as permissões de acesso para cada uma das {modulosDisponiveis.length} telas do sistema: visualização, inclusão, alteração e exclusão.
             </DialogDescription>
           </DialogHeader>
 
@@ -1293,20 +3454,20 @@ function ConfiguracoesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="grupo-nome" className="text-xs font-semibold">
-                  Nome do Grupo*
+                  Nome do Grupo *
                 </Label>
                 <Input
                   id="grupo-nome"
                   required
                   value={grupoNome}
                   onChange={(e) => setGrupoNome(e.target.value)}
-                  placeholder="Ex: Gestor de Irrigação Norte"
+                  placeholder="Ex: Planejamento Agrícola / Operação"
                   className="h-9 text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="grupo-descricao" className="text-xs">
+                <Label htmlFor="grupo-descricao" className="text-xs font-semibold">
                   Descrição
                 </Label>
                 <Input
@@ -1323,10 +3484,10 @@ function ConfiguracoesPage() {
             <div className="rounded-lg border border-border bg-muted/30 p-3 flex items-center justify-between">
               <div>
                 <Label htmlFor="grupo-is-admin" className="text-xs font-semibold cursor-pointer block">
-                  Administrador Padrão (Acesso Irrestrito Total)
+                  Acesso Total Irrestrito (Perfil Administrador)
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
-                  Se marcado, os usuários deste grupo terão acesso irrestrito a todas as telas, cadastros e ações sem restrições.
+                  Se marcado, os usuários deste grupo terão acesso irrestrito a todas as telas, ações e fazendas do sistema.
                 </p>
               </div>
               <input
@@ -1338,28 +3499,27 @@ function ConfiguracoesPage() {
               />
             </div>
 
-            {/* Matriz Granular de Telas e Cadastros */}
+            {/* Matriz de Permissões por Tela */}
             {!grupoIsAdmin && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Matriz de Permissões por Tela e Cadastro
+                    Matriz de Permissões por Tela ({modulosDisponiveis.length} telas)
                   </h3>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-1.5">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => {
                         handleSetAllInColumn("pode_acessar_tela", true);
-                        handleSetAllInColumn("pode_visualizar_completo", true);
                         handleSetAllInColumn("pode_incluir", false);
                         handleSetAllInColumn("pode_alterar", false);
                         handleSetAllInColumn("pode_excluir", false);
                       }}
                       className="h-7 text-[11px] cursor-pointer"
                     >
-                      Apenas Leitura
+                      Apenas Visualização
                     </Button>
                     <Button
                       type="button"
@@ -1367,14 +3527,38 @@ function ConfiguracoesPage() {
                       size="sm"
                       onClick={() => {
                         handleSetAllInColumn("pode_acessar_tela", true);
-                        handleSetAllInColumn("pode_visualizar_completo", true);
                         handleSetAllInColumn("pode_incluir", true);
                         handleSetAllInColumn("pode_alterar", true);
                         handleSetAllInColumn("pode_excluir", false);
                       }}
                       className="h-7 text-[11px] cursor-pointer"
                     >
-                      Operacional Completo
+                      Incluir + Alterar (Sem Excluir)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        handleSetAllInColumn("pode_acessar_tela", true);
+                        handleSetAllInColumn("pode_incluir", true);
+                        handleSetAllInColumn("pode_alterar", true);
+                        handleSetAllInColumn("pode_excluir", true);
+                      }}
+                      className="h-7 text-[11px] cursor-pointer"
+                    >
+                      Liberar Tudo
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        handleSetAllInColumn("pode_acessar_tela", false);
+                      }}
+                      className="h-7 text-[11px] text-muted-foreground cursor-pointer"
+                    >
+                      Desmarcar Tudo
                     </Button>
                   </div>
                 </div>
@@ -1383,33 +3567,23 @@ function ConfiguracoesPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/50 text-[11px] font-semibold text-muted-foreground uppercase border-b border-border">
                       <tr>
-                        <th className="py-2.5 px-3">Tela / Cadastro</th>
+                        <th className="py-2.5 px-3">Tela do Sistema</th>
                         <th className="py-2.5 px-3 text-center">
                           <button
                             type="button"
                             onClick={() => handleSetAllInColumn("pode_acessar_tela", true)}
-                            className="hover:underline font-bold"
-                            title="Marcar todos"
+                            className="hover:underline font-bold text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                            title="Marcar visualização em todas as telas"
                           >
-                            Acessar Tela
-                          </button>
-                        </th>
-                        <th className="py-2.5 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleSetAllInColumn("pode_visualizar_completo", true)}
-                            className="hover:underline font-bold"
-                            title="Marcar todos"
-                          >
-                            Visualizar Completo
+                            Acessar / Visualizar
                           </button>
                         </th>
                         <th className="py-2.5 px-3 text-center">
                           <button
                             type="button"
                             onClick={() => handleSetAllInColumn("pode_incluir", true)}
-                            className="hover:underline font-bold"
-                            title="Marcar todos"
+                            className="hover:underline font-bold text-blue-700 dark:text-blue-400 cursor-pointer"
+                            title="Marcar inclusão em todas as telas com cadastro"
                           >
                             Incluir
                           </button>
@@ -1418,8 +3592,8 @@ function ConfiguracoesPage() {
                           <button
                             type="button"
                             onClick={() => handleSetAllInColumn("pode_alterar", true)}
-                            className="hover:underline font-bold"
-                            title="Marcar todos"
+                            className="hover:underline font-bold text-amber-700 dark:text-amber-400 cursor-pointer"
+                            title="Marcar alteração em todas as telas com cadastro"
                           >
                             Alterar
                           </button>
@@ -1428,12 +3602,13 @@ function ConfiguracoesPage() {
                           <button
                             type="button"
                             onClick={() => handleSetAllInColumn("pode_excluir", true)}
-                            className="hover:underline font-bold text-destructive"
-                            title="Marcar todos"
+                            className="hover:underline font-bold text-rose-700 dark:text-rose-400 cursor-pointer"
+                            title="Marcar exclusão em todas as telas com cadastro"
                           >
                             Excluir
                           </button>
                         </th>
+                        <th className="py-2.5 px-3 text-right">Atalho por Tela</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -1447,53 +3622,103 @@ function ConfiguracoesPage() {
                           pode_excluir: false,
                         };
 
+                        const isCadastro = m.isCadastro;
+
                         return (
                           <tr key={m.codigo} className="hover:bg-muted/20 transition-colors">
-                            <td className="py-2 px-3 font-semibold text-foreground">
-                              {m.nome}
-                              <span className="block text-[10px] text-muted-foreground font-mono font-normal">
-                                {m.codigo}
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-foreground text-xs">{m.nome}</span>
+                                <span className="text-[10px] font-mono text-muted-foreground">{m.rota}</span>
+                                {!isCadastro && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] py-0 px-1.5 font-normal text-muted-foreground border-border bg-muted/30"
+                                  >
+                                    Painel de Visualização (Mapa & Gantt)
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="block text-[11px] text-muted-foreground">
+                                {m.subtitulo}
                               </span>
                             </td>
-                            <td className="py-2 px-3 text-center">
+                            <td className="py-2.5 px-3 text-center">
                               <input
                                 type="checkbox"
                                 checked={perm.pode_acessar_tela}
                                 onChange={() => handleTogglePermissao(m.codigo, "pode_acessar_tela")}
-                                className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer"
+                                className="size-4 rounded border-input text-emerald-600 focus:ring-emerald-600 cursor-pointer"
                               />
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <input
-                                type="checkbox"
-                                checked={perm.pode_visualizar_completo}
-                                onChange={() => handleTogglePermissao(m.codigo, "pode_visualizar_completo")}
-                                className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer"
-                              />
+                            <td className="py-2.5 px-3 text-center">
+                              {isCadastro ? (
+                                <input
+                                  type="checkbox"
+                                  checked={perm.pode_incluir}
+                                  onChange={() => handleTogglePermissao(m.codigo, "pode_incluir")}
+                                  className="size-4 rounded border-input text-blue-600 focus:ring-blue-600 cursor-pointer"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/40 font-mono text-xs select-none">
+                                  —
+                                </span>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <input
-                                type="checkbox"
-                                checked={perm.pode_incluir}
-                                onChange={() => handleTogglePermissao(m.codigo, "pode_incluir")}
-                                className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer"
-                              />
+                            <td className="py-2.5 px-3 text-center">
+                              {isCadastro ? (
+                                <input
+                                  type="checkbox"
+                                  checked={perm.pode_alterar}
+                                  onChange={() => handleTogglePermissao(m.codigo, "pode_alterar")}
+                                  className="size-4 rounded border-input text-amber-600 focus:ring-amber-600 cursor-pointer"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/40 font-mono text-xs select-none">
+                                  —
+                                </span>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <input
-                                type="checkbox"
-                                checked={perm.pode_alterar}
-                                onChange={() => handleTogglePermissao(m.codigo, "pode_alterar")}
-                                className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer"
-                              />
+                            <td className="py-2.5 px-3 text-center">
+                              {isCadastro ? (
+                                <input
+                                  type="checkbox"
+                                  checked={perm.pode_excluir}
+                                  onChange={() => handleTogglePermissao(m.codigo, "pode_excluir")}
+                                  className="size-4 rounded border-input text-rose-600 focus:ring-rose-600 cursor-pointer"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/40 font-mono text-xs select-none">
+                                  —
+                                </span>
+                              )}
                             </td>
-                            <td className="py-2 px-3 text-center">
-                              <input
-                                type="checkbox"
-                                checked={perm.pode_excluir}
-                                onChange={() => handleTogglePermissao(m.codigo, "pode_excluir")}
-                                className="size-4 rounded border-input text-destructive focus:ring-destructive cursor-pointer"
-                              />
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                {isCadastro && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetRowPreset(m.codigo, "COMPLETO")}
+                                    className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted cursor-pointer"
+                                  >
+                                    Completo
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetRowPreset(m.codigo, "LEITURA")}
+                                  className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium hover:bg-muted cursor-pointer"
+                                >
+                                  Leitura
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetRowPreset(m.codigo, "BLOQUEAR")}
+                                  className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/10 cursor-pointer"
+                                >
+                                  Bloquear
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1532,6 +3757,164 @@ function ConfiguracoesPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* =====================================================================
+          MODAL DE DETALHES DA ALTERAÇÃO (COMPARATIVO CAMPO A CAMPO: DE -> PARA)
+         ===================================================================== */}
+      <Dialog
+        open={Boolean(selectedAuditLog)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedAuditLog(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden p-5 sm:p-6">
+          {selectedAuditLog && (() => {
+            const { nome, email } = getUsuarioLabelFromLog(selectedAuditLog);
+            const regNome = getRegistroNomeFromLog(selectedAuditLog);
+            const altList = extractAlteracoesFromLog(selectedAuditLog);
+            const det = (selectedAuditLog.detalhes || {}) as Record<string, any>;
+            const hiddenMetaKeys = new Set([
+              "ip",
+              "dispositivo",
+              "user_agent",
+              "entidade_nome",
+              "registro_nome",
+              "dados_anteriores",
+              "dados_novos",
+              "alteracoes",
+              "resumo",
+              "usuario_nome",
+              "usuario_email",
+            ]);
+            const extraSummaryEntries = Object.entries(det).filter(
+              ([k, v]) => !hiddenMetaKeys.has(k) && v !== null && v !== undefined && v !== ""
+            );
+            const sectionTitle =
+              selectedAuditLog.acao === "DELETE"
+                ? `Dados do Registro Excluído (${altList.length})`
+                : selectedAuditLog.acao === "CREATE"
+                ? `Dados Cadastrados (${altList.length})`
+                : `Campos Alterados (${altList.length})`;
+
+            return (
+              <div className="min-w-0 space-y-4">
+                <DialogHeader>
+                  <div className="flex items-center justify-between gap-2 pr-6 min-w-0">
+                    <DialogTitle className="flex items-center gap-2 text-base min-w-0">
+                      <FileDiff className="size-4 text-primary shrink-0" />
+                      <span className="truncate">
+                        Detalhes da Auditoria — {selectedAuditLog.tabela_display || selectedAuditLog.tabela}
+                      </span>
+                    </DialogTitle>
+                    <Badge variant="outline" className="text-xs font-bold shrink-0">
+                      {selectedAuditLog.acao_display || selectedAuditLog.acao}
+                    </Badge>
+                  </div>
+                  <DialogDescription className="text-xs break-words">
+                    Registro alvo: <strong className="text-foreground">{regNome}</strong>
+                  </DialogDescription>
+                </DialogHeader>
+
+                {/* Metadados essenciais da operação */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase text-muted-foreground block">
+                      Realizado por
+                    </span>
+                    <span className="font-semibold text-foreground block mt-0.5 truncate">{nome}</span>
+                    {email && (
+                      <span className="text-[11px] text-muted-foreground font-mono block truncate">
+                        {email}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-semibold uppercase text-muted-foreground block">
+                      Data e Hora
+                    </span>
+                    <span className="font-mono font-medium text-foreground block mt-0.5">
+                      {formatDateTimeLog(selectedAuditLog.criado_em)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Tabela Comparativa de Campos Alterados (Anterior -> Atual) */}
+                <div className="space-y-2 min-w-0">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    {sectionTitle}
+                  </h4>
+
+                  {altList.length > 0 ? (
+                    <div className="rounded-lg border border-border overflow-hidden">
+                      <table className="w-full table-fixed text-left text-xs">
+                        <thead className="bg-muted/60 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
+                          <tr>
+                            <th className="py-2.5 px-3 w-[28%]">Campo</th>
+                            <th className="py-2.5 px-3 w-[36%]">Valor Anterior</th>
+                            <th className="py-2.5 px-3 w-[36%]">Valor Atual</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {altList.map((chg, idx) => (
+                            <tr key={`${chg.campo}-${idx}`} className="hover:bg-muted/20">
+                              <td className="py-2.5 px-3 align-top break-words">
+                                <div className="font-semibold text-foreground">
+                                  {chg.rotulo || getAuditFieldLabel(chg.campo)}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 align-top font-mono text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/5 break-words whitespace-pre-wrap">
+                                {formatAuditValue(chg.de)}
+                              </td>
+                              <td className="py-2.5 px-3 align-top font-mono text-[11px] text-emerald-700 dark:text-emerald-400 bg-emerald-500/5 font-medium break-words whitespace-pre-wrap">
+                                {formatAuditValue(chg.para)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-border bg-muted/20 p-4 text-xs text-muted-foreground space-y-2">
+                      <p className="text-foreground font-medium">
+                        {det["resumo"] || "Nenhuma alteração de valor registrada para este evento."}
+                      </p>
+                      {extraSummaryEntries.length > 0 && (
+                        <div className="divide-y divide-border rounded-md border border-border bg-background">
+                          {extraSummaryEntries.map(([key, val]) => (
+                            <div
+                              key={key}
+                              className="flex items-start justify-between gap-3 px-3 py-2 text-xs"
+                            >
+                              <span className="font-semibold text-foreground shrink-0">
+                                {getAuditFieldLabel(key)}
+                              </span>
+                              <span className="font-mono text-[11px] text-muted-foreground text-right break-words min-w-0">
+                                {formatAuditValue(val)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedAuditLog(null)}
+                    className="cursor-pointer"
+                  >
+                    Fechar
+                  </Button>
+                </DialogFooter>
+              </div>
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>

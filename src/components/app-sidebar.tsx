@@ -24,7 +24,7 @@ function Brand() {
     <Link
       to="/"
       className="flex h-13 min-w-0 items-center justify-start gap-2.5 overflow-hidden px-1"
-      aria-label="Cockpit de Pivôs"
+      aria-label="Cockpit Agrícola"
     >
       <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
         <BrandIcon className="size-4.5" strokeWidth={2.2} />
@@ -32,7 +32,7 @@ function Brand() {
       {!collapsed && (
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-sm font-bold uppercase text-sidebar-foreground">Cockpit</span>
-          <span className="block truncate text-[10px] font-medium uppercase text-sidebar-foreground/65">de Pivôs</span>
+          <span className="block truncate text-[10px] font-medium uppercase text-sidebar-foreground/65">Agrícola</span>
         </span>
       )}
     </Link>

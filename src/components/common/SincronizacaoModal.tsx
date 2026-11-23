@@ -1,0 +1,341 @@
+import { useState, useEffect, useMemo } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { CloudDownload, Search, RefreshCw, Loader2, Check } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/services/api";
+
+export interface SyncColumnDef {
+  header: string;
+  accessor: (item: any) => React.ReactNode;
+  className?: string;
+  width?: string;
+}
+
+interface SincronizacaoModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  entidade: "fazendas" | "safras" | "culturas" | "variedades" | "talhoes_fisicos" | "talhoes" | "parceiros" | "planejamento";
+  titulo: string;
+  descricao?: string;
+  colunas: SyncColumnDef[];
+  getKey?: (item: any) => string;
+  onSuccess?: () => void;
+}
+
+export function SincronizacaoModal({
+  open,
+  onOpenChange,
+  entidade,
+  titulo,
+  descricao = "Consulte e selecione os registros retornados pela API externa para importar no sistema.",
+  colunas,
+  getKey = (item: any) => String(item?.["id_externo"] || item?.["filial"] || item?.["codigo"] || item?.["nome"] || item?.["descricao"] || Math.random()),
+  onSuccess,
+}: SincronizacaoModalProps) {
+  const [queryInput, setQueryInput] = useState("");
+  const [candidates, setCandidates] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [overwriteExisting, setOverwriteExisting] = useState(true);
+  const [isImporting, setIsImporting] = useState(false);
+
+  const fetchCandidates = async (filtroTexto: string) => {
+    setIsLoading(true);
+    try {
+      const res = await api.consultarCandidatosIntegracao(entidade, filtroTexto.trim());
+      setCandidates(res.itens || []);
+    } catch (err: any) {
+      toast.error(err?.message || `Erro ao consultar candidatos de ${titulo}.`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) {
+      setSelectedKeys(new Set());
+      setQueryInput("");
+      fetchCandidates("");
+    }
+  }, [open, entidade]);
+
+  const visibleCandidates = useMemo(() => {
+    if (!queryInput.trim()) return candidates;
+    const q = queryInput.trim().toLowerCase();
+    return candidates.filter((item: any) => {
+      const values = Object.values(item || {}).join(" ").toLowerCase();
+      return values.includes(q);
+    });
+  }, [candidates, queryInput]);
+
+  const toggleSelection = (item: any) => {
+    const key = getKey(item);
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    if (visibleCandidates.length === 0) return;
+    const allVisibleSelected = visibleCandidates.every((item) =>
+      selectedKeys.has(getKey(item))
+    );
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        visibleCandidates.forEach((item) => next.delete(getKey(item)));
+      } else {
+        visibleCandidates.forEach((item) => next.add(getKey(item)));
+      }
+      return next;
+    });
+  };
+
+  const handleImportSelected = async () => {
+    const selectedItems = candidates.filter((item) => selectedKeys.has(getKey(item)));
+    if (selectedItems.length === 0) {
+      toast.warning("Selecione ao menos um registro para importar.");
+      return;
+    }
+
+    setIsImporting(true);
+    try {
+      const res = await api.importarCandidatosIntegracao(entidade, {
+        itens: selectedItems,
+        sobrescrever_existentes: overwriteExisting,
+      });
+
+      toast.success(
+        `Importação concluída: ${res.total_criados} criado(s), ${res.total_atualizados} atualizado(s), ${res.total_ignorados} inalterado(s).`
+      );
+      onOpenChange(false);
+      setSelectedKeys(new Set());
+      if (onSuccess) onSuccess();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao importar registros selecionados.");
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-4xl w-[95vw] rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-card flex flex-col max-h-[85vh]">
+        <DialogHeader className="p-4 sm:p-5 border-b border-border/80 bg-muted/20 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <DialogTitle className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
+                <CloudDownload className="size-5 text-primary" />
+                {titulo}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                {descricao}
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div className="p-4 sm:p-5 space-y-3.5 overflow-hidden flex-1 flex flex-col">
+          {/* Barra de Busca e Filtro */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                placeholder="Pesquisar por nome, código, ID externo ou outro dado..."
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    fetchCandidates(queryInput);
+                  }
+                }}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => fetchCandidates(queryInput)}
+              disabled={isLoading}
+              className="h-9 px-3.5 text-xs font-semibold gap-1.5 cursor-pointer shrink-0"
+            >
+              {isLoading ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              Pesquisar
+            </Button>
+          </div>
+
+          {/* Resumo e Opção de Sobrescrever */}
+          <div className="flex items-center justify-between flex-wrap gap-2 text-xs text-muted-foreground shrink-0 px-1">
+            <div className="flex items-center gap-2">
+              <span>
+                Exibindo <strong className="text-foreground">{visibleCandidates.length}</strong> registro(s)
+              </span>
+              {selectedKeys.size > 0 && (
+                <Badge variant="default" className="text-[10px] font-bold">
+                  {selectedKeys.size} selecionado(s)
+                </Badge>
+              )}
+            </div>
+
+            <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-foreground hover:text-primary transition-colors">
+              <input
+                type="checkbox"
+                checked={overwriteExisting}
+                onChange={(e) => setOverwriteExisting(e.target.checked)}
+                className="rounded border-input text-primary focus:ring-primary size-3.5 cursor-pointer"
+              />
+              Substituir cadastro caso já exista o mesmo ID Externo
+            </label>
+          </div>
+
+          {/* Tabela de Candidatos */}
+          <div className="border border-border/80 rounded-xl overflow-hidden flex-1 flex flex-col min-h-[260px] max-h-[420px]">
+            <div className="overflow-y-auto flex-1">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-muted/80 border-b border-border/80 text-[10px] font-bold text-muted-foreground uppercase tracking-wider sticky top-0 z-10 backdrop-blur-xs">
+                  <tr>
+                    <th className="py-2.5 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={
+                          visibleCandidates.length > 0 &&
+                          visibleCandidates.every((item) => selectedKeys.has(getKey(item)))
+                        }
+                        onChange={handleToggleSelectAllVisible}
+                        className="rounded border-input text-primary focus:ring-primary size-3.5 cursor-pointer"
+                        title="Selecionar todos visíveis"
+                      />
+                    </th>
+                    {colunas.map((col, idx) => (
+                      <th
+                        key={idx}
+                        className={`py-2.5 px-3 ${col.className || ""} ${col.width ? `w-[${col.width}]` : ""}`}
+                      >
+                        {col.header}
+                      </th>
+                    ))}
+                    <th className="py-2.5 px-3 w-28 text-center">Situação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={colunas.length + 2} className="py-16 text-center text-muted-foreground">
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <Loader2 className="size-5 animate-spin text-primary" />
+                          <span>Consultando registros via API configurada...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : visibleCandidates.length === 0 ? (
+                    <tr>
+                      <td colSpan={colunas.length + 2} className="py-12 text-center text-muted-foreground">
+                        Nenhum registro encontrado para a integração de {titulo}.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleCandidates.map((item: any) => {
+                      const key = getKey(item);
+                      const isSelected = selectedKeys.has(key);
+                      return (
+                        <tr
+                          key={key}
+                          onClick={() => toggleSelection(item)}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-muted/40"
+                          }`}
+                        >
+                          <td
+                            className="py-2 px-3 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelection(item)}
+                              className="rounded border-input text-primary focus:ring-primary size-3.5 cursor-pointer"
+                            />
+                          </td>
+                          {colunas.map((col, cIdx) => (
+                            <td key={cIdx} className={`py-2 px-3 ${col.className || ""}`}>
+                              {col.accessor(item)}
+                            </td>
+                          ))}
+                          <td className="py-2 px-3 text-center">
+                            {item?.["ja_cadastrado"] ? (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                              >
+                                Já cadastrado
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+                              >
+                                Disponível
+                              </Badge>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter className="p-4 border-t border-border/80 bg-muted/20 gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={isImporting}
+            className="cursor-pointer text-xs"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleImportSelected}
+            disabled={isImporting || selectedKeys.size === 0}
+            className="font-semibold gap-1.5 cursor-pointer text-xs"
+          >
+            {isImporting ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Check className="size-3.5" />
+            )}
+            Importar Selecionados ({selectedKeys.size})
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -285,7 +285,7 @@ export function SyncQueueScreen({ onBack, initialFilter = "TODAS" }: SyncQueueSc
               style={styles.urlInput}
               value={serverUrl}
               onChangeText={setServerUrl}
-              placeholder="http://192.168.1.100:8000/api/v1"
+              placeholder="http://10.10.0.100:8000/api/v1"
               autoCapitalize="none"
               autoCorrect={false}
             />

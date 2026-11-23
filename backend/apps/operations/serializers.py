@@ -1,28 +1,42 @@
+import re
 from decimal import Decimal
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
-from .models import Cultura, Safra, PlanoOperacional, RegistroIrrigacao, Alerta, JanelaOportunidade
+from apps.pivots.models import PivoTalhao, Talhao, Pivo, Fazenda
+from .models import Cultura, Variedade, Safra, Ciclo, Parceiro, PlanoOperacional, RegistroIrrigacao, Alerta, JanelaOportunidade
 from .services import validar_transicao_status, validar_sobreposicao_plano
 
 class CulturaSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
     fazenda_filial = serializers.ReadOnlyField(source="fazenda.filial")
+    da_ocupacao = serializers.ReadOnlyField(source="descricao_abreviada")
+    de_ocupacao = serializers.ReadOnlyField(source="descricao")
+
 
     class Meta:
         model = Cultura
         fields = [
             "id",
+            "descricao_abreviada",
+            "descricao",
+
+            "id_externo",
+            "cor",
+            "imagem",
+            "da_ocupacao",
+            "de_ocupacao",
             "fazenda",
             "fazenda_nome",
             "fazenda_filial",
-            "descricao",
-            "id_pims",
             "criado_em",
             "atualizado_em",
         ]
         extra_kwargs = {
+            "descricao_abreviada": {"required": False, "allow_blank": True},
+            "cor": {"required": False, "allow_blank": True},
+            "imagem": {"required": False, "allow_blank": True},
             "fazenda": {"required": False, "allow_null": True},
-            "id_pims": {"required": False, "allow_blank": True},
+            "id_externo": {"required": False, "allow_blank": True},
         }
 
     def validate(self, attrs):
@@ -40,13 +54,12 @@ class CulturaSerializer(serializers.ModelSerializer):
 
         attrs["descricao"] = descricao
 
-        # 2. Vínculo de Fazenda (opcional/geral)
-        fazenda = attrs.get("fazenda") or getattr(self.instance, "fazenda", None)
+        # 2. Descrição abreviada (DA_OCUPACAO)
+        if "descricao_abreviada" in attrs and attrs["descricao_abreviada"]:
+            attrs["descricao_abreviada"] = attrs["descricao_abreviada"].strip().upper()
 
-        # Validar duplicidade de descrição
+        # 3. Validar duplicidade de descrição (Cultura é global/corporativa)
         qs = Cultura.objects.filter(descricao__iexact=descricao)
-        if fazenda:
-            qs = qs.filter(fazenda=fazenda)
         if self.instance:
             qs = qs.exclude(id=self.instance.id)
         if qs.exists():
@@ -54,22 +67,54 @@ class CulturaSerializer(serializers.ModelSerializer):
                 "descricao": f"Já existe uma cultura cadastrada com a descrição '{descricao}'."
             })
 
-        # 3. ID do PIMS (Opcional, porém estritamente único quando informado)
-        id_pims = attrs.get("id_pims")
-        if id_pims is not None:
-            id_pims = str(id_pims).strip()
-            attrs["id_pims"] = id_pims
-            if id_pims:
-                qs_pims = Cultura.objects.filter(id_pims__iexact=id_pims)
+        # 4. ID Externo (Opcional, porém estritamente único quando informado)
+        id_externo = attrs.get("id_externo")
+        if id_externo is not None:
+            id_externo = str(id_externo).strip()
+            attrs["id_externo"] = id_externo
+            if id_externo:
+                qs_ext = Cultura.objects.filter(id_externo__iexact=id_externo)
                 if self.instance:
-                    qs_pims = qs_pims.exclude(id=self.instance.id)
-                if qs_pims.exists():
-                    conflito = qs_pims.first()
+                    qs_ext = qs_ext.exclude(id=self.instance.id)
+                if qs_ext.exists():
+                    conflito = qs_ext.first()
                     raise serializers.ValidationError({
-                        "id_pims": f"Já existe uma cultura cadastrada com o ID PIMS '{id_pims}' ({conflito.descricao})."
+                        "id_externo": f"Já existe uma cultura cadastrada com o ID Externo '{id_externo}' ({conflito.descricao})."
                     })
 
         return attrs
+
+class VariedadeSerializer(serializers.ModelSerializer):
+    cultura_descricao = serializers.ReadOnlyField(source="cultura.descricao")
+    cultura_nome = serializers.ReadOnlyField(source="cultura.descricao")
+    cultura_cor = serializers.ReadOnlyField(source="cultura.cor")
+
+
+    class Meta:
+        model = Variedade
+        fields = [
+            "id",
+            "descricao",
+
+            "id_externo",
+            "cultura",
+            "cultura_descricao",
+            "cultura_nome",
+            "cultura_cor",
+            "ativo",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "id_externo": {"required": False, "allow_blank": True},
+            "ativo": {"required": False},
+        }
+
+    def validate_descricao(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("A descrição da variedade é obrigatória.")
+        return clean
 
 class SafraSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
@@ -77,11 +122,27 @@ class SafraSerializer(serializers.ModelSerializer):
     planos_count = serializers.IntegerField(source="planos.count", read_only=True)
     area_total_planejada_ha = serializers.SerializerMethodField()
 
+    id_externo = serializers.CharField(required=False, allow_blank=True, default="")
+
+    descricao = serializers.CharField(required=False, allow_blank=True, default="")
+    data_inicio = serializers.DateField(required=False, allow_null=True)
+    data_fim = serializers.DateField(required=False, allow_null=True)
+    status = serializers.CharField(required=False, default="EM_ANDAMENTO")
+    observacoes = serializers.CharField(required=False, allow_blank=True, default="")
+    fazenda = serializers.PrimaryKeyRelatedField(
+        queryset=Safra._meta.get_field("fazenda").related_model.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+
     class Meta:
         model = Safra
         fields = [
             "id",
+
+            "id_externo",
             "nome",
+            "descricao",
             "data_inicio",
             "data_fim",
             "status",
@@ -102,6 +163,37 @@ class SafraSerializer(serializers.ModelSerializer):
         total = sum(p.area_planejada_ha for p in obj.planos.all())
         return float(total)
 
+    def validate_nome(self, value):
+        clean = (value or "").strip()
+        # Se informado com 4 dígitos AAAA/AAAA (ex: 2025/2026), normaliza para o padrão 25/26
+        match_4 = re.match(r"^(\d{4})/(\d{4})$", clean)
+        if match_4:
+            clean = f"{match_4.group(1)[-2:]}/{match_4.group(2)[-2:]}"
+
+        # Validação do padrão AA/AA (ex: 25/26, 26/27)
+        match_2 = re.match(r"^(\d{2})/(\d{2})$", clean)
+        if not match_2:
+            raise serializers.ValidationError(
+                "A safra deve seguir o padrão AA/AA (ex: 25/26, 26/27)."
+            )
+
+        qs = Safra.objects.filter(nome=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(f"A safra '{clean}' já está cadastrada no sistema.")
+        return clean
+
+    def validate_id_externo(self, value):
+        clean = (value or "").strip()
+        if clean:
+            qs = Safra.objects.filter(id_externo=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(f"O ID Externo '{clean}' já está cadastrado em outra safra.")
+        return clean
+
     def validate(self, attrs):
         data_inicio = attrs.get("data_inicio") or (self.instance.data_inicio if self.instance else None)
         data_fim = attrs.get("data_fim") or (self.instance.data_fim if self.instance else None)
@@ -111,15 +203,101 @@ class SafraSerializer(serializers.ModelSerializer):
             })
         return attrs
 
+class CicloSerializer(serializers.ModelSerializer):
+    planos_count = serializers.IntegerField(source="planos.count", read_only=True)
+
+    class Meta:
+        model = Ciclo
+        fields = [
+            "id",
+            "descricao",
+            "ativo",
+            "planos_count",
+            "criado_em",
+            "atualizado_em",
+        ]
+
+    def validate_descricao(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("A descrição do ciclo é obrigatória.")
+        qs = Ciclo.objects.filter(descricao__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(f"Já existe um ciclo com a descrição '{clean}'.")
+        return clean
+
+class ParceiroSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Parceiro
+        fields = [
+            "id",
+            "nome",
+            "cpf_cnpj",
+            "id_externo",
+            "cor",
+            "descricao",
+            "logo",
+            "ativo",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "cpf_cnpj": {"required": False, "allow_blank": True},
+            "id_externo": {"required": False, "allow_blank": True},
+            "cor": {"required": False, "allow_blank": True},
+            "descricao": {"required": False, "allow_blank": True},
+            "logo": {"required": False, "allow_blank": True, "allow_null": True},
+            "ativo": {"required": False},
+        }
+
+    def validate_nome(self, value):
+        clean = (value or "").strip()
+        if not clean:
+            raise serializers.ValidationError("O nome do parceiro é obrigatório.")
+        return clean
+
 class PlanoOperacionalSerializer(serializers.ModelSerializer):
+    ciclo = serializers.PrimaryKeyRelatedField(
+        queryset=Ciclo.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    ciclo_descricao = serializers.ReadOnlyField(source="ciclo.descricao")
     safra_nome = serializers.ReadOnlyField(source="safra.nome")
     safra_data_inicio = serializers.ReadOnlyField(source="safra.data_inicio")
     safra_data_fim = serializers.ReadOnlyField(source="safra.data_fim")
     cultura_nome = serializers.ReadOnlyField(source="cultura.nome")
+    cultura_cor = serializers.ReadOnlyField(source="cultura.cor")
+    cultura_imagem = serializers.ReadOnlyField(source="cultura.imagem")
+    variedade = serializers.PrimaryKeyRelatedField(
+        queryset=Variedade.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    variedade_descricao = serializers.ReadOnlyField(source="variedade.descricao")
+    variedade_nome = serializers.ReadOnlyField(source="variedade.descricao")
+    parceiro = serializers.PrimaryKeyRelatedField(
+        queryset=Parceiro.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    parceiro_nome = serializers.ReadOnlyField(source="parceiro.nome")
+    parceiro_logo = serializers.ReadOnlyField(source="parceiro.logo")
+    parceiro_cor = serializers.ReadOnlyField(source="parceiro.cor")
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
-    talhao_codigo = serializers.ReadOnlyField(source="talhao.codigo")
-    talhao_nome = serializers.ReadOnlyField(source="talhao.nome")
-    talhao_area_ha = serializers.ReadOnlyField(source="talhao.area_ha")
+    pivo_talhao = serializers.PrimaryKeyRelatedField(
+        queryset=PivoTalhao.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    pivo_talhao_codigo = serializers.ReadOnlyField(source="pivo_talhao.codigo")
+    pivo_talhao_nome = serializers.SerializerMethodField()
+    pivo_talhao_area_ha = serializers.ReadOnlyField(source="pivo_talhao.area_ha")
+    talhao_codigo = serializers.SerializerMethodField()
+    talhao_nome = serializers.SerializerMethodField()
+    talhao_area_ha = serializers.SerializerMethodField()
     pivo_codigo = serializers.ReadOnlyField(source="pivo.codigo")
     pivo_nome = serializers.ReadOnlyField(source="pivo.nome")
     pivo_area_irrigada_ha = serializers.ReadOnlyField(source="pivo.area_irrigada_ha")
@@ -130,14 +308,31 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
         model = PlanoOperacional
         fields = [
             "id",
+            "id_externo",
+            "codigo_talhao_externo",
+            "ciclo",
+            "ciclo_descricao",
             "safra",
             "safra_nome",
             "safra_data_inicio",
             "safra_data_fim",
             "cultura",
             "cultura_nome",
+            "cultura_cor",
+            "cultura_imagem",
+            "variedade",
+            "variedade_descricao",
+            "variedade_nome",
+            "parceiro",
+            "parceiro_nome",
+            "parceiro_logo",
+            "parceiro_cor",
             "fazenda",
             "fazenda_nome",
+            "pivo_talhao",
+            "pivo_talhao_codigo",
+            "pivo_talhao_nome",
+            "pivo_talhao_area_ha",
             "talhao",
             "talhao_codigo",
             "talhao_nome",
@@ -164,12 +359,76 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
             "atualizado_em",
         ]
         extra_kwargs = {
+            "ciclo": {"required": False, "allow_null": True},
+            "safra": {"required": False, "allow_null": True},
+            "cultura": {"required": False, "allow_null": True},
+            "pivo_talhao": {"required": False, "allow_null": True},
+            "talhao": {"required": False, "allow_null": True},
+            "data_colheita_prevista": {"required": False, "allow_null": True},
             "data_plantio_real": {"required": False, "allow_null": True},
             "data_colheita_real": {"required": False, "allow_null": True},
             "permite_sobreposicao": {"required": False},
             "justificativa_sobreposicao": {"required": False, "allow_blank": True},
             "autorizado_por": {"read_only": True},
         }
+
+    def to_internal_value(self, data):
+        data = data.copy() if hasattr(data, "copy") else dict(data)
+        
+        # Converte strings vazias para None nos campos de relacionamento
+        for rel_field in ["talhao", "pivo_talhao", "pivo", "fazenda"]:
+            if rel_field in data and not data[rel_field]:
+                data[rel_field] = None
+
+        talhao_val = data.get("talhao")
+        pivo_talhao_val = data.get("pivo_talhao")
+
+        # 1. Determina se algum dos campos aponta para um PivoTalhao
+        target_pt = None
+        if pivo_talhao_val:
+            target_pt = PivoTalhao.objects.filter(pk=pivo_talhao_val).first()
+        elif talhao_val:
+            target_pt = PivoTalhao.objects.filter(pk=talhao_val).first()
+
+        if target_pt:
+            data["pivo_talhao"] = str(target_pt.id)
+            talhao_fisico_id = str(target_pt.pivo_fisico_id) if target_pt.pivo_fisico_id else None
+            # Se talhao não foi informado, foi enviado com o PK do PivoTalhao,
+            # ou não existe em Talhao físico, associa ao talhão físico correto (pivo_fisico)
+            if not talhao_val or str(talhao_val) == str(target_pt.id) or not Talhao.objects.filter(pk=talhao_val).exists():
+                data["talhao"] = talhao_fisico_id
+            
+            # Se fazenda não foi informada, deduz da fazenda do PivoTalhao
+            if not data.get("fazenda") and target_pt.fazenda_id:
+                data["fazenda"] = str(target_pt.fazenda_id)
+        elif talhao_val and not Talhao.objects.filter(pk=talhao_val).exists():
+            data["talhao"] = None
+
+        return super().to_internal_value(data)
+
+    @extend_schema_field(serializers.CharField)
+    def get_talhao_codigo(self, obj):
+        if obj.pivo_talhao:
+            return obj.pivo_talhao.codigo
+        return obj.talhao.codigo if obj.talhao else None
+
+    @extend_schema_field(serializers.CharField)
+    def get_talhao_nome(self, obj):
+        if obj.pivo_talhao:
+            return obj.pivo_talhao.descricao or obj.pivo_talhao.nome
+        return (obj.talhao.descricao or obj.talhao.nome) if obj.talhao else None
+
+    @extend_schema_field(serializers.FloatField)
+    def get_talhao_area_ha(self, obj):
+        if obj.pivo_talhao and obj.pivo_talhao.area_ha:
+            return float(obj.pivo_talhao.area_ha)
+        return float(obj.talhao.area_ha) if (obj.talhao and obj.talhao.area_ha) else None
+
+    @extend_schema_field(serializers.CharField)
+    def get_pivo_talhao_nome(self, obj):
+        if obj.pivo_talhao:
+            return obj.pivo_talhao.descricao or obj.pivo_talhao.nome
+        return None
 
     @extend_schema_field(serializers.CharField)
     def get_autorizado_por_nome(self, obj):
@@ -202,8 +461,8 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
 
         safra = attrs.get("safra") if "safra" in attrs else (self.instance.safra if self.instance else None)
 
-        # 2. Validação de período com relação à Safra
-        if safra and data_plantio and data_colheita:
+        # 2. Validação de período com relação à Safra (quando a safra possuir datas definidas)
+        if safra and data_plantio and data_colheita and safra.data_inicio and safra.data_fim:
             if data_plantio < safra.data_inicio or data_colheita > safra.data_fim:
                 raise serializers.ValidationError({
                     "data_plantio": f"O período planejado ({data_plantio} a {data_colheita}) deve estar contido no intervalo da safra selecionada ({safra.data_inicio} a {safra.data_fim})."
@@ -217,11 +476,15 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
 
         # 4. Consistência e integridade de Fazenda
         fazenda = attrs.get("fazenda") if "fazenda" in attrs else (self.instance.fazenda if self.instance else None)
+        pivo_talhao = attrs.get("pivo_talhao") if "pivo_talhao" in attrs else (self.instance.pivo_talhao if self.instance else None)
         talhao = attrs.get("talhao") if "talhao" in attrs else (self.instance.talhao if self.instance else None)
         pivo = attrs.get("pivo") if "pivo" in attrs else (self.instance.pivo if self.instance else None)
 
         if not fazenda:
-            if talhao:
+            if pivo_talhao:
+                fazenda = pivo_talhao.fazenda
+                attrs["fazenda"] = fazenda
+            elif talhao:
                 fazenda = talhao.fazenda
                 attrs["fazenda"] = fazenda
             elif pivo:
@@ -243,6 +506,11 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
                         "safra": f"A safra corporativa '{safra.nome}' pertence à empresa '{safra.empresa.nome}' e não pode ser vinculada à fazenda '{fazenda.nome}', vinculada a outra empresa."
                     })
 
+        if fazenda and pivo_talhao and pivo_talhao.fazenda_id != fazenda.id:
+            raise serializers.ValidationError({
+                "pivo_talhao": "O pivô talhão selecionado não pertence à fazenda informada."
+            })
+
         if fazenda and talhao and talhao.fazenda_id != fazenda.id:
             raise serializers.ValidationError({
                 "talhao": "O talhão selecionado não pertence à fazenda informada."
@@ -258,14 +526,20 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
                 "talhao": "O pivô e o talhão associados devem pertencer à mesma fazenda."
             })
 
-        # 5. Validação de teto de área disponível (Talhão e Pivô verificados independentemente)
+        # 5. Validação de teto de área disponível (Pivô Talhão, Talhão e Pivô verificados independentemente)
         if area_ha is not None:
             area_num = Decimal(str(area_ha))
-            if talhao and talhao.area_ha and area_num > talhao.area_ha:
+            # Margem de tolerância para arredondamentos topográficos / GIS / KML (1.0 ha)
+            tolerancia = Decimal("1.0")
+            if pivo_talhao and pivo_talhao.area_ha and area_num > (pivo_talhao.area_ha + tolerancia):
+                raise serializers.ValidationError({
+                    "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área cadastrada do pivô talhão {pivo_talhao.codigo} ({pivo_talhao.area_ha} ha)."
+                })
+            elif talhao and talhao.area_ha and area_num > (talhao.area_ha + tolerancia):
                 raise serializers.ValidationError({
                     "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área cadastrada do talhão {talhao.codigo} ({talhao.area_ha} ha)."
                 })
-            if pivo and pivo.area_irrigada_ha and area_num > pivo.area_irrigada_ha:
+            if pivo and pivo.area_irrigada_ha and area_num > (pivo.area_irrigada_ha + tolerancia):
                 raise serializers.ValidationError({
                     "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área de projeto irrigada pelo pivô {pivo.codigo} ({pivo.area_irrigada_ha} ha)."
                 })

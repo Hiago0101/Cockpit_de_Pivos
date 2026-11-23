@@ -1,49 +1,323 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   api,
   type PlanningIndicators as IndicatorsType,
   type Season,
   type Farm,
+  type Crop,
+  type CropPlan,
+  type Partner,
 } from "@/services/api";
 import { StatusBadge } from "./StatusBadge";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import {
   BarChart3,
   Calendar,
+  CalendarRange,
   Layers,
   Sprout,
   TrendingUp,
   MapPin,
+  Building2,
+  FilterX,
   RefreshCw,
-  AlertCircle,
+  ChevronDown,
+  X,
+  Handshake,
 } from "lucide-react";
+
+interface PeriodFilterSelectProps {
+  startDate: string;
+  endDate: string;
+  onStartDateChange: (val: string) => void;
+  onEndDateChange: (val: string) => void;
+  onClear: () => void;
+}
+
+function PeriodFilterSelect({
+  startDate,
+  endDate,
+  onStartDateChange,
+  onEndDateChange,
+  onClear,
+}: PeriodFilterSelectProps) {
+  const [open, setOpen] = useState(false);
+
+  const hasSelection = Boolean(startDate || endDate);
+
+  const triggerText = useMemo(() => {
+    if (!startDate && !endDate) return "Todo o Período";
+    const formatBR = (d: string) => {
+      try {
+        const [yyyy, mm, dd] = d.split("-");
+        if (dd && mm) return `${dd}/${mm}/${yyyy?.slice(2) || ""}`;
+        return d;
+      } catch {
+        return d;
+      }
+    };
+    if (startDate && endDate) {
+      return `${formatBR(startDate)} a ${formatBR(endDate)}`;
+    }
+    if (startDate) {
+      return `De ${formatBR(startDate)}`;
+    }
+    return `Até ${formatBR(endDate)}`;
+  }, [startDate, endDate]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "flex h-8 w-full items-center justify-between gap-1.5 rounded-md border border-input bg-background px-2.5 text-xs text-foreground shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer",
+            hasSelection && "border-primary/50 bg-primary/5 font-medium"
+          )}
+        >
+          <div className="flex items-center gap-1.5 min-w-0 truncate">
+            <CalendarRange className="size-3.5 text-muted-foreground shrink-0" />
+            <span className={cn("truncate", !hasSelection && "text-muted-foreground font-normal")}>
+              {triggerText}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0 ml-1">
+            {hasSelection && (
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClear();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.stopPropagation();
+                    onClear();
+                  }
+                }}
+                className="grid size-4 place-items-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                title="Limpar período"
+              >
+                <X className="size-2.5" />
+              </span>
+            )}
+            <ChevronDown
+              className={cn(
+                "size-3.5 text-muted-foreground transition-transform duration-200",
+                open && "rotate-180"
+              )}
+            />
+          </div>
+        </button>
+      </PopoverTrigger>
+
+      <PopoverContent className="w-[380px] p-4 shadow-xl" align="end">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-border/80 pb-2.5">
+            <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
+              <CalendarRange className="size-4 text-primary" />
+              <span>Filtrar por Período</span>
+            </div>
+            {hasSelection && (
+              <button
+                type="button"
+                onClick={onClear}
+                className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer"
+              >
+                Limpar datas
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                Data Inicial
+              </label>
+              <Input
+                type="date"
+                value={startDate}
+                onChange={(e) => onStartDateChange(e.target.value)}
+                className="h-9 text-xs bg-background px-3"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                Data Final
+              </label>
+              <Input
+                type="date"
+                value={endDate}
+                onChange={(e) => onEndDateChange(e.target.value)}
+                className="h-9 text-xs bg-background px-3"
+              />
+            </div>
+          </div>
+
+          {/* Atalhos Rápidos */}
+          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                const year = now.getFullYear();
+                onStartDateChange(`${year}-01-01`);
+                onEndDateChange(`${year}-12-31`);
+              }}
+              className="text-[11px] px-2 py-1 rounded bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              Ano Atual
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                const past = new Date();
+                past.setDate(past.getDate() - 30);
+                onStartDateChange(past.toISOString().slice(0, 10));
+                onEndDateChange(now.toISOString().slice(0, 10));
+              }}
+              className="text-[11px] px-2 py-1 rounded bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              Últimos 30 dias
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const now = new Date();
+                const past = new Date();
+                past.setDate(past.getDate() - 90);
+                onStartDateChange(past.toISOString().slice(0, 10));
+                onEndDateChange(now.toISOString().slice(0, 10));
+              }}
+              className="text-[11px] px-2 py-1 rounded bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            >
+              Últimos 90 dias
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-border/60">
+            <span className="text-[11px] text-muted-foreground">
+              {hasSelection ? "Período selecionado" : "Todo o histórico"}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              className="h-8 text-xs px-3.5"
+              onClick={() => setOpen(false)}
+            >
+              Concluir
+            </Button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function PlanningIndicators() {
   const [indicators, setIndicators] = useState<IndicatorsType | null>(null);
   const [loading, setLoading] = useState(true);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
+  const [crops, setCrops] = useState<Crop[]>([]);
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [allPlans, setAllPlans] = useState<CropPlan[]>([]);
 
-  const [selectedSeason, setSelectedSeason] = useState<string>("");
-  const [selectedFarm, setSelectedFarm] = useState<string>("");
+  // Filtros com suporte a multi-seleção e nomes limpos
+  const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
+  const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
+  const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
+  const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
 
   useEffect(() => {
     Promise.all([
       api.getSeasons().catch(() => []),
       api.getFarms().catch(() => []),
-    ]).then(([sData, fData]) => {
+      api.getCrops().catch(() => []),
+      api.getPartners().catch(() => []),
+      api.getPlans().catch(() => ({ results: [] })),
+    ]).then(([sData, fData, cData, partData, pData]) => {
       setSeasons(sData);
       setFarms(fData);
+      setCrops(cData);
+      setPartners(partData);
+      if (pData && "results" in pData && Array.isArray(pData.results)) {
+        setAllPlans(pData.results.filter((p) => p.status !== "CANCELADO"));
+      }
     });
   }, []);
 
-  const loadIndicators = async () => {
+  // Conjuntos de IDs que possuem planejamento
+  const plannedSets = useMemo(() => {
+    const farmIds = new Set<string>();
+    const seasonIds = new Set<string>();
+    const cropIds = new Set<string>();
+    const partnerIds = new Set<string>();
+    for (const p of allPlans) {
+      if (p.fazenda) farmIds.add(String(p.fazenda));
+      if (p.safra) seasonIds.add(String(p.safra));
+      if (p.cultura) cropIds.add(String(p.cultura));
+      if (p.parceiro) partnerIds.add(String(p.parceiro));
+      if ((p as any).parceiro_id) partnerIds.add(String((p as any).parceiro_id));
+    }
+    return { farmIds, seasonIds, cropIds, partnerIds };
+  }, [allPlans]);
+
+  // Opções para os filtros exibindo apenas o que possui planejamento
+  const farmOptions = useMemo(
+    () =>
+      farms
+        .filter((f) => plannedSets.farmIds.has(String(f.id)))
+        .map((f) => ({ id: f.id, label: f.nome })),
+    [farms, plannedSets.farmIds]
+  );
+  const seasonOptions = useMemo(
+    () =>
+      seasons
+        .filter((s) => plannedSets.seasonIds.has(String(s.id)))
+        .map((s) => ({
+          id: s.id,
+          label: s.nome,
+          badge: s.ativa ? "Ativa" : undefined,
+        })),
+    [seasons, plannedSets.seasonIds]
+  );
+  const cropOptions = useMemo(
+    () =>
+      crops
+        .filter((c) => plannedSets.cropIds.has(String(c.id)))
+        .map((c) => ({ id: c.id, label: c.descricao })),
+    [crops, plannedSets.cropIds]
+  );
+  const partnerOptions = useMemo(
+    () =>
+      partners
+        .filter((p) => plannedSets.partnerIds.has(String(p.id)))
+        .map((p) => ({ id: p.id, label: p.nome })),
+    [partners, plannedSets.partnerIds]
+  );
+
+  const loadIndicators = useCallback(async () => {
     setLoading(true);
     try {
       const data = await api.getPlanIndicators({
-        safra: selectedSeason || undefined,
-        fazenda: selectedFarm || undefined,
+        safra: selectedSeasons.length > 0 ? selectedSeasons.join(",") : undefined,
+        fazenda: selectedFarms.length > 0 ? selectedFarms.join(",") : undefined,
+        cultura: selectedCrops.length > 0 ? selectedCrops.join(",") : undefined,
+        parceiro: selectedPartners.length > 0 ? selectedPartners.join(",") : undefined,
+        data_inicio: startDate || undefined,
+        data_fim: endDate || undefined,
       });
       setIndicators(data);
     } catch {
@@ -51,84 +325,137 @@ export function PlanningIndicators() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, startDate, endDate]);
 
   useEffect(() => {
     loadIndicators();
-  }, [selectedSeason, selectedFarm]);
+  }, [loadIndicators]);
+
+  const hasActiveFilters =
+    selectedFarms.length > 0 ||
+    selectedSeasons.length > 0 ||
+    selectedCrops.length > 0 ||
+    selectedPartners.length > 0 ||
+    Boolean(startDate) ||
+    Boolean(endDate);
+
+  const handleClearAllFilters = () => {
+    setSelectedFarms([]);
+    setSelectedSeasons([]);
+    setSelectedCrops([]);
+    setSelectedPartners([]);
+    setStartDate("");
+    setEndDate("");
+  };
 
   if (loading && !indicators) {
     return (
-      <div className="py-20 text-center text-xs text-muted-foreground">
-        Calculando indicadores consolidados de safras e áreas...
+      <div className="py-20 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+        <RefreshCw className="size-5 animate-spin text-primary" />
+        <span>Calculando indicadores consolidados de safras e áreas...</span>
       </div>
     );
   }
 
   const ind = indicators;
   const totalArea = ind?.area_total_planejada_ha || 0;
-  const statusCounts = ind?.planos_por_status || {
-    RASCUNHO: 0,
-    PLANEJADO: 0,
-    EM_ANDAMENTO: 0,
-    CONCLUIDO: 0,
-    CANCELADO: 0,
-  };
 
   return (
     <div className="space-y-4">
       {/* Barra de Filtros dos Indicadores */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex items-center gap-2">
-          <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
-            <BarChart3 className="size-4" />
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
+              <BarChart3 className="size-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-foreground">
+                  Indicadores de Planejamento Agrícola
+                </h3>
+                {loading && (
+                  <Badge variant="outline" className="text-[10px] gap-1 py-0 px-1.5 text-muted-foreground">
+                    <RefreshCw className="size-2.5 animate-spin text-primary" />
+                    Atualizando...
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Métricas consolidadas de ocupação de área, safras vigentes e cronograma
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm font-bold text-foreground">
-              Indicadores de Planejamento Agrícola
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Métricas consolidadas de ocupação de área, safras vigentes e cronograma
-            </p>
-          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleClearAllFilters}
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors self-start sm:self-auto cursor-pointer"
+            >
+              <FilterX className="size-3.5" />
+              Limpar todos os filtros
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            value={selectedSeason}
-            onChange={(e) => setSelectedSeason(e.target.value)}
-          >
-            <option value="">Todas as Safras</option>
-            {seasons.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome}
-              </option>
-            ))}
-          </select>
+        {/* Grade de Filtros com Busca e Seleção Específica + Período */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-3 border-t border-border/60">
+          <SearchableFilterSelect
+            label="Filiais"
+            allLabel="Todas as Filiais com Planejamento"
+            searchPlaceholder="Pesquisar filial por nome..."
+            icon={<Building2 className="size-3.5 text-muted-foreground" />}
+            options={farmOptions}
+            selectedIds={selectedFarms}
+            onChange={setSelectedFarms}
+          />
 
-          <select
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            value={selectedFarm}
-            onChange={(e) => setSelectedFarm(e.target.value)}
-          >
-            <option value="">Todas as Fazendas</option>
-            {farms.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.nome}
-              </option>
-            ))}
-          </select>
+          <SearchableFilterSelect
+            label="Safras"
+            allLabel="Todas as Safras com Planejamento"
+            searchPlaceholder="Pesquisar safra..."
+            icon={<Calendar className="size-3.5 text-muted-foreground" />}
+            options={seasonOptions}
+            selectedIds={selectedSeasons}
+            onChange={setSelectedSeasons}
+          />
 
-          <Button variant="outline" size="sm" onClick={loadIndicators} disabled={loading} className="gap-1.5 text-xs">
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-            Atualizar
-          </Button>
+          <SearchableFilterSelect
+            label="Culturas"
+            allLabel="Todas as Culturas com Planejamento"
+            searchPlaceholder="Pesquisar cultura..."
+            icon={<Sprout className="size-3.5 text-muted-foreground" />}
+            options={cropOptions}
+            selectedIds={selectedCrops}
+            onChange={setSelectedCrops}
+          />
+
+          <SearchableFilterSelect
+            label="Parceiros"
+            allLabel="Todos os Parceiros com Planejamento"
+            searchPlaceholder="Pesquisar parceiro..."
+            icon={<Handshake className="size-3.5 text-muted-foreground" />}
+            options={partnerOptions}
+            selectedIds={selectedPartners}
+            onChange={setSelectedPartners}
+          />
+
+          <PeriodFilterSelect
+            startDate={startDate}
+            endDate={endDate}
+            onStartDateChange={setStartDate}
+            onEndDateChange={setEndDate}
+            onClear={() => {
+              setStartDate("");
+              setEndDate("");
+            }}
+          />
         </div>
       </div>
 
       {/* Cards de Métricas Principais */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between text-muted-foreground text-xs">
             <span>Área Total Planejada</span>
@@ -158,64 +485,81 @@ export function PlanningIndicators() {
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Em Andamento</span>
-            <Sprout className="size-4 text-emerald-500" />
+            <span>Área sob Parceria</span>
+            <Handshake className="size-4 text-amber-500" />
           </div>
-          <div className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-            {statusCounts.EM_ANDAMENTO}
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Ciclos com plantio ativo em campo
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-          <div className="flex items-center justify-between text-muted-foreground text-xs">
-            <span>Concluídos / Colhidos</span>
-            <Calendar className="size-4 text-purple-500" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-purple-600 dark:text-purple-400">
-            {statusCounts.CONCLUIDO}
+          <div className="mt-2 text-2xl font-bold text-foreground flex items-baseline">
+            {(ind?.area_com_parceiro_ha || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}
+            <span className="text-xs font-normal text-muted-foreground ml-1">ha</span>
+            {totalArea > 0 && (
+              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 ml-2">
+                ({Math.round(((ind?.area_com_parceiro_ha || 0) / totalArea) * 100)}%)
+              </span>
+            )}
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Safras e áreas finalizadas com sucesso
+            {ind?.planos_com_parceiro_count || 0} planos · {ind?.total_parceiros_com_planejamento || 0} parceiro(s) vinculado(s)
           </p>
         </div>
       </div>
 
-      {/* Grid de Distribuição: Situação & Culturas */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Distribuição por Situação */}
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+      {/* Seção: Distribuição por Status */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-            Planos por Situação Operacional
+            Planejamentos por Status
           </h4>
-          <div className="space-y-2.5">
-            {[
-              { label: "Rascunho", count: statusCounts.RASCUNHO, color: "bg-slate-500", key: "RASCUNHO" },
-              { label: "Planejado", count: statusCounts.PLANEJADO, color: "bg-blue-500", key: "PLANEJADO" },
-              { label: "Em Andamento", count: statusCounts.EM_ANDAMENTO, color: "bg-emerald-500", key: "EM_ANDAMENTO" },
-              { label: "Concluído", count: statusCounts.CONCLUIDO, color: "bg-purple-500", key: "CONCLUIDO" },
-              { label: "Cancelado", count: statusCounts.CANCELADO, color: "bg-rose-500", key: "CANCELADO" },
-            ].map((st) => {
-              const pct = (ind?.total_planos || 0) > 0 ? Math.round((st.count / (ind?.total_planos || 1)) * 100) : 0;
-              return (
-                <div key={st.key} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-foreground">{st.label}</span>
-                    <span className="text-muted-foreground">
-                      {st.count} ({pct}%)
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                    <div className={`h-full rounded-full ${st.color}`} style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Total: {ind?.total_planos || 0} planos
+          </span>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {(
+            [
+              { key: "RASCUNHO", barColor: "bg-slate-500" },
+              { key: "PLANEJADO", barColor: "bg-blue-500" },
+              { key: "FINALIZADO", barColor: "bg-emerald-500" },
+            ] as const
+          ).map(({ key, barColor }) => {
+            const count = ind?.planos_por_status?.[key] || 0;
+            const area = ind?.area_por_status?.[key] || 0;
+            const totalPlanos = ind?.total_planos || 0;
+            const pct = totalPlanos > 0 ? Math.round((count / totalPlanos) * 100) : 0;
+            return (
+              <div
+                key={key}
+                className="rounded-lg border border-border bg-muted/20 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <StatusBadge status={key} className="text-[11px]" />
+                  <span className="text-xs font-bold text-foreground">
+                    {count} {count === 1 ? "plano" : "planos"} ({pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${barColor}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Área:{" "}
+                  <strong className="text-foreground font-mono">
+                    {area.toLocaleString("pt-BR", {
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    ha
+                  </strong>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
+      {/* Grid: Culturas, Parceiros & Fazendas */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Distribuição de Área por Cultura */}
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
@@ -249,10 +593,60 @@ export function PlanningIndicators() {
             </div>
           )}
         </div>
-      </div>
 
-      {/* Grid: Planos por Fazenda & Próximos Plantios */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Distribuição por Parceiro */}
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
+            Área Planejada por Parceiro (Hectares)
+          </h4>
+          {!ind?.area_por_parceiro || ind.area_por_parceiro.length === 0 ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              Nenhum parceiro alocado para os filtros selecionados.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {ind.area_por_parceiro.map((part) => {
+                const pct = totalArea > 0 ? Math.round((part.area_ha / totalArea) * 100) : 0;
+                return (
+                  <div key={part.parceiro_id} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-foreground flex items-center gap-1.5 truncate max-w-[170px]">
+                        {part.parceiro_logo ? (
+                          <img
+                            src={part.parceiro_logo}
+                            alt=""
+                            className="size-3.5 rounded object-contain shrink-0"
+                          />
+                        ) : (
+                          <span
+                            className="size-2 rounded-full shrink-0"
+                            style={{ backgroundColor: part.parceiro_cor || "#3b82f6" }}
+                          />
+                        )}
+                        <span className="truncate" title={part.parceiro_nome}>
+                          {part.parceiro_nome}
+                        </span>
+                      </span>
+                      <span className="text-muted-foreground shrink-0">
+                        {part.area_ha.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} ha ({pct}%) · {part.planos_count} planos
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: part.parceiro_cor || "#3b82f6",
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Distribuição por Fazenda */}
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
@@ -287,39 +681,39 @@ export function PlanningIndicators() {
             </div>
           )}
         </div>
+      </div>
 
-        {/* Próximos Plantios Previstos */}
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
-          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-            Próximos Plantios no Calendário
-          </h4>
-          {ind?.proximos_plantios.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Nenhum plantio agendado para as próximas semanas.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {ind?.proximos_plantios.map((pp) => (
-                <div
-                  key={pp.id}
-                  className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-2.5 text-xs"
-                >
-                  <div>
-                    <span className="font-semibold text-foreground">{pp.cultura_nome}</span>
-                    <span className="text-muted-foreground ml-1">· {pp.alvo || pp.fazenda_nome}</span>
-                    <div className="text-[11px] text-muted-foreground">
-                      Safra {pp.safra_nome} · Previsto para {new Date(pp.data_plantio + "T00:00:00").toLocaleDateString("pt-BR")}
-                    </div>
-                  </div>
-                  <div className="text-right flex flex-col items-end gap-1">
-                    <span className="font-bold text-foreground">{pp.area_planejada_ha} ha</span>
-                    <StatusBadge status={pp.status} className="text-[10px] py-0 px-1" />
+      {/* Próximos Plantios Previstos */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
+          Próximos Plantios no Calendário
+        </h4>
+        {ind?.proximos_plantios.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-foreground">
+            Nenhum plantio agendado para as próximas semanas.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {ind?.proximos_plantios.map((pp) => (
+              <div
+                key={pp.id}
+                className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-foreground">{pp.cultura_nome}</span>
+                  <span className="text-muted-foreground ml-1">· {pp.alvo || pp.fazenda_nome}</span>
+                  <div className="text-[11px] text-muted-foreground">
+                    Safra {pp.safra_nome} · Previsto para {new Date(pp.data_plantio + "T00:00:00").toLocaleDateString("pt-BR")}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+                <div className="text-right flex flex-col items-end gap-1">
+                  <span className="font-bold text-foreground">{pp.area_planejada_ha} ha</span>
+                  <StatusBadge status={pp.status} className="text-[10px] py-0 px-1" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Grid3x3,
@@ -12,14 +13,25 @@ import {
   Copy,
   Check,
   Building2,
-  Filter,
+  Eye,
+  CloudDownload,
+  Database,
+  Layers,
+  Compass,
+  Upload,
+  Download,
+  Scissors,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { KmlLinkField } from "@/components/common/KmlLinkField";
+import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
+import { FieldShapeModal } from "@/components/common/FieldShapeModal";
+import { parseKmlString, calculatePolygonAreaHa } from "@/lib/kml-parser";
 import {
   Dialog,
   DialogContent,
@@ -38,16 +50,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api, type Farm, type Field } from "@/services/api";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { api, type Farm, type Field, type SyncPimsResponse } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/talhoes")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Talhões — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e manutenção de talhões agrícolas vinculados às fazendas." },
-      { property: "og:title", content: "Cadastro de Talhões — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e manutenção de talhões agrícolas vinculados às fazendas." },
+      { title: "Cadastro de Talhões Físicos — Cockpit de Pivôs" },
+      { name: "description", content: "Cadastro, edição e manutenção de talhões físicos de irrigação vinculados às fazendas." },
+      { property: "og:title", content: "Cadastro de Talhões Físicos — Cockpit de Pivôs" },
+      { property: "og:description", content: "Cadastro, edição e manutenção de talhões físicos de irrigação vinculados às fazendas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -55,13 +69,149 @@ export const Route = createFileRoute("/talhoes")({
   component: TalhoesPage,
 });
 
+/**
+ * Componente de miniatura geométrica (Shape) do Talhão Físico
+ * - Renderiza em escala cartográfica proporcional (aspect-ratio real corrigido pelo cosseno da latitude)
+ * - Visual radar GIS de alta precisão com retículo, coordenadas e ponto central (centroide do pivô)
+ * - Ação rápida de vincular KML quando o talhão não possuir geometria
+ */
+function ShapeThumbnail({
+  field,
+}: {
+  field: Field;
+}) {
+  const shapeData = useMemo(() => {
+    if (!field.geojson_geometria) return null;
+    let geom: any = field.geojson_geometria;
+    if (typeof geom === "string") {
+      try {
+        geom = JSON.parse(geom);
+      } catch {
+        return null;
+      }
+    }
+
+    let ring: number[][] | null = null;
+    if (geom?.type === "Polygon" && Array.isArray(geom.coordinates?.[0])) {
+      ring = geom.coordinates[0];
+    } else if (geom?.type === "MultiPolygon" && Array.isArray(geom.coordinates?.[0]?.[0])) {
+      ring = geom.coordinates[0][0];
+    }
+
+    if (!ring || ring.length < 3) return null;
+
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+
+    for (const pt of ring) {
+      if (!pt || pt.length < 2) continue;
+      const lon = pt[0] ?? 0;
+      const lat = pt[1] ?? 0;
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+
+    const rangeLon = maxLon - minLon || 0.00001;
+    const rangeLat = maxLat - minLat || 0.00001;
+    const midLat = (minLat + maxLat) / 2;
+    // Correção de projeção de longitude para latitude real no Brasil
+    const aspectCorrection = Math.cos((midLat * Math.PI) / 180);
+    const correctedRangeLon = rangeLon * aspectCorrection;
+
+    const maxSpan = Math.max(correctedRangeLon, rangeLat) || 0.00001;
+
+    const size = 52;
+    const padding = 6;
+    const drawSize = size - padding * 2;
+
+    const drawW = (correctedRangeLon / maxSpan) * drawSize;
+    const drawH = (rangeLat / maxSpan) * drawSize;
+
+    const startX = padding + (drawSize - drawW) / 2;
+    const startY = padding + (drawSize - drawH) / 2;
+
+    const points = ring
+      .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2 && typeof pt[0] === "number" && typeof pt[1] === "number")
+      .map(([px, py]) => {
+        const x = startX + (((px - minLon) * aspectCorrection) / correctedRangeLon) * drawW;
+        const y = (size - startY) - ((py - minLat) / rangeLat) * drawH;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+
+    // Centroide / ponto do pivô
+    const cLon = field.centroide_lon ?? (minLon + maxLon) / 2;
+    const cLat = field.centroide_lat ?? (minLat + maxLat) / 2;
+    const dotX = startX + (((cLon - minLon) * aspectCorrection) / correctedRangeLon) * drawW;
+    const dotY = (size - startY) - ((cLat - minLat) / rangeLat) * drawH;
+
+    return {
+      points,
+      dotX,
+      dotY,
+    };
+  }, [field.geojson_geometria, field.centroide_lat, field.centroide_lon]);
+
+  if (!shapeData) {
+    return (
+      <div
+        className="h-11 px-3 rounded-lg border border-dashed border-border/80 bg-muted/20 flex items-center gap-1.5 text-muted-foreground/70 select-none"
+        title="Nenhum KML vinculado. Use a opção Editar para anexar o arquivo .kml."
+      >
+        <span className="text-[11px] font-medium tracking-tight">Sem KML</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="relative size-12 shrink-0 rounded-lg border border-emerald-500/40 bg-slate-950 dark:bg-black p-0.5 overflow-hidden shadow-xs select-none"
+      title={`Shape: ${field.kml_nome || field.codigo}`}
+    >
+      <svg viewBox="0 0 52 52" className="size-full overflow-hidden rounded-[6px]">
+        {/* Retículo de radar e mira */}
+        <circle cx="26" cy="26" r="13" fill="none" stroke="#10b981" strokeOpacity="0.15" strokeDasharray="2 2" />
+        <circle cx="26" cy="26" r="22" fill="none" stroke="#10b981" strokeOpacity="0.10" />
+        <line x1="26" y1="4" x2="26" y2="48" stroke="#10b981" strokeOpacity="0.15" />
+        <line x1="4" y1="26" x2="48" y2="26" stroke="#10b981" strokeOpacity="0.15" />
+
+        {/* Polígono do talhão com glow */}
+        <polygon
+          points={shapeData.points}
+          className="fill-emerald-500/35 stroke-emerald-400 stroke-[1.5]"
+          style={{ filter: "drop-shadow(0 0 2px rgba(52, 211, 153, 0.6))" }}
+        />
+
+        {/* Ponto central do pivô */}
+        <circle
+          cx={shapeData.dotX.toFixed(1)}
+          cy={shapeData.dotY.toFixed(1)}
+          r="2.2"
+          className="fill-amber-400 stroke-slate-950 stroke-[0.8]"
+        />
+      </svg>
+    </div>
+  );
+}
+
 function TalhoesPage() {
   const { canCreate, canEdit, canDelete } = usePermissions();
   const [fields, setFields] = useState<Field[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedFarmFilter, setSelectedFarmFilter] = useState<string>("ALL");
+  const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
+
+  // Paginação
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Modal de Visualização (Somente Leitura)
+  const [viewingField, setViewingField] = useState<Field | null>(null);
 
   // Modal de Criação / Edição
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -74,7 +224,27 @@ function TalhoesPage() {
   const [formCodigo, setFormCodigo] = useState("");
   const [formDescricao, setFormDescricao] = useState("");
   const [formAreaHa, setFormAreaHa] = useState("");
-  const [formIdPims, setFormIdPims] = useState("");
+  const [formIdExterno, setFormIdExterno] = useState("");
+
+  // KML e Geometria do formulário
+  const [formKmlNome, setFormKmlNome] = useState("");
+  const [formAreaKmlHa, setFormAreaKmlHa] = useState<number | null>(null);
+  const [formCentroideLat, setFormCentroideLat] = useState<number | null>(null);
+  const [formCentroideLon, setFormCentroideLon] = useState<number | null>(null);
+  const [formGeojsonGeometria, setFormGeojsonGeometria] = useState<any>(null);
+  const [formKmlConteudo, setFormKmlConteudo] = useState("");
+
+  // Modal de Preview de KML no Mapa
+  const [kmlPreviewItem, setKmlPreviewItem] = useState<Field | null>(null);
+
+  // Modal de Sincronização com PIMS (Exclusivo Oracle direto)
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncAmbiente, setSyncAmbiente] = useState<"PROD" | "TESTE">("PROD");
+  const [syncFiltro, setSyncFiltro] = useState("PIVO");
+  const [syncSobrescrever, setSyncSobrescrever] = useState(false);
+  const [syncFazendaId, setSyncFazendaId] = useState("");
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncPimsResponse | null>(null);
 
   // Modal de Exclusão
   const [fieldToDelete, setFieldToDelete] = useState<Field | null>(null);
@@ -82,6 +252,119 @@ function TalhoesPage() {
 
   // Copiado ID feedback
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Modal de Edição de Shape e Vértices no Mapa (Talhão Físico)
+  const [shapeModalOpen, setShapeModalOpen] = useState(false);
+  const [targetFieldForShape, setTargetFieldForShape] = useState<Field | null>(null);
+  const importTargetFieldId = useRef<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Abre o editor visual de shape no mapa para o talhão físico
+  const handleOpenShapeEditor = (field: Field) => {
+    setTargetFieldForShape(field);
+    setShapeModalOpen(true);
+  };
+
+  // Download do arquivo KML do talhão físico
+  const handleDownloadKml = (field: Field) => {
+    if (!field.geojson_geometria?.coordinates?.[0]) {
+      toast.warning("Este talhão físico ainda não possui geometria cadastrada para download.");
+      return;
+    }
+
+    const ring = field.geojson_geometria.coordinates[0];
+    const coordString = ring.map((pt) => `${pt[0]},${pt[1]},0`).join(" ");
+
+    const kmlContent = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${field.codigo}</name>
+    <Placemark>
+      <name>${field.codigo} - ${field.descricao || field.nome || "Talhão Físico"}</name>
+      <description>Área: ${Number(field.area_ha || field.area_kml_ha || 0).toFixed(2)} ha</description>
+      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>${coordString}</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+  </Document>
+</kml>`;
+
+    const blob = new Blob([kmlContent], { type: "application/vnd.google-earth.kml+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${field.codigo.replace(/[^a-zA-Z0-9_-]/g, "_")}_shape.kml`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(`Download do KML iniciado para o talhão físico ${field.codigo}!`);
+  };
+
+  // Dispara importação rápida de KML/GeoJSON para o talhão físico
+  const handleTriggerImport = (fieldId: string) => {
+    importTargetFieldId.current = fieldId;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+      fileInputRef.current.click();
+    }
+  };
+
+  // Processa arquivo KML ou GeoJSON importado
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = importTargetFieldId.current;
+    if (!file || !targetId) return;
+
+    try {
+      const text = await file.text();
+      let geojson: any = null;
+      let areaHa = 0;
+
+      if (file.name.toLowerCase().endsWith(".json") || file.name.toLowerCase().endsWith(".geojson")) {
+        const parsed = JSON.parse(text);
+        if (parsed.type === "FeatureCollection" && parsed.features?.[0]?.geometry) {
+          geojson = parsed.features[0].geometry;
+        } else if (parsed.type === "Polygon" || parsed.type === "MultiPolygon") {
+          geojson = parsed;
+        } else if (parsed.geometry) {
+          geojson = parsed.geometry;
+        }
+        if (geojson?.coordinates?.[0]) {
+          areaHa = calculatePolygonAreaHa(geojson.coordinates[0]);
+        }
+      } else {
+        const parsed = parseKmlString(text, file.name);
+        geojson = parsed.geojson_geometria;
+        areaHa = parsed.area_ha || 0;
+      }
+
+      if (!geojson) {
+        toast.error("Não foi possível extrair a geometria deste arquivo.");
+        return;
+      }
+
+      const updatePayload: Partial<Field> = {
+        geojson_geometria: geojson,
+        kml_nome: file.name,
+      };
+      if (areaHa > 0) {
+        updatePayload.area_kml_ha = areaHa;
+        updatePayload.area_ha = areaHa;
+      }
+
+      await api.updateField(targetId, updatePayload);
+
+      toast.success(`Shape importado com sucesso para o talhão físico!`);
+      loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao importar arquivo de shape.");
+    }
+  };
 
   const loadData = async () => {
     setIsLoading(true);
@@ -93,7 +376,7 @@ function TalhoesPage() {
       setFarms(farmsData);
       setFields(fieldsData);
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível carregar os dados de talhões.");
+      toast.error(err?.message || "Não foi possível carregar os dados de pivôs físicos.");
     } finally {
       setIsLoading(false);
     }
@@ -106,11 +389,17 @@ function TalhoesPage() {
   const handleOpenCreate = () => {
     setEditingField(null);
     // Se houver apenas 1 fazenda, seleciona automaticamente; caso contrário, vazio
-    setFormFazendaId(farms.length === 1 && farms[0] ? farms[0].id : selectedFarmFilter !== "ALL" ? selectedFarmFilter : "");
+    setFormFazendaId(farms.length === 1 && farms[0] ? farms[0].id : selectedFarmFilters.length === 1 && selectedFarmFilters[0] ? selectedFarmFilters[0] : "");
     setFormCodigo("");
     setFormDescricao("");
     setFormAreaHa("");
-    setFormIdPims("");
+    setFormIdExterno("");
+    setFormKmlNome("");
+    setFormAreaKmlHa(null);
+    setFormCentroideLat(null);
+    setFormCentroideLon(null);
+    setFormGeojsonGeometria(null);
+    setFormKmlConteudo("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -121,7 +410,13 @@ function TalhoesPage() {
     setFormCodigo(field.codigo || "");
     setFormDescricao(field.descricao || field.nome || "");
     setFormAreaHa(field.area_ha ? String(field.area_ha) : "");
-    setFormIdPims(field.id_pims || "");
+    setFormIdExterno(field.id_externo || "");
+    setFormKmlNome(field.kml_nome || "");
+    setFormAreaKmlHa(field.area_kml_ha ?? null);
+    setFormCentroideLat(field.centroide_lat ?? null);
+    setFormCentroideLon(field.centroide_lon ?? null);
+    setFormGeojsonGeometria(field.geojson_geometria ?? null);
+    setFormKmlConteudo(field.kml_conteudo || "");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -133,23 +428,23 @@ function TalhoesPage() {
     const cleanFazendaId = formFazendaId.trim();
     const cleanCodigo = formCodigo.trim().toUpperCase();
     const cleanDescricao = formDescricao.trim();
-    const cleanIdPims = formIdPims.trim();
+    const cleanIdExterno = formIdExterno.trim();
 
     // 1. Validação de Fazenda
     if (!cleanFazendaId) {
-      setModalError("Selecione a fazenda vinculada ao talhão.");
+      setModalError("Selecione a fazenda vinculada ao talhão físico.");
       return;
     }
 
     // 2. Validação de Código
     if (!cleanCodigo) {
-      setModalError("O código do talhão é obrigatório (ex: TAL-01).");
+      setModalError("O código do talhão físico é obrigatório (ex: PIV-01).");
       return;
     }
 
     // 3. Validação de Descrição
     if (!cleanDescricao) {
-      setModalError("A descrição do talhão é obrigatória.");
+      setModalError("A descrição do talhão físico é obrigatória.");
       return;
     }
 
@@ -163,7 +458,7 @@ function TalhoesPage() {
 
     if (codigoDuplicado) {
       const fazendaNome = farms.find((farm) => farm.id === cleanFazendaId)?.nome || "nesta fazenda";
-      setModalError(`Já existe um talhão com o código "${cleanCodigo}" cadastrado na ${fazendaNome}.`);
+      setModalError(`Já existe um talhão físico com o código "${cleanCodigo}" cadastrado na ${fazendaNome}.`);
       return;
     }
 
@@ -176,23 +471,29 @@ function TalhoesPage() {
         descricao: cleanDescricao,
         nome: cleanDescricao.slice(0, 100),
         area_ha: formAreaHa ? Number(formAreaHa) : 0,
+        kml_nome: formKmlNome || "",
+        geojson_geometria: formGeojsonGeometria || null,
+        area_kml_ha: formAreaKmlHa ?? null,
+        centroide_lat: formCentroideLat ?? null,
+        centroide_lon: formCentroideLon ?? null,
+        kml_conteudo: formKmlConteudo || "",
       };
-      if (cleanIdPims) {
-        payload.id_pims = cleanIdPims;
+      if (cleanIdExterno) {
+        payload.id_externo = cleanIdExterno;
       }
 
       if (editingField) {
         await api.updateField(editingField.id, payload);
-        toast.success(`Talhão "${cleanCodigo}" atualizado com sucesso!`);
+        toast.success(`Talhão físico "${cleanCodigo}" atualizado com sucesso!`);
       } else {
         await api.createField(payload);
-        toast.success(`Talhão "${cleanCodigo}" cadastrado com sucesso!`);
+        toast.success(`Talhão físico "${cleanCodigo}" cadastrado com sucesso!`);
       }
 
       setIsModalOpen(false);
       await loadData();
     } catch (err: any) {
-      setModalError(err?.message || "Erro ao salvar talhão no servidor.");
+      setModalError(err?.message || "Erro ao salvar talhão físico no servidor.");
     } finally {
       setIsSubmitting(false);
     }
@@ -206,10 +507,10 @@ function TalhoesPage() {
     try {
       await api.deleteField(target.id);
       setFieldToDelete(null);
-      toast.success(`Talhão "${target.codigo}" excluído com sucesso!`);
+      toast.success(`Talhão físico "${target.codigo}" excluído com sucesso!`);
       await loadData();
     } catch (err: any) {
-      toast.error(err?.message || `Não foi possível excluir o talhão "${target.codigo}".`);
+      toast.error(err?.message || `Não foi possível excluir o talhão físico "${target.codigo}".`);
     } finally {
       setIsDeleting(false);
     }
@@ -222,9 +523,14 @@ function TalhoesPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const farmOptions = useMemo(
+    () => farms.map((f) => ({ id: f.id, label: f.nome })),
+    [farms]
+  );
+
   // Filtragem por fazenda e por termo de busca
   const filteredFields = fields.filter((f) => {
-    if (selectedFarmFilter !== "ALL" && f.fazenda !== selectedFarmFilter) {
+    if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(f.fazenda)) {
       return false;
     }
     const term = searchTerm.toLowerCase();
@@ -232,9 +538,40 @@ function TalhoesPage() {
     const matchesDescricao = (f.descricao || f.nome || "").toLowerCase().includes(term);
     const matchesFazendaNome = f.fazenda_nome?.toLowerCase().includes(term);
     const matchesId = f.id?.toLowerCase().includes(term);
-    const matchesPims = f.id_pims?.toLowerCase().includes(term);
-    return matchesCodigo || matchesDescricao || matchesFazendaNome || matchesId || matchesPims;
+    const matchesExterno = f.id_externo?.toLowerCase().includes(term);
+    return matchesCodigo || matchesDescricao || matchesFazendaNome || matchesId || matchesExterno;
   });
+
+  const totalPages = Math.ceil(filteredFields.length / pageSize) || 1;
+  const paginatedFields = filteredFields.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
+  const handleExecuteSyncTalhoesOracle = async () => {
+    setIsSyncing(true);
+    setSyncResult(null);
+
+    try {
+      const res = await api.syncFieldsPimsOracle({
+        sobrescrever_existentes: syncSobrescrever,
+        filtro: syncFiltro.trim() || undefined,
+        ambiente: syncAmbiente,
+        fazenda_id: syncFazendaId || undefined,
+      });
+      setSyncResult(res);
+      if (res.sucesso) {
+        toast.success(
+          `Sincronização Oracle concluída: ${res.total_criados} talhão(ões) criado(s), ${res.total_atualizados} atualizado(s), ${res.total_ignorados} mantido(s).`
+        );
+      }
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao consultar e sincronizar talhões diretamente do Oracle.");
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -245,16 +582,11 @@ function TalhoesPage() {
             <Grid3x3 className="size-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Cadastro de Talhões
-              </h1>
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground border border-border/40">
-                {fields.length}
-              </span>
-            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Cadastro de Talhão Físico
+            </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Gerencie os talhões agrícolas vinculados às suas fazendas, códigos e descrições operacionais.
+              Gerencie os talhões físicos (equipamentos de irrigação) vinculados às suas fazendas, códigos e descrições operacionais.
             </p>
           </div>
         </div>
@@ -266,11 +598,27 @@ function TalhoesPage() {
             onClick={loadData}
             disabled={isLoading}
             className="h-9 gap-1.5 text-xs font-medium cursor-pointer shadow-xs"
-            title="Atualizar lista de talhões"
+            title="Atualizar lista de talhões físicos"
           >
             <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
+
+          {canCreate("talhoes") && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSyncResult(null);
+                setIsSyncModalOpen(true);
+              }}
+              className="h-9 gap-1.5 text-xs font-medium cursor-pointer shadow-xs border-primary/30 text-primary hover:bg-primary/5"
+              title="Sincronização de Talhões"
+            >
+              <CloudDownload className="size-4" />
+              <span>Sincronização</span>
+            </Button>
+          )}
 
           {canCreate("talhoes") && (
             <Button
@@ -279,7 +627,7 @@ function TalhoesPage() {
               className="h-9 gap-1.5 text-xs font-semibold cursor-pointer shadow-xs bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               <Plus className="size-4" />
-              Novo Talhão
+              Novo Talhão Físico
             </Button>
           )}
         </div>
@@ -293,7 +641,7 @@ function TalhoesPage() {
             <div>
               <p className="font-semibold">Nenhuma fazenda cadastrada</p>
               <p className="text-xs mt-0.5 text-amber-700 dark:text-amber-400">
-                Para cadastrar talhões, você precisa vincular a uma fazenda existente. Cadastre primeiro uma fazenda no sistema.
+                Para cadastrar talhões físicos, você precisa vincular a uma fazenda existente. Cadastre primeiro uma fazenda no sistema.
               </p>
             </div>
           </div>
@@ -304,61 +652,66 @@ function TalhoesPage() {
       )}
 
       {/* Barra de Busca e Filtros Padronizada */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-1">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Buscar por código, descrição, fazenda ou ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 h-9 text-xs bg-background border-border/80"
-          />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pt-1">
+        <div className="flex flex-col gap-1.5 flex-1 max-w-md">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="text"
+              placeholder="Buscar por código do talhão físico, descrição ou fazenda..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="pl-9 h-9 text-xs bg-background border-border/80"
+            />
+          </div>
+          <div className="text-xs font-medium text-muted-foreground pl-1">
+            Total de {filteredFields.length} talhão(ões) físico(s) listado(s)
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           {farms.length > 0 && (
-            <select
-              aria-label="Filtrar por Fazenda"
-              value={selectedFarmFilter}
-              onChange={(e) => setSelectedFarmFilter(e.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            >
-              <option value="ALL">Todas as Fazendas ({farms.length})</option>
-              {farms.map((farm) => (
-                <option key={farm.id} value={farm.id}>
-                  {farm.nome} {farm.filial ? `(Filial ${farm.filial})` : ""}
-                </option>
-              ))}
-            </select>
+            <div className="w-56 sm:w-64">
+              <SearchableFilterSelect
+                label="Fazendas"
+                allLabel="Todas as Fazendas"
+                searchPlaceholder="Pesquisar fazenda por nome..."
+                icon={<Building2 className="size-3.5 text-muted-foreground" />}
+                options={farmOptions}
+                selectedIds={selectedFarmFilters}
+                onChange={(ids) => {
+                  setSelectedFarmFilters(ids);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
           )}
-
-          <div className="text-xs font-medium text-muted-foreground ml-1">
-            Total de {filteredFields.length} talhão(ões) listado(s)
-          </div>
         </div>
       </div>
 
-      {/* Tabela de Talhões Padronizada */}
+      {/* Tabela de Talhões Físicos Padronizada */}
       <Card className="shadow-xs border-border/80 overflow-hidden">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <Loader2 className="size-8 animate-spin text-primary mb-2" />
-              <p className="text-sm font-medium text-muted-foreground">Carregando talhões...</p>
+              <p className="text-sm font-medium text-muted-foreground">Carregando talhões físicos...</p>
             </div>
           ) : filteredFields.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center px-4">
               <div className="size-12 rounded-full bg-muted/60 flex items-center justify-center mb-3">
                 <Grid3x3 className="size-6 text-muted-foreground/60" />
               </div>
-              <h3 className="text-base font-semibold text-foreground">Nenhum talhão encontrado</h3>
+              <h3 className="text-base font-semibold text-foreground">Nenhum talhão físico encontrado</h3>
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
-                {searchTerm || selectedFarmFilter !== "ALL"
+                {searchTerm || selectedFarmFilters.length > 0
                   ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
                   : farms.length === 0
-                  ? "Cadastre uma fazenda primeiro para poder registrar seus talhões."
-                  : "Nenhum talhão agrícola cadastrado. Cadastre o primeiro talhão para a unidade."}
+                  ? "Cadastre uma fazenda primeiro para poder registrar seus talhões físicos."
+                  : "Nenhum talhão físico cadastrado. Cadastre o primeiro talhão físico para a unidade."}
               </p>
               {farms.length === 0 ? (
                 <Button asChild size="sm" className="gap-1.5 text-xs font-semibold cursor-pointer">
@@ -367,56 +720,66 @@ function TalhoesPage() {
               ) : (
                 <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">
                   <Plus className="size-3.5" />
-                  Cadastrar Primeiro Talhão
+                  Cadastrar Primeiro Talhão Físico
                 </Button>
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <DataTablePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                pageSize={pageSize}
+                totalItems={filteredFields.length}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+                itemName="talhões físicos"
+                position="top"
+              />
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-6 py-3.5">ID (Sistema)</th>
+                    <th className="px-5 py-3.5 text-left">Shape / KML</th>
                     <th className="px-6 py-3.5">Fazenda Vinculada</th>
-                    <th className="px-6 py-3.5">Código</th>
+                    <th className="px-6 py-3.5">Código do Talhão Físico</th>
                     <th className="px-6 py-3.5">Descrição</th>
                     <th className="px-6 py-3.5">Área (ha)</th>
-                    <th className="px-6 py-3.5">ID PIMS</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredFields.map((field) => {
+                  {paginatedFields.map((field) => {
                     const farmObj = farms.find((f) => f.id === field.fazenda);
                     const farmNome = field.fazenda_nome || farmObj?.nome || "Fazenda Vinculada";
                     const farmFilial = field.fazenda_filial || farmObj?.filial || farmObj?.codigo || "";
 
                     return (
                       <tr key={field.id} className="hover:bg-muted/30 transition-colors">
-                        {/* Coluna ID */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                            <span className="truncate max-w-[150px] sm:max-w-[200px]" title={field.id}>
-                              {field.id}
-                            </span>
-                            <button
-                              onClick={() => handleCopyId(field.id)}
-                              className="p-1 rounded hover:bg-muted text-muted-foreground/70 hover:text-foreground transition-colors cursor-pointer"
-                              title="Copiar ID completo"
-                            >
-                              {copiedId === field.id ? (
-                                <Check className="size-3.5 text-emerald-500" />
-                              ) : (
-                                <Copy className="size-3.5" />
-                              )}
-                            </button>
+                        {/* Coluna Shape / KML */}
+                        <td className="px-5 py-3">
+                          <div className="flex items-center gap-3">
+                            <ShapeThumbnail field={field} />
+                            {field.kml_nome && (
+                              <div className="flex flex-col text-left">
+                                <span className="text-xs font-semibold text-foreground truncate max-w-[130px]" title={field.kml_nome}>
+                                  {field.kml_nome}
+                                </span>
+                                <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-medium">
+                                  {field.area_kml_ha ? `${Number(field.area_kml_ha).toFixed(2)} ha` : field.area_ha ? `${Number(field.area_ha).toFixed(2)} ha` : "—"}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </td>
 
                         {/* Coluna Fazenda Vinculada */}
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">
-                            <Building2 className="size-3.5 text-muted-foreground shrink-0" />
+<Building2 className="size-3.5 text-muted-foreground shrink-0" />
                             <span className="font-semibold text-foreground text-sm">{farmNome}</span>
                             {farmFilial && (
                               <Badge variant="outline" className="font-mono text-[11px] bg-primary/5 text-primary border-primary/20">
@@ -447,30 +810,40 @@ function TalhoesPage() {
                           </span>
                         </td>
 
-                        {/* Coluna ID PIMS */}
-                        <td className="px-6 py-4">
-                          {field.id_pims ? (
-                            <Badge variant="outline" className="font-mono text-xs bg-muted/40 border-border">
-                              {field.id_pims}
-                            </Badge>
-                          ) : (
-                            <span className="text-muted-foreground/50 text-xs">—</span>
-                          )}
-                        </td>
-
                         {/* Coluna Ações */}
                         <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1">
+                            {/* Baixar KML / Shape */}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDownloadKml(field)}
+                              disabled={!field.geojson_geometria}
+                              className="size-8 p-0 text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer disabled:opacity-30"
+                              title={field.geojson_geometria ? "Baixar arquivo KML deste talhão físico" : "Talhão físico sem shape cadastrado"}
+                            >
+                              <Download className="size-4" />
+                            </Button>
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setViewingField(field)}
+                              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                              title="Visualizar Pivô"
+                            >
+                              <Eye className="size-3.5 text-primary" />
+                            </Button>
+
                             {canEdit("talhoes") && (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenEdit(field)}
                                 className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
-                                title="Editar Talhão"
+                                title="Editar Pivô"
                               >
-                                <Edit2 className="size-3.5 mr-1" />
-                                Editar
+                                <Edit2 className="size-3.5" />
                               </Button>
                             )}
 
@@ -480,10 +853,9 @@ function TalhoesPage() {
                                 size="sm"
                                 onClick={() => setFieldToDelete(field)}
                                 className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                                title="Excluir Talhão"
+                                title="Excluir Pivô"
                               >
-                                <Trash2 className="size-3.5 mr-1" />
-                                Excluir
+                                <Trash2 className="size-3.5" />
                               </Button>
                             )}
                           </div>
@@ -494,135 +866,172 @@ function TalhoesPage() {
                 </tbody>
               </table>
             </div>
+          </>
           )}
         </CardContent>
       </Card>
 
-      {/* MODAL: Criação / Edição de Talhão */}
+      {/* MODAL: Criação / Edição de Talhão Físico */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-[480px]">
-          <DialogHeader>
+        <DialogContent className="max-w-2xl sm:max-w-2xl max-h-[92vh] overflow-y-auto p-5 sm:p-6">
+          <DialogHeader className="pb-1">
             <DialogTitle className="text-lg font-bold">
-              {editingField ? "Editar Talhão" : "Novo Talhão"}
+              {editingField ? "Editar Talhão Físico" : "Novo Talhão Físico"}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {editingField
-                ? "Atualize as informações do talhão agrícola selecionado."
-                : "Preencha os dados do talhão e vincule-o a uma fazenda."}
+                ? "Atualize as informações do talhão físico de irrigação selecionado."
+                : "Preencha os dados do talhão físico e vincule-o a uma fazenda."}
             </DialogDescription>
           </DialogHeader>
 
           {modalError && (
-            <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-center gap-2">
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive flex items-center gap-2">
               <AlertCircle className="size-4 shrink-0" />
               <span>{modalError}</span>
             </div>
           )}
 
-          <form onSubmit={handleSaveField} className="space-y-4 py-2">
-            {/* Vincular Fazenda */}
-            <div className="space-y-1.5">
-              <Label htmlFor="fazenda" className="text-xs font-semibold">
-                Fazenda Vinculada *
-              </Label>
-              <select
-                id="fazenda"
-                value={formFazendaId}
-                onChange={(e) => setFormFazendaId(e.target.value)}
-                required
-                className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                <option value="">Selecione uma fazenda...</option>
-                {farms.map((farm) => (
-                  <option key={farm.id} value={farm.id}>
-                    {farm.nome} {farm.filial ? `(Filial: ${farm.filial})` : ""}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-muted-foreground">
-                Selecione a unidade agrícola à qual este talhão pertence.
-              </p>
+          <form onSubmit={handleSaveField} className="space-y-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+              {/* Vincular Fazenda */}
+              <div className="space-y-1">
+                <Label htmlFor="fazenda" className="text-xs font-semibold">
+                  Fazenda Vinculada *
+                </Label>
+                <SearchableFilterSelect
+                  label="Fazenda"
+                  placeholder="Selecione uma fazenda..."
+                  searchPlaceholder="Pesquisar fazenda por nome..."
+                  icon={<Building2 className="size-3.5 text-muted-foreground" />}
+                  options={farmOptions}
+                  selectedIds={formFazendaId ? [formFazendaId] : []}
+                  onChange={(ids) => setFormFazendaId(ids[0] || "")}
+                  singleSelect={true}
+                  className="h-9"
+                />
+              </div>
+
+              {/* Código */}
+              <div className="space-y-1">
+                <Label htmlFor="codigo" className="text-xs font-semibold">
+                  Código do Talhão Físico *
+                </Label>
+                <Input
+                  id="codigo"
+                  placeholder="Ex: PIV-01, 102, P-A"
+                  value={formCodigo}
+                  onChange={(e) => setFormCodigo(e.target.value.toUpperCase())}
+                  required
+                  className="h-9 text-xs sm:text-sm uppercase font-mono"
+                />
+              </div>
+
+              {/* Descrição */}
+              <div className="space-y-1">
+                <Label htmlFor="descricao" className="text-xs font-semibold">
+                  Descrição *
+                </Label>
+                <Input
+                  id="descricao"
+                  placeholder="Ex: Pivô Central 01 Sede"
+                  value={formDescricao}
+                  onChange={(e) => setFormDescricao(e.target.value)}
+                  required
+                  className="h-9 text-xs sm:text-sm"
+                />
+              </div>
+
+              {/* Área (ha) */}
+              <div className="space-y-1">
+                <Label htmlFor="area_ha" className="text-xs font-semibold">
+                  Área (ha)
+                </Label>
+                <Input
+                  id="area_ha"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Ex: 85.50"
+                  value={formAreaHa}
+                  onChange={(e) => setFormAreaHa(e.target.value)}
+                  className="h-9 text-xs sm:text-sm"
+                />
+              </div>
+
+              {/* ID Externo (Opcional) */}
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="id_externo" className="text-xs font-semibold">
+                  ID Externo (Opcional)
+                </Label>
+                <Input
+                  id="id_externo"
+                  placeholder="Ex: 90210, PIV-EXT-01"
+                  value={formIdExterno}
+                  onChange={(e) => setFormIdExterno(e.target.value)}
+                  className="h-9 text-xs sm:text-sm font-mono"
+                />
+              </div>
+
+              {/* Vínculo de Shape KML */}
+              <div className="sm:col-span-2 pt-2 border-t border-border/60">
+                <KmlLinkField
+                  kmlNome={formKmlNome}
+                  areaKmlHa={formAreaKmlHa}
+                  centroideLat={formCentroideLat}
+                  centroideLon={formCentroideLon}
+                  geojsonGeometria={formGeojsonGeometria}
+                  codigoPivo={formCodigo}
+                  fazendaCodigoOrName={farms.find((f) => f.id === formFazendaId)?.nome || ""}
+                  onKmlChange={(parsed) => {
+                    if (parsed) {
+                      setFormKmlNome(parsed.kml_nome);
+                      setFormAreaKmlHa(parsed.area_ha);
+                      setFormCentroideLat(parsed.center[0]);
+                      setFormCentroideLon(parsed.center[1]);
+                      setFormGeojsonGeometria(parsed.geojson_geometria);
+                      setFormKmlConteudo(parsed.kml_conteudo || "");
+                    } else {
+                      setFormKmlNome("");
+                      setFormAreaKmlHa(null);
+                      setFormCentroideLat(null);
+                      setFormCentroideLon(null);
+                      setFormGeojsonGeometria(null);
+                      setFormKmlConteudo("");
+                    }
+                  }}
+                  onApplyArea={(areaHa) => {
+                    setFormAreaHa(String(areaHa));
+                  }}
+                />
+                {editingField && (
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setIsModalOpen(false);
+                        handleOpenShapeEditor(editingField);
+                      }}
+                      className="text-xs gap-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 cursor-pointer shadow-2xs font-semibold"
+                    >
+                      <Scissors className="size-3.5" />
+                      Modificar Vértices e Shape no Mapa Interativo
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Código */}
-            <div className="space-y-1.5">
-              <Label htmlFor="codigo" className="text-xs font-semibold">
-                Código *
-              </Label>
-              <Input
-                id="codigo"
-                placeholder="Ex: TAL-01, 102, T-A"
-                value={formCodigo}
-                onChange={(e) => setFormCodigo(e.target.value.toUpperCase())}
-                required
-                className="uppercase font-mono"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Identificador operacional único deste talhão dentro da fazenda.
-              </p>
-            </div>
-
-            {/* Descrição */}
-            <div className="space-y-1.5">
-              <Label htmlFor="descricao" className="text-xs font-semibold">
-                Descrição *
-              </Label>
-              <Input
-                id="descricao"
-                placeholder="Ex: Talhão Pivô 01 Sede, Lote Norte Soja"
-                value={formDescricao}
-                onChange={(e) => setFormDescricao(e.target.value)}
-                required
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Descrição ou nome identificador do talhão.
-              </p>
-            </div>
-
-            {/* Área (ha) */}
-            <div className="space-y-1.5">
-              <Label htmlFor="area_ha" className="text-xs font-semibold">
-                Área (ha)
-              </Label>
-              <Input
-                id="area_ha"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Ex: 85.50"
-                value={formAreaHa}
-                onChange={(e) => setFormAreaHa(e.target.value)}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Área cultivável do talhão em hectares.
-              </p>
-            </div>
-
-            {/* ID PIMS (Opcional) */}
-            <div className="space-y-1.5">
-              <Label htmlFor="id_pims" className="text-xs font-semibold">
-                ID do PIMS (Opcional)
-              </Label>
-              <Input
-                id="id_pims"
-                placeholder="Ex: 90210, TLH-PIMS-01"
-                value={formIdPims}
-                onChange={(e) => setFormIdPims(e.target.value)}
-                className="font-mono"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Identificador correspondente no sistema PIMS (não obrigatório).
-              </p>
-            </div>
-
-            <DialogFooter className="pt-3 gap-2">
+            <DialogFooter className="pt-2 gap-2 sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setIsModalOpen(false)}
                 disabled={isSubmitting}
-                className="cursor-pointer"
+                className="h-8 text-xs cursor-pointer"
               >
                 Cancelar
               </Button>
@@ -630,7 +1039,7 @@ function TalhoesPage() {
                 type="submit"
                 size="sm"
                 disabled={isSubmitting}
-                className="cursor-pointer font-semibold"
+                className="h-8 text-xs cursor-pointer font-semibold"
               >
                 {isSubmitting ? (
                   <>
@@ -640,7 +1049,7 @@ function TalhoesPage() {
                 ) : editingField ? (
                   "Salvar Alterações"
                 ) : (
-                  "Cadastrar Talhão"
+                  "Cadastrar Talhão Físico"
                 )}
               </Button>
             </DialogFooter>
@@ -648,21 +1057,221 @@ function TalhoesPage() {
         </DialogContent>
       </Dialog>
 
-      {/* MODAL: Exclusão de Talhão */}
+      {/* MODAL: Visualização de Talhão Físico (Somente Leitura) */}
+      <Dialog open={Boolean(viewingField)} onOpenChange={(open) => !open && setViewingField(null)}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
+                <Grid3x3 className="size-4" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold">
+                  Detalhes do Talhão Físico
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Informações cadastrais completas em modo de visualização.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {viewingField && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-lg border border-border/80 bg-muted/20">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Fazenda Vinculada
+                  </span>
+                  <p className="font-bold text-foreground text-sm flex items-center gap-1.5">
+                    <Building2 className="size-3.5 text-muted-foreground" />
+                    {viewingField.fazenda_nome || farms.find((f) => f.id === viewingField.fazenda)?.nome || "—"}
+                  </p>
+                  {(viewingField.fazenda_filial || farms.find((f) => f.id === viewingField.fazenda)?.filial) && (
+                    <Badge variant="outline" className="font-mono text-[10px] bg-primary/5 text-primary border-primary/20">
+                      Filial: {viewingField.fazenda_filial || farms.find((f) => f.id === viewingField.fazenda)?.filial}
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Código do Talhão Físico
+                  </span>
+                  <div>
+                    <Badge variant="secondary" className="font-mono font-bold text-xs uppercase px-2.5 py-0.5">
+                      {viewingField.codigo}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Descrição do Talhão Físico
+                  </span>
+                  <p className="font-medium text-foreground text-sm">
+                    {viewingField.descricao || viewingField.nome || "—"}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Área Cultivável
+                  </span>
+                  <p className="font-bold text-foreground text-sm">
+                    {viewingField.area_ha ? `${Number(viewingField.area_ha).toFixed(2)} ha` : "Não informada"}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID Externo
+                  </span>
+                  <div>
+                    {viewingField.id_externo || viewingField.id_externo ? (
+                      <Badge variant="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border">
+                        {viewingField.id_externo || viewingField.id_externo}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Sem ID Externo</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID do Sistema (Cockpit)
+                  </span>
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground bg-background p-2 rounded border border-border/60">
+                    <span className="truncate flex-1">{viewingField.id}</span>
+                    <button
+                      onClick={() => handleCopyId(viewingField.id)}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Copiar ID"
+                    >
+                      {copiedId === viewingField.id ? (
+                        <Check className="size-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bloco de Shape KML se houver */}
+                {(viewingField.kml_nome || viewingField.geojson_geometria) && (
+                  <div className="col-span-2 space-y-1.5 border-t border-border/40 pt-2.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      Shape KML Vinculado
+                    </span>
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5">
+                      <div className="flex items-center gap-2.5">
+                        <ShapeThumbnail field={viewingField} />
+                        <div>
+                          <p className="font-semibold text-foreground text-xs">{viewingField.kml_nome || "Shape importado"}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {viewingField.area_kml_ha ? `${viewingField.area_kml_ha} ha` : viewingField.area_ha ? `${viewingField.area_ha} ha` : "Área não calculada"}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setKmlPreviewItem(viewingField)}
+                        className="h-8 text-xs gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                      >
+                        <Layers className="size-3.5" />
+                        Ver no Mapa
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewingField(null)}
+              className="cursor-pointer"
+            >
+              Fechar
+            </Button>
+            {canEdit("talhoes") && viewingField && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  const target = viewingField;
+                  setViewingField(null);
+                  handleOpenEdit(target);
+                }}
+                className="cursor-pointer font-semibold gap-1.5"
+              >
+                <Edit2 className="size-3.5" />
+                Editar Talhão Físico
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL: Sincronização de Talhões Físicos */}
+      <SincronizacaoModal
+        open={isSyncModalOpen}
+        onOpenChange={setIsSyncModalOpen}
+        entidade="talhoes_fisicos"
+        titulo="Sincronização de Talhões Físicos"
+        descricao="Consulte e selecione os talhões físicos retornados pela API para importar no sistema."
+        colunas={[
+          {
+            header: "Código do Talhão",
+            accessor: (it: any) => <span className="font-semibold text-foreground">{it["codigo"] || it["descricao"]}</span>,
+          },
+          {
+            header: "Descrição",
+            accessor: (it: any) => <span className="text-muted-foreground">{it["descricao"] || "—"}</span>,
+          },
+          {
+            header: "Área (ha)",
+            accessor: (it: any) => (
+              <span className="font-mono text-xs">{it["area_ha"] ? `${it["area_ha"]} ha` : "—"}</span>
+            ),
+            width: "120px",
+          },
+          {
+            header: "Fazenda / Filial",
+            accessor: (it: any) => <span className="text-muted-foreground">{it["fazenda_id_externo"] || "—"}</span>,
+            width: "140px",
+          },
+          {
+            header: "ID Externo",
+            accessor: (it: any) => (
+              <code className="font-mono text-xs text-muted-foreground">{it["id_externo"] || "—"}</code>
+            ),
+            width: "140px",
+          },
+        ]}
+        onSuccess={loadData}
+      />
+
       <AlertDialog open={Boolean(fieldToDelete)} onOpenChange={(open) => !open && setFieldToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-destructive flex items-center gap-2">
               <Trash2 className="size-5" />
-              Excluir Talhão
+              Excluir Talhão Físico
             </AlertDialogTitle>
             <AlertDialogDescription className="text-sm">
-              Tem certeza que deseja excluir o talhão{" "}
+              Tem certeza que deseja excluir o talhão físico{" "}
               <strong className="text-foreground font-mono font-bold">"{fieldToDelete?.codigo}"</strong> (
               {fieldToDelete?.descricao || fieldToDelete?.nome})?
               <br />
               <span className="block mt-2 text-xs text-muted-foreground">
-                Esta ação não pode ser desfeita. Todos os vínculos com operações e pivôs associados podem ser impactados.
+                Esta ação não pode ser desfeita. Todos os vínculos com operações e planejamentos associados podem ser impactados.
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -681,12 +1290,61 @@ function TalhoesPage() {
                   Excluindo...
                 </>
               ) : (
-                "Sim, Excluir Talhão"
+                "Sim, Excluir Talhão Físico"
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* MODAL: Visualização KML no Satélite */}
+      {kmlPreviewItem && (
+        <KmlPreviewModal
+          isOpen={Boolean(kmlPreviewItem)}
+          onClose={() => setKmlPreviewItem(null)}
+          title={`Shape: ${kmlPreviewItem.codigo} (${kmlPreviewItem.descricao || kmlPreviewItem.nome || ""})`}
+          kmlNome={kmlPreviewItem.kml_nome}
+          areaHa={kmlPreviewItem.area_kml_ha || kmlPreviewItem.area_ha}
+          center={
+            kmlPreviewItem.centroide_lat && kmlPreviewItem.centroide_lon
+              ? [kmlPreviewItem.centroide_lat, kmlPreviewItem.centroide_lon]
+              : undefined
+          }
+          geojsonGeometria={kmlPreviewItem.geojson_geometria}
+          fazendaNome={
+            kmlPreviewItem.fazenda_nome ||
+            farms.find((f) => f.id === kmlPreviewItem.fazenda)?.nome
+          }
+          onEditShape={() => handleOpenShapeEditor(kmlPreviewItem)}
+        />
+      )}
+
+      {/* Input oculto para importação de Shape/KML no talhão físico */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleImportFile}
+        accept=".kml,.kmz,.geojson,.json"
+        className="hidden"
+      />
+
+      {/* MODAL: Modificação de Shape e Vértices no Mapa para Talhão Físico */}
+      {shapeModalOpen && targetFieldForShape && (
+        <FieldShapeModal
+          isOpen={shapeModalOpen}
+          onClose={() => setShapeModalOpen(false)}
+          onSuccess={() => {
+            loadData();
+            setShapeModalOpen(false);
+          }}
+          field={targetFieldForShape}
+          fazendaNome={
+            targetFieldForShape.fazenda_nome ||
+            farms.find((f) => f.id === targetFieldForShape.fazenda)?.nome
+          }
+        />
+      )}
+
     </div>
   );
 }

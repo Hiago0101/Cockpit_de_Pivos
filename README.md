@@ -112,10 +112,10 @@ npx expo start
 
 Quando testar em um smartphone físico com o aplicativo **Expo Go**:
 1. Conecte o celular na **mesma rede Wi-Fi** do computador de desenvolvimento.
-2. Descubra o IP local do seu computador no PowerShell executando `ipconfig` (observe o campo *Endereço IPv4*, por exemplo: `192.168.1.15`).
+2. Descubra o IP local do seu computador no PowerShell executando `ipconfig` (observe o campo *Endereço IPv4*, por exemplo: `10.10.0.100`).
 3. No aplicativo mobile (na aba **Sincronização**), informe o endereço da sua máquina:
    ```
-   http://192.168.1.15:8000/api/v1
+   http://10.10.0.100:8000/api/v1
    ```
    *Nota: Nunca use `localhost` no celular físico, pois `localhost` aponta para o próprio smartphone e não conseguirá alcançar a API no seu computador.*
 4. O backend já está configurado com `runserver 0.0.0.0:8000` e `ALLOWED_HOSTS=*` para aceitar conexões vindas do smartphone na mesma rede local.

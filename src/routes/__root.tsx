@@ -5,6 +5,7 @@ import {
   createRootRouteWithContext,
   useRouter,
   useRouterState,
+  redirect,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -78,11 +79,25 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  beforeLoad: ({ location }) => {
+    if (typeof window !== "undefined") {
+      const token = getAuthToken();
+      const isAuth = localStorage.getItem("cockpit_authenticated") === "true";
+      const isLoginPath = location.pathname === "/login";
+
+      if (!isLoginPath && (!token || !isAuth)) {
+        throw redirect({
+          to: "/login",
+          replace: true,
+        });
+      }
+    }
+  },
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { name: "author", content: "Cockpit de Pivôs" },
+      { name: "author", content: "Cockpit Agrícola" },
     ],
     links: [
       {
@@ -123,22 +138,35 @@ function RootComponent() {
   const isLogin = useRouterState({ select: (state) => state.location.pathname === "/login" });
   const router = useRouter();
 
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const token = getAuthToken();
-      const isAuth = localStorage.getItem("cockpit_authenticated") === "true";
+  // Verificação síncrona se está autenticado no cliente
+  const isClient = typeof window !== "undefined";
+  const isAuthenticated = isClient ? Boolean(getAuthToken()) && localStorage.getItem("cockpit_authenticated") === "true" : false;
 
-      if ((!token || !isAuth) && !isLogin) {
+  useEffect(() => {
+    if (!isClient) return;
+
+    const token = getAuthToken();
+    const isAuth = localStorage.getItem("cockpit_authenticated") === "true";
+
+    if ((!token || !isAuth) && !isLogin) {
+      router.navigate({ to: "/login", replace: true });
+    } else if (token && isAuth && !isLogin) {
+      // Valida silenciosamente a sessão no backend para manter dados de usuário atualizados
+      api.getMe().catch((err) => {
+        console.warn("Sessão expirada ou inválida:", err.message);
         router.navigate({ to: "/login", replace: true });
-      } else if (token && isAuth && !isLogin) {
-        // Valida silenciosamente a sessão no backend para manter dados de usuário atualizados
-        api.getMe().catch((err) => {
-          console.warn("Sessão expirada ou inválida:", err.message);
-          router.navigate({ to: "/login", replace: true });
-        });
-      }
+      });
     }
-  }, [isLogin, router]);
+  }, [isLogin, isClient, router]);
+
+  // Se não estiver na rota de login e não estiver autenticado, NÃO renderiza nada do sistema
+  if (!isLogin && !isAuthenticated) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <div className="min-h-screen w-full bg-background" />
+      </QueryClientProvider>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

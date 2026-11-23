@@ -4,6 +4,7 @@ import {
   type CropPlan,
   type CropPlanStatus,
   type Season,
+  type Ciclo,
   type Farm,
   type Crop,
   type Pivot,
@@ -15,13 +16,26 @@ import { StatusTransitionModal } from "./StatusTransitionModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
+import {
   CalendarDays,
+  CalendarRange,
   Plus,
   Search,
   RefreshCw,
   Eye,
   Edit,
   XCircle,
+  Trash2,
   Sprout,
   Calendar,
   CircleDot,
@@ -30,8 +44,11 @@ import {
   ChevronRight,
   ArrowUpDown,
   Building2,
+  FilterX,
 } from "lucide-react";
 
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export function PlanListView() {
@@ -42,15 +59,16 @@ export function PlanListView() {
 
   // Filtros
   const [search, setSearch] = useState("");
-  const [safraFilter, setSafraFilter] = useState("");
-  const [fazendaFilter, setFazendaFilter] = useState("");
-  const [pivoFilter, setPivoFilter] = useState("");
-  const [culturaFilter, setCulturaFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [cicloFilters, setCicloFilters] = useState<string[]>([]);
+  const [safraFilters, setSafraFilters] = useState<string[]>([]);
+  const [fazendaFilters, setFazendaFilters] = useState<string[]>([]);
+  const [pivoFilters, setPivoFilters] = useState<string[]>([]);
+  const [culturaFilters, setCulturaFilters] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [ordering, setOrdering] = useState("-data_plantio");
 
   // Catálogos
+  const [ciclos, setCiclos] = useState<Ciclo[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [crops, setCrops] = useState<Crop[]>([]);
@@ -67,14 +85,21 @@ export function PlanListView() {
   const [planToTransition, setPlanToTransition] = useState<CropPlan | null>(null);
   const [targetTransitionStatus, setTargetTransitionStatus] = useState<CropPlanStatus | null>(null);
 
+  // Exclusão de Planejamento
+  const [planToDelete, setPlanToDelete] = useState<CropPlan | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [forceDelete, setForceDelete] = useState(false);
+
   // Carrega catálogos
   useEffect(() => {
     Promise.all([
+      api.getCiclos().catch(() => []),
       api.getSeasons().catch(() => []),
       api.getFarms().catch(() => []),
       api.getCrops().catch(() => []),
       api.getPivots().catch(() => []),
-    ]).then(([sData, fData, cData, pData]) => {
+    ]).then(([cicData, sData, fData, cData, pData]) => {
+      setCiclos(cicData);
       setSeasons(sData);
       setFarms(fData);
       setCrops(cData);
@@ -86,11 +111,11 @@ export function PlanListView() {
     setLoading(true);
     try {
       const res = await api.getPlans({
-        safra: safraFilter || undefined,
-        fazenda: fazendaFilter || undefined,
-        pivo: pivoFilter || undefined,
-        cultura: culturaFilter || undefined,
-        status: statusFilter || undefined,
+        ciclo: cicloFilters.length > 0 ? cicloFilters.join(",") : undefined,
+        safra: safraFilters.length > 0 ? safraFilters.join(",") : undefined,
+        fazenda: fazendaFilters.length > 0 ? fazendaFilters.join(",") : undefined,
+        pivo: pivoFilters.length > 0 ? pivoFilters.join(",") : undefined,
+        cultura: culturaFilters.length > 0 ? culturaFilters.join(",") : undefined,
         search: search || undefined,
         ordering: ordering,
         page: page,
@@ -107,7 +132,7 @@ export function PlanListView() {
 
   useEffect(() => {
     loadPlans();
-  }, [safraFilter, fazendaFilter, pivoFilter, culturaFilter, statusFilter, search, ordering, page]);
+  }, [cicloFilters, safraFilters, fazendaFilters, pivoFilters, culturaFilters, search, ordering, page]);
 
   const handleOpenDetail = (plan: CropPlan) => {
     setSelectedPlanForDetail(plan);
@@ -131,6 +156,34 @@ export function PlanListView() {
     setTransitionOpen(true);
   };
 
+  const handleOpenDelete = (plan: CropPlan) => {
+    setPlanToDelete(plan);
+    setForceDelete(false);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!planToDelete) return;
+    const target = planToDelete;
+    setIsDeleting(true);
+    try {
+      const shouldForce = forceDelete || target.status === "CANCELADO";
+      await api.deletePlan(target.id, shouldForce);
+      toast.success(
+        `Planejamento de "${target.cultura_nome}" (${target.safra_nome}) excluído com sucesso!`
+      );
+      setPlanToDelete(null);
+      if (selectedPlanForDetail?.id === target.id) {
+        setDetailOpen(false);
+        setSelectedPlanForDetail(null);
+      }
+      await loadPlans();
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível excluir o planejamento.");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const toggleSort = (field: string) => {
     setOrdering((prev) => (prev === field ? `-${field}` : field));
   };
@@ -144,29 +197,38 @@ export function PlanListView() {
     }
   };
 
-  const filteredPivotsForFilter = fazendaFilter
-    ? pivots.filter((p) => p.fazenda === fazendaFilter)
+  const cicloOptions = ciclos.map((c) => ({
+    id: c.id,
+    label: c.descricao,
+  }));
+  const seasonOptions = seasons.map((s) => ({ id: s.id, label: s.nome }));
+  const farmOptions = farms.map((f) => ({ id: f.id, label: f.nome }));
+  const filteredPivotsForFilter = fazendaFilters.length > 0
+    ? pivots.filter((p) => fazendaFilters.includes(p.fazenda))
     : pivots;
+  const pivotOptions = filteredPivotsForFilter.map((p) => ({
+    id: p.id,
+    label:
+      p.nome && p.codigo && p.nome.trim().toLowerCase() !== p.codigo.trim().toLowerCase()
+        ? `${p.codigo} - ${p.nome}`
+        : p.nome || p.codigo,
+  }));
+  const cropOptions = crops.map((c) => ({ id: c.id, label: c.descricao }));
 
   return (
-    <div className="space-y-4 w-full">
-      {/* Barra Superior Padronizada */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="grid size-9 place-items-center rounded-xl bg-primary/10 border border-primary/20 text-primary shadow-xs">
-            <CalendarDays className="size-4" />
+    <div className="space-y-6 w-full">
+      {/* Cabeçalho Padronizado */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="grid size-11 place-items-center rounded-xl bg-primary/10 border border-primary/20 text-primary shadow-xs">
+            <CalendarDays className="size-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-foreground sm:text-lg">
-                Planos de Cultivo
-              </h2>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground border border-border/40">
-                {totalCount}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Acompanhamento de plantios, safras e ciclos operacionais
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Planejamento de Plantio
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+              Gerencie os planos de cultivo, janelas de plantio, colheitas e previsão de produtividade dos pivôs centrais.
             </p>
           </div>
         </div>
@@ -198,107 +260,134 @@ export function PlanListView() {
       </div>
 
       {/* Linha de Busca e Filtros Padronizada */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pt-1">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Pesquisar por cultura, pivô ou fazenda..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            className="pl-9 h-9 text-xs bg-background border-border/80"
-          />
-        </div>
+      <div className="space-y-2.5 pt-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Campo de Busca com largura estável e confortável */}
+          <div className="relative w-full sm:w-72 lg:w-80 shrink-0">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <Input
+              type="text"
+              placeholder="Pesquisar por cultura, pivô ou fazenda..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              className="pl-9 h-9 text-xs bg-background border-border/80 w-full shadow-xs"
+            />
+          </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+          {/* Filtro Ciclo de Produção */}
+          <div className="w-full sm:w-56 shrink-0">
+            <SearchableFilterSelect
+              label="Ciclos"
+              allLabel="Todos os Ciclos"
+              searchPlaceholder="Pesquisar ciclo..."
+              icon={<CalendarDays className="size-3.5 text-muted-foreground" />}
+              options={cicloOptions}
+              selectedIds={cicloFilters}
+              onChange={(ids) => {
+                setCicloFilters(ids);
+                setPage(1);
+              }}
+            />
+          </div>
+
           {/* Filtro Safra */}
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            value={safraFilter}
-            onChange={(e) => {
-              setSafraFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todas as Safras</option>
-            {seasons.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome}
-              </option>
-            ))}
-          </select>
+          <div className="w-full sm:w-44 shrink-0">
+            <SearchableFilterSelect
+              label="Safras"
+              allLabel="Todas as Safras"
+              searchPlaceholder="Pesquisar safra..."
+              icon={<Calendar className="size-3.5 text-muted-foreground" />}
+              options={seasonOptions}
+              selectedIds={safraFilters}
+              onChange={(ids) => {
+                setSafraFilters(ids);
+                setPage(1);
+              }}
+            />
+          </div>
 
           {/* Filtro Fazenda */}
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            value={fazendaFilter}
-            onChange={(e) => {
-              setFazendaFilter(e.target.value);
-              setPivoFilter("");
-              setPage(1);
-            }}
-          >
-            <option value="">Todas as Fazendas</option>
-            {farms.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.nome}
-              </option>
-            ))}
-          </select>
+          <div className="w-full sm:w-48 shrink-0">
+            <SearchableFilterSelect
+              label="Fazendas"
+              allLabel="Todas as Fazendas"
+              searchPlaceholder="Pesquisar fazenda..."
+              icon={<Building2 className="size-3.5 text-muted-foreground" />}
+              options={farmOptions}
+              selectedIds={fazendaFilters}
+              onChange={(ids) => {
+                setFazendaFilters(ids);
+                setPivoFilters([]);
+                setPage(1);
+              }}
+            />
+          </div>
 
-          {/* Filtro Pivô / Talhão */}
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            value={pivoFilter}
-            onChange={(e) => {
-              setPivoFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todos os Pivôs</option>
-            {filteredPivotsForFilter.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.codigo} - {p.nome}
-              </option>
-            ))}
-          </select>
+          {/* Filtro Talhão / Pivô */}
+          <div className="w-full sm:w-44 shrink-0">
+            <SearchableFilterSelect
+              label="Talhões"
+              allLabel="Todos os Talhões"
+              searchPlaceholder="Pesquisar talhão..."
+              icon={<Layers className="size-3.5 text-muted-foreground" />}
+              options={pivotOptions}
+              selectedIds={pivoFilters}
+              onChange={(ids) => {
+                setPivoFilters(ids);
+                setPage(1);
+              }}
+            />
+          </div>
 
           {/* Filtro Cultura */}
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            value={culturaFilter}
-            onChange={(e) => {
-              setCulturaFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todas as Culturas</option>
-            {crops.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.descricao}
-              </option>
-            ))}
-          </select>
+          <div className="w-full sm:w-44 shrink-0">
+            <SearchableFilterSelect
+              label="Culturas"
+              allLabel="Todas as Culturas"
+              searchPlaceholder="Pesquisar cultura..."
+              icon={<Sprout className="size-3.5 text-muted-foreground" />}
+              options={cropOptions}
+              selectedIds={culturaFilters}
+              onChange={(ids) => {
+                setCulturaFilters(ids);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
 
-          {/* Filtro Situação */}
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Todas as Situações</option>
-            <option value="RASCUNHO">Rascunho</option>
-            <option value="PLANEJADO">Planejado</option>
-            <option value="EM_ANDAMENTO">Em Andamento</option>
-            <option value="CONCLUIDO">Concluído</option>
-            <option value="CANCELADO">Cancelado</option>
-          </select>
+        {/* Linha de Rodapé dos Filtros: Total e Limpar */}
+        <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
+          <span>
+            Total de <strong className="font-semibold text-foreground">{totalCount}</strong> planejamento(s) listado(s)
+          </span>
+
+          {(search ||
+            cicloFilters.length > 0 ||
+            safraFilters.length > 0 ||
+            fazendaFilters.length > 0 ||
+            pivoFilters.length > 0 ||
+            culturaFilters.length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setCicloFilters([]);
+                  setSafraFilters([]);
+                  setFazendaFilters([]);
+                  setPivoFilters([]);
+                  setCulturaFilters([]);
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs text-primary hover:text-primary/80 hover:underline font-medium cursor-pointer transition-colors"
+              >
+                <FilterX className="size-3.5" />
+                Limpar todos os filtros
+              </button>
+            )}
         </div>
       </div>
 
@@ -316,7 +405,7 @@ export function PlanListView() {
             </div>
             <h3 className="text-base font-semibold text-foreground">Nenhum planejamento encontrado</h3>
             <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
-              {search || safraFilter || fazendaFilter || statusFilter
+              {search || cicloFilters.length > 0 || safraFilters.length > 0 || fazendaFilters.length > 0 || pivoFilters.length > 0 || culturaFilters.length > 0
                 ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
                 : "Nenhum plano de cultivo registrado no sistema. Cadastre o primeiro planejamento de plantio."}
             </p>
@@ -328,210 +417,217 @@ export function PlanListView() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 border-b border-border text-[11px] font-semibold text-muted-foreground select-none">
-                <tr>
-                  <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("safra__nome")}>
-                    <div className="flex items-center gap-1">
-                      <span>Safra</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("fazenda__nome")}>
-                    <div className="flex items-center gap-1">
-                      <span>Fazenda</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("pivo__codigo")}>
-                    <div className="flex items-center gap-1">
-                      <span>Pivô/Talhão</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("cultura__descricao")}>
-                    <div className="flex items-center gap-1">
-                      <span>Cultura</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_plantio")}>
-                    <div className="flex items-center gap-1">
-                      <span>Previsão de plantio</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3 py-3">Plantio realizado</th>
-                  <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_colheita_prevista")}>
-                    <div className="flex items-center gap-1">
-                      <span>Previsão de colheita</span>
-                      <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                    </div>
-                  </th>
-                  <th className="px-3 py-3">Colheita realizada</th>
-                  <th className="px-3.5 py-3">Status</th>
-                  <th className="px-3.5 py-3 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {plans.map((p) => {
-                  const alvoStr = p.pivo_codigo
-                    ? p.pivo_codigo
-                    : p.talhao_codigo
-                    ? `Talhão ${p.talhao_codigo}`
-                    : "Área Livre";
+          <>
+            {totalCount > 0 && (
+              <DataTablePagination
+                currentPage={page}
+                totalPages={Math.ceil(totalCount / 25) || 1}
+                pageSize={25}
+                totalItems={totalCount}
+                onPageChange={setPage}
+                itemName="planejamentos"
+                position="top"
+              />
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-semibold text-muted-foreground select-none">
+                  <tr>
+                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("ciclo__descricao")}>
+                      <div className="flex items-center gap-1">
+                        <span>Ciclo / Safra</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("fazenda__nome")}>
+                      <div className="flex items-center gap-1">
+                        <span>Fazenda</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("pivo__codigo")}>
+                      <div className="flex items-center gap-1">
+                        <span>Talhão / Área</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("cultura__descricao")}>
+                      <div className="flex items-center gap-1">
+                        <span>Cultura</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_plantio")}>
+                      <div className="flex items-center gap-1">
+                        <span>Previsão de plantio</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3 py-3">Plantio realizado</th>
+                    <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_colheita_prevista")}>
+                      <div className="flex items-center gap-1">
+                        <span>Previsão de colheita</span>
+                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
+                      </div>
+                    </th>
+                    <th className="px-3 py-3">Colheita realizada</th>
+                    <th className="px-3.5 py-3">Status</th>
+                    <th className="px-3.5 py-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {plans.map((p) => {
+                    const talhaoCodigo = p.pivo_talhao_codigo || p.talhao_codigo;
+                    const alvoStr = p.pivo_codigo && talhaoCodigo
+                      ? `${p.pivo_codigo} · ${talhaoCodigo}`
+                      : p.pivo_codigo
+                        ? p.pivo_codigo
+                        : talhaoCodigo
+                          ? `Talhão ${talhaoCodigo}`
+                          : "Área Livre";
 
-                  return (
-                    <tr
-                      key={p.id}
-                      className="hover:bg-muted/30 transition-colors group cursor-pointer"
-                      onClick={() => handleOpenDetail(p)}
-                    >
-                      {/* 1. Safra */}
-                      <td className="px-3.5 py-3 font-medium text-foreground">
-                        {p.safra_nome}
-                      </td>
-
-                      {/* 2. Fazenda */}
-                      <td className="px-3.5 py-3 text-muted-foreground">
-                        {p.fazenda_nome || "—"}
-                      </td>
-
-                      {/* 3. Pivô/Talhão */}
-                      <td className="px-3.5 py-3">
-                        <div className="font-semibold text-foreground flex items-center gap-1">
-                          {p.pivo_codigo ? (
-                            <CircleDot className="size-3 text-primary shrink-0" />
+                    return (
+                      <tr
+                        key={p.id}
+                        className="hover:bg-muted/30 transition-colors group cursor-pointer"
+                        onClick={() => handleOpenDetail(p)}
+                      >
+                        {/* 1. Ciclo / Safra */}
+                        <td className="px-3.5 py-3 font-medium text-foreground">
+                          {p.ciclo_descricao ? (
+                            <div>
+                              <span className="font-semibold">{p.ciclo_descricao}</span>
+                              {p.safra_nome && (
+                                <span className="block text-[10px] text-muted-foreground">{p.safra_nome}</span>
+                              )}
+                            </div>
                           ) : (
-                            <Layers className="size-3 text-muted-foreground shrink-0" />
+                            p.safra_nome || "—"
                           )}
-                          <span>{alvoStr}</span>
-                        </div>
-                        {p.pivo_nome && (
-                          <span className="text-[10px] text-muted-foreground block truncate max-w-[120px]">
-                            {p.pivo_nome}
-                          </span>
-                        )}
-                      </td>
+                        </td>
 
-                      {/* 4. Cultura */}
-                      <td className="px-3.5 py-3">
-                        <div className="font-bold text-foreground flex items-center gap-1.5">
-                          <Sprout className="size-3.5 text-primary shrink-0" />
-                          <span>{p.cultura_nome}</span>
-                        </div>
-                      </td>
+                        {/* 2. Fazenda */}
+                        <td className="px-3.5 py-3 text-muted-foreground">
+                          {p.fazenda_nome || "—"}
+                        </td>
 
-                      {/* 5. Previsão de plantio */}
-                      <td className="px-3 py-3 text-foreground font-medium">
-                        {formatDate(p.data_plantio)}
-                      </td>
+                        {/* 3. Pivô/Talhão */}
+                        <td className="px-3.5 py-3">
+                          <div className="font-semibold text-foreground flex items-center gap-1">
+                            {p.pivo_codigo ? (
+                              <CircleDot className="size-3 text-primary shrink-0" />
+                            ) : (
+                              <Layers className="size-3 text-muted-foreground shrink-0" />
+                            )}
+                            <span>{alvoStr}</span>
+                          </div>
+                          {p.pivo_nome && (
+                            <span className="text-[10px] text-muted-foreground block truncate max-w-[120px]">
+                              {p.pivo_nome}
+                            </span>
+                          )}
+                        </td>
 
-                      {/* 6. Plantio realizado */}
-                      <td className="px-3 py-3">
-                        {p.data_plantio_real ? (
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            {formatDate(p.data_plantio_real)}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground/60">—</span>
-                        )}
-                      </td>
+                        {/* 4. Cultura */}
+                        <td className="px-3.5 py-3">
+                          <div className="font-bold text-foreground flex items-center gap-1.5">
+                            <Sprout className="size-3.5 text-primary shrink-0" />
+                            <span>{p.cultura_nome}</span>
+                          </div>
+                        </td>
 
-                      {/* 7. Previsão de colheita */}
-                      <td className="px-3 py-3 text-foreground font-medium">
-                        {formatDate(p.data_colheita_prevista)}
-                      </td>
+                        {/* 5. Previsão de plantio */}
+                        <td className="px-3 py-3 text-foreground font-medium">
+                          {formatDate(p.data_plantio)}
+                        </td>
 
-                      {/* 8. Colheita realizada */}
-                      <td className="px-3 py-3">
-                        {p.data_colheita_real ? (
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            {formatDate(p.data_colheita_real)}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground/60">—</span>
-                        )}
-                      </td>
+                        {/* 6. Plantio realizado */}
+                        <td className="px-3 py-3">
+                          {p.data_plantio_real ? (
+                            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                              {formatDate(p.data_plantio_real)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground/60">—</span>
+                          )}
+                        </td>
 
-                      {/* 9. Status */}
-                      <td className="px-3.5 py-3">
-                        <StatusBadge status={p.status} />
-                      </td>
+                        {/* 7. Previsão de colheita */}
+                        <td className="px-3 py-3 text-foreground font-medium">
+                          {formatDate(p.data_colheita_prevista)}
+                        </td>
 
-                      {/* 10. Ações: Visualizar, editar e cancelar */}
-                      <td className="px-3.5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            title="Visualizar Detalhes"
-                            onClick={() => handleOpenDetail(p)}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                          >
-                            <Eye className="size-3.5" />
-                          </Button>
-                          {canEdit("planejamento") && (
+                        {/* 8. Colheita realizada */}
+                        <td className="px-3 py-3">
+                          {p.data_colheita_real ? (
+                            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                              {formatDate(p.data_colheita_real)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground/60">—</span>
+                          )}
+                        </td>
+
+                        {/* 9. Status */}
+                        <td className="px-3.5 py-3">
+                          <StatusBadge status={p.status} />
+                        </td>
+
+                        {/* 10. Ações: Visualizar, editar e cancelar */}
+                        <td className="px-3.5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
                             <Button
                               variant="ghost"
                               size="sm"
-                              title="Editar Planejamento"
-                              onClick={() => handleOpenEdit(p)}
+                              title="Visualizar Detalhes"
+                              onClick={() => handleOpenDetail(p)}
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             >
-                              <Edit className="size-3.5" />
+                              <Eye className="size-3.5" />
                             </Button>
-                          )}
-                          {canDelete("planejamento") && p.status !== "CANCELADO" && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              title="Cancelar Planejamento"
-                              onClick={() => handleCancelPlan(p)}
-                              className="h-7 w-7 p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                            >
-                              <XCircle className="size-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {canEdit("planejamento") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title="Editar Planejamento"
+                                onClick={() => handleOpenEdit(p)}
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                              >
+                                <Edit className="size-3.5" />
+                              </Button>
+                            )}
+                            {canDelete("planejamento") && p.status !== "CANCELADO" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title="Cancelar Planejamento"
+                                onClick={() => handleCancelPlan(p)}
+                                className="h-7 w-7 p-0 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer"
+                              >
+                                <XCircle className="size-3.5" />
+                              </Button>
+                            )}
+                            {canDelete("planejamento") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title="Excluir Planejamento"
+                                onClick={() => handleOpenDelete(p)}
+                                className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-
-        {/* Rodapé de Paginação */}
-        <div className="flex items-center justify-between border-t border-border px-4 py-2.5 bg-muted/20 text-xs text-muted-foreground">
-          <span>
-            Total: <strong>{totalCount}</strong> planejamento(s) cadastrado(s)
-          </span>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="h-7 px-2 text-xs"
-            >
-              <ChevronLeft className="size-3.5 mr-0.5" /> Anterior
-            </Button>
-            <span className="text-xs font-semibold px-1">Página {page}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage((p) => p + 1)}
-              disabled={plans.length < 20}
-              className="h-7 px-2 text-xs"
-            >
-              Próxima <ChevronRight className="size-3.5 ml-0.5" />
-            </Button>
-          </div>
-        </div>
       </div>
 
       {/* Modais */}
@@ -550,10 +646,14 @@ export function PlanListView() {
         <PlanDetailModal
           isOpen={detailOpen}
           plan={selectedPlanForDetail}
+          crops={crops}
           onClose={() => setDetailOpen(false)}
           onEdit={(plan) => {
             setDetailOpen(false);
             handleOpenEdit(plan);
+          }}
+          onDelete={(plan) => {
+            handleOpenDelete(plan);
           }}
           onTransitionStatus={(plan, nextStatus) => {
             setDetailOpen(false);
@@ -575,6 +675,71 @@ export function PlanListView() {
           }}
         />
       )}
+
+      {/* Confirmação de Exclusão de Planejamento */}
+      <AlertDialog open={Boolean(planToDelete)} onOpenChange={(open) => !open && setPlanToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-destructive flex items-center gap-2">
+              <Trash2 className="size-5" />
+              Excluir Planejamento
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm">
+              Tem certeza que deseja excluir o planejamento da cultura{" "}
+              <strong className="text-foreground">"{planToDelete?.cultura_nome}"</strong> da safra{" "}
+              <strong className="text-foreground">{planToDelete?.safra_nome}</strong>?
+              <br />
+              <span className="block mt-2 text-xs text-muted-foreground">
+                {planToDelete?.pivo_talhao_codigo
+                  ? `Talhão: ${planToDelete.pivo_talhao_codigo}${planToDelete.pivo_codigo ? ` (Pivô: ${planToDelete.pivo_codigo})` : ""}`
+                  : planToDelete?.pivo_codigo
+                    ? `Pivô: ${planToDelete.pivo_codigo}`
+                    : planToDelete?.talhao_codigo
+                      ? `Talhão: ${planToDelete.talhao_codigo}`
+                      : ""}
+                {planToDelete?.fazenda_nome ? ` · ${planToDelete.fazenda_nome}` : ""}
+                {planToDelete?.area_planejada_ha ? ` (${Number(planToDelete.area_planejada_ha).toFixed(2)} ha)` : ""}
+              </span>
+
+              {planToDelete?.status === "EM_ANDAMENTO" && (
+                <div className="mt-3 p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-xs space-y-2">
+                  <p className="font-semibold">Atenção: Este planejamento já está Em Andamento!</p>
+                  <p className="text-[11px] leading-relaxed">
+                    Por segurança, o sistema pode cancelar o ciclo ou você pode optar por apagá-lo completamente do banco de dados.
+                  </p>
+                  <label className="flex items-start gap-2 pt-1 font-medium cursor-pointer text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={forceDelete}
+                      onChange={(e) => setForceDelete(e.target.checked)}
+                      className="mt-0.5 rounded text-primary size-4 cursor-pointer"
+                    />
+                    <span>Excluir permanentemente do banco de dados (forçar exclusão física)</span>
+                  </label>
+                </div>
+              )}
+
+              {planToDelete?.status !== "EM_ANDAMENTO" && (
+                <span className="block mt-2 text-xs text-muted-foreground">
+                  Esta ação removerá o planejamento operacional do calendário agrícola.
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting} className="cursor-pointer">
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer font-semibold"
+            >
+              {isDeleting ? "Excluindo..." : "Sim, Excluir Planejamento"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

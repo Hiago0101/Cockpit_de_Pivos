@@ -416,7 +416,7 @@ export function OpportunityFormModal({
                 <option value="">Nenhuma cultura</option>
                 {crops.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.descricao}{c.id_pims ? ` · PIMS: ${c.id_pims}` : ""}
+                    {c.descricao}{c.id_externo ? ` · ID: ${c.id_externo}` : ""}
                   </option>
                 ))}
               </select>

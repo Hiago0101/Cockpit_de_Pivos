@@ -9,12 +9,21 @@ class UserRole(models.TextChoices):
     CONSULTOR = "CONSULTOR", "Auditor / Consulta"
 
 class ModuloSistema(models.TextChoices):
-    COCKPIT = "cockpit", "Cockpit / Dashboard"
-    PLANEJAMENTO = "planejamento", "Planejamento de Safras"
-    SAFRAS = "safras", "Cadastro de Safras"
-    FAZENDAS = "fazendas", "Cadastro de Fazendas"
-    TALHOES = "talhoes", "Cadastro de Talhões"
-    CULTURAS = "culturas", "Catálogo de Culturas"
+    # Abas oficiais do sistema (controladas nas permissões)
+    COCKPIT = "cockpit", "Cockpit"
+    PLANEJAMENTO = "planejamento", "Planejamento"
+    CICLOS = "ciclos", "Ciclos"
+    SAFRAS = "safras", "Safras"
+    FAZENDAS = "fazendas", "Fazendas"
+    TALHOES = "talhoes", "Talhão Físico"
+    PIVOS_TALHAO = "pivos_talhao", "Talhão"
+    CULTURAS = "culturas", "Culturas"
+    VARIEDADES = "variedades", "Variedades"
+    PARCEIROS = "parceiros", "Parceiros"
+    USUARIOS_GRUPOS = "usuarios_grupos", "Usuários, Permissões & Integrações"
+
+    # Módulos legados mantidos apenas para compatibilidade de chave
+    PERIODOS_PRODUCAO = "periodos_producao", "Períodos de Produção (Legado)"
     IRRIGACAO = "irrigacao", "Operação de Irrigação / Pivôs"
     JANELAS = "janelas", "Janelas de Oportunidade"
     CALENDARIO = "calendario", "Calendário Agrícola"
@@ -22,8 +31,25 @@ class ModuloSistema(models.TextChoices):
     OPERACOES = "operacoes", "Histórico de Operações"
     ALERTAS = "alertas", "Central de Alertas"
     INDICADORES = "indicadores", "Indicadores & KPIs"
-    USUARIOS_GRUPOS = "usuarios_grupos", "Usuários e Permissões"
     SISTEMA = "sistema", "Status do Sistema"
+
+    @classmethod
+    def get_abas_sistema(cls):
+        """Retorna apenas as abas ativas e navegáveis do sistema para a matriz de permissões."""
+        return [
+            {"codigo": cls.COCKPIT.value, "nome": cls.COCKPIT.label, "is_cadastro": False},
+            {"codigo": cls.PLANEJAMENTO.value, "nome": cls.PLANEJAMENTO.label, "is_cadastro": True},
+            {"codigo": cls.CICLOS.value, "nome": cls.CICLOS.label, "is_cadastro": True},
+            {"codigo": cls.SAFRAS.value, "nome": cls.SAFRAS.label, "is_cadastro": True},
+            {"codigo": cls.FAZENDAS.value, "nome": cls.FAZENDAS.label, "is_cadastro": True},
+            {"codigo": cls.TALHOES.value, "nome": cls.TALHOES.label, "is_cadastro": True},
+            {"codigo": cls.PIVOS_TALHAO.value, "nome": cls.PIVOS_TALHAO.label, "is_cadastro": True},
+            {"codigo": cls.CULTURAS.value, "nome": cls.CULTURAS.label, "is_cadastro": True},
+            {"codigo": cls.VARIEDADES.value, "nome": cls.VARIEDADES.label, "is_cadastro": True},
+            {"codigo": cls.PARCEIROS.value, "nome": cls.PARCEIROS.label, "is_cadastro": True},
+            {"codigo": cls.USUARIOS_GRUPOS.value, "nome": cls.USUARIOS_GRUPOS.label, "is_cadastro": True},
+        ]
+
 
 class GrupoPermissao(models.Model):
     """Grupo de permissões para controle de acesso granular (RBAC) no Cockpit de Pivôs."""
@@ -121,3 +147,121 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"[{self.criado_em}] {self.acao} em {self.tabela} ({self.entidade_id})"
+
+
+class ConfiguracaoIntegracaoAPI(models.Model):
+    """Configuração de endpoint e mapeamento De/Para de payload para integração via API externa."""
+    ENTIDADE_CHOICES = [
+        ("fazendas", "Fazendas"),
+        ("talhoes_fisicos", "Talhão Físico"),
+        ("talhoes", "Talhão"),
+        ("safras", "Safras"),
+        ("culturas", "Culturas"),
+        ("variedades", "Variedades"),
+        ("parceiros", "Parceiros"),
+        ("planejamento", "Planejamento Agrícola"),
+    ]
+
+    METODO_CHOICES = [
+        ("GET", "GET"),
+        ("POST", "POST"),
+    ]
+
+    AUTH_CHOICES = [
+        ("NONE", "Sem Autenticação"),
+        ("CLIENT_ID", "Client ID no Header (client_id)"),
+        ("BEARER", "Bearer Token (Authorization)"),
+        ("CUSTOM", "Header Customizado"),
+        ("API_KEY", "API Key"),
+        ("BASIC", "Basic Auth"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    entidade = models.CharField(max_length=50, unique=True, choices=ENTIDADE_CHOICES, verbose_name="Entidade / Cadastro")
+    nome_integracao = models.CharField(max_length=150, default="API Corporativa Externa", verbose_name="Nome da Integração")
+    url_endpoint = models.CharField(max_length=500, blank=True, default="", verbose_name="URL do Endpoint da API")
+    metodo_http = models.CharField(max_length=10, choices=METODO_CHOICES, default="GET", verbose_name="Método HTTP")
+    tipo_autenticacao = models.CharField(max_length=20, choices=AUTH_CHOICES, default="CLIENT_ID", verbose_name="Tipo de Autenticação")
+    header_autenticacao = models.CharField(max_length=100, blank=True, default="client_id", verbose_name="Nome do Header de Auth")
+    token_autenticacao = models.CharField(max_length=500, blank=True, default="", verbose_name="Token / Chave de Acesso")
+    headers_requisicao = models.JSONField(default=list, blank=True, verbose_name="Headers HTTP da Requisição")
+    caminho_lista_json = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        help_text="Caminho no JSON onde fica a lista de itens (ex: 'items', 'data.results' ou vazio se a raiz já for lista)"
+    )
+    mapeamento_payload = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Amarra De/Para: chave = campo de gravação do sistema, valor = campo(s) no payload de recebimento da API externa"
+    )
+    ativo = models.BooleanField(default=True)
+    ultima_sincronizacao = models.DateTimeField(null=True, blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["entidade"]
+        verbose_name = "Configuração de Integração API"
+        verbose_name_plural = "Configurações de Integração API"
+
+    def __str__(self):
+        return f"{self.get_entidade_display()} ({self.nome_integracao})"
+
+
+
+class ParametroSistema(models.Model):
+    """
+    Parâmetros e diretrizes de configuração operacional do sistema.
+    Permite parametrizações globais de planejamento agrícola e tolerâncias operacionais.
+    """
+    TIPO_CHOICES = [
+        ("INTEGER", "Número Inteiro"),
+        ("BOOLEAN", "Booleano (Verdadeiro / Falso)"),
+        ("STRING", "Texto"),
+        ("FLOAT", "Número Decimal"),
+        ("JSON", "JSON / Estruturado"),
+    ]
+
+    CATEGORIA_CHOICES = [
+        ("PLANEJAMENTO", "Planejamento Agrícola"),
+        ("SISTEMA", "Sistema & Segurança"),
+        ("INTEGRACOES", "Integrações Externas"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    chave = models.CharField(max_length=80, unique=True, db_index=True, verbose_name="Chave de Identificação")
+    nome = models.CharField(max_length=150, verbose_name="Nome do Parâmetro")
+    descricao = models.TextField(blank=True, default="", verbose_name="Descrição e Regra")
+    tipo = models.CharField(max_length=20, choices=TIPO_CHOICES, default="INTEGER", verbose_name="Tipo de Dado")
+    valor = models.TextField(default="0", verbose_name="Valor Atual")
+    categoria = models.CharField(max_length=50, choices=CATEGORIA_CHOICES, default="PLANEJAMENTO", verbose_name="Categoria")
+    atualizado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="parametros_atualizados")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["categoria", "nome"]
+        verbose_name = "Parâmetro do Sistema"
+        verbose_name_plural = "Parâmetros do Sistema"
+
+    def __str__(self):
+        return f"{self.nome} ({self.chave}) = {self.valor}"
+
+    @classmethod
+    def get_valor(cls, chave: str, default=None):
+        try:
+            param = cls.objects.filter(chave=chave).first()
+            if not param:
+                return default
+            val = param.valor
+            if param.tipo == "INTEGER":
+                return int(val)
+            elif param.tipo == "BOOLEAN":
+                return str(val).lower() in ("true", "1", "t", "sim", "yes")
+            elif param.tipo == "FLOAT":
+                return float(val)
+            return val
+        except Exception:
+            return default

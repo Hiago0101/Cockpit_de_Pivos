@@ -12,18 +12,32 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   api,
   type CropPlan,
   type Crop,
   type Season,
+  type Ciclo,
   type Farm,
   type Field,
+  type PivotTalhao,
   type Pivot,
   type CropPlanStatus,
+  type Variedade,
+  type Partner,
 } from "@/services/api";
 import {
   Calendar,
+  CalendarRange,
   Sprout,
+  Dna,
+  Handshake,
   MapPin,
   AlertCircle,
   ShieldAlert,
@@ -32,6 +46,7 @@ import {
   CircleDot,
   CheckCircle2,
 } from "lucide-react";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 
 interface PlanFormModalProps {
   planToEdit?: CropPlan | null;
@@ -50,13 +65,19 @@ export function PlanFormModal({
 
   const [crops, setCrops] = useState<Crop[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
+  const [ciclos, setCiclos] = useState<Ciclo[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
-  const [fields, setFields] = useState<Field[]>([]);
+  const [pivotsTalhao, setPivotsTalhao] = useState<PivotTalhao[]>([]);
   const [pivots, setPivots] = useState<Pivot[]>([]);
+  const [variedades, setVariedades] = useState<Variedade[]>([]);
+  const [partners, setPartners] = useState<Partner[]>([]);
 
   const [formData, setFormData] = useState({
+    ciclo: "",
     safra: "",
     cultura: "",
+    variedade: "",
+    parceiro: "",
     fazenda: "",
     talhao: "",
     pivo: "",
@@ -82,15 +103,21 @@ export function PlanFormModal({
       Promise.all([
         api.getCrops().catch(() => []),
         api.getSeasons({ ativa: true }).catch(() => []),
+        api.getCiclos({ ativo: true }).catch(() => []),
         api.getFarms().catch(() => []),
-        api.getFields().catch(() => []),
+        api.getPivotsTalhao().catch(() => []),
         api.getPivots().catch(() => []),
-      ]).then(([cData, sData, fData, tData, pData]) => {
+        api.getVariedades({ ativo: true }).catch(() => []),
+        api.getPartners({ ativo: true }).catch(() => []),
+      ]).then(([cData, sData, cicData, fData, ptData, pData, vData, partData]) => {
         setCrops(cData);
         setSeasons(sData);
+        setCiclos(cicData);
         setFarms(fData);
-        setFields(tData);
+        setPivotsTalhao(ptData);
         setPivots(pData);
+        setVariedades(vData);
+        setPartners(partData);
       });
     }
   }, [isOpen]);
@@ -99,10 +126,13 @@ export function PlanFormModal({
   useEffect(() => {
     if (planToEdit) {
       setFormData({
-        safra: planToEdit.safra,
-        cultura: planToEdit.cultura,
+        ciclo: planToEdit.ciclo || "",
+        safra: planToEdit.safra || "",
+        cultura: planToEdit.cultura || "",
+        variedade: planToEdit.variedade || "",
+        parceiro: planToEdit.parceiro || (planToEdit as any).parceiro_id || "",
         fazenda: planToEdit.fazenda || "",
-        talhao: planToEdit.talhao || "",
+        talhao: planToEdit.pivo_talhao || planToEdit.talhao || "",
         pivo: planToEdit.pivo || "",
         data_plantio: planToEdit.data_plantio || "",
         data_colheita_prevista: planToEdit.data_colheita_prevista || "",
@@ -117,8 +147,11 @@ export function PlanFormModal({
       });
     } else {
       setFormData({
+        ciclo: "",
         safra: "",
         cultura: "",
+        variedade: "",
+        parceiro: "",
         fazenda: "",
         talhao: "",
         pivo: "",
@@ -127,10 +160,10 @@ export function PlanFormModal({
         data_plantio_real: "",
         data_colheita_real: "",
         area_planejada_ha: "",
-        lamina_total_planejada_mm: "450.00",
-        status: "RASCUNHO",
-        permite_sobreposicao: false,
-        justificativa_sobreposicao: "",
+        lamina_total_planejada_mm: "0",
+        status: "PLANEJADO",
+        permite_sobreposicao: true,
+        justificativa_sobreposicao: "Cultivo simultâneo / subdivisão de culturas no talhão",
         observacoes: "",
       });
     }
@@ -138,16 +171,22 @@ export function PlanFormModal({
     setConflictWarning(null);
   }, [planToEdit, isOpen]);
 
-  const handleFieldChange = (talhaoId: string) => {
-    const selected = fields.find((f) => f.id === talhaoId);
+  const handlePivotTalhaoChange = (talhaoId: string) => {
+    const selected = pivotsTalhao.find((pt) => pt.id === talhaoId);
     if (selected) {
-      // Procura pivô associado a esse talhão (se houver)
-      const associatedPivot = pivots.find((p: any) => p.talhao === talhaoId || p.talhao_id === talhaoId);
+      // Procura pivô associado ao pivô talhão (via pivo_fisico ou código/id_externo)
+      const associatedPivot = pivots.find(
+        (p: any) =>
+          (selected.pivo_fisico && (p.talhao === selected.pivo_fisico || p.talhao_id === selected.pivo_fisico)) ||
+          (selected.pivo_fisico_codigo && p.codigo === selected.pivo_fisico_codigo) ||
+          (selected.id_externo_fisico && p.id_externo === selected.id_externo_fisico)
+      );
+
       setFormData((prev) => ({
         ...prev,
         talhao: talhaoId,
         fazenda: selected.fazenda || prev.fazenda,
-        pivo: associatedPivot ? associatedPivot.id : "",
+        pivo: associatedPivot ? associatedPivot.id : prev.pivo,
         area_planejada_ha: selected.area_ha ? String(selected.area_ha) : prev.area_planejada_ha,
       }));
     } else {
@@ -155,17 +194,46 @@ export function PlanFormModal({
     }
   };
 
-  const filteredFields = formData.fazenda
-    ? fields.filter((f) => f.fazenda === formData.fazenda)
-    : fields;
+  const filteredPivotsTalhao = formData.fazenda
+    ? pivotsTalhao.filter((pt) => pt.fazenda === formData.fazenda)
+    : pivotsTalhao;
 
   const filteredPivots = formData.fazenda
     ? pivots.filter((p) => p.fazenda === formData.fazenda)
     : pivots;
 
   const selectedSeason = seasons.find((s) => s.id === formData.safra);
-  const selectedField = fields.find((f) => f.id === formData.talhao);
+  const selectedPivotTalhao = pivotsTalhao.find((pt) => pt.id === formData.talhao);
   const selectedPivot = pivots.find((p) => p.id === formData.pivo);
+
+  const seasonOptions = seasons.map((s) => ({
+    id: s.id,
+    label: s.nome,
+  }));
+
+  const cicloOptions = ciclos.map((c) => ({
+    id: c.id,
+    label: c.descricao,
+  }));
+
+  const handleCicloChange = (cicloId: string) => {
+    setFormData((prev) => ({ ...prev, ciclo: cicloId }));
+  };
+
+  const cropOptions = crops.map((c) => ({
+    id: c.id,
+    label: `${c.descricao}${c.id_externo ? ` · ID: ${c.id_externo}` : ""}`,
+  }));
+
+  const farmOptions = farms.map((f) => ({
+    id: f.id,
+    label: f.nome,
+  }));
+
+  const pivotTalhaoOptions = filteredPivotsTalhao.map((pt) => ({
+    id: pt.id,
+    label: `${pt.codigo} - ${pt.nome || pt.descricao || "Talhão"}${pt.area_ha ? ` (${pt.area_ha} ha)` : ""}${pt.pivo_fisico_codigo ? ` · Talhão Físico: ${pt.pivo_fisico_codigo}` : ""}`,
+  }));
 
   // Alertas dinâmicos de validação visual
   const validationWarnings: string[] = [];
@@ -184,10 +252,10 @@ export function PlanFormModal({
   if (formData.area_planejada_ha && Number(formData.area_planejada_ha) <= 0) {
     validationWarnings.push("A área planejada deve ser maior que 0 ha.");
   }
-  if (selectedField && formData.area_planejada_ha && selectedField.area_ha && Number(formData.area_planejada_ha) > selectedField.area_ha) {
-    validationWarnings.push(`Área excede a capacidade cadastrada do talhão (${selectedField.area_ha} ha).`);
-  } else if (selectedPivot && !selectedField && formData.area_planejada_ha && selectedPivot.area_irrigada_ha && Number(formData.area_planejada_ha) > selectedPivot.area_irrigada_ha) {
-    validationWarnings.push(`Área excede a área irrigada de projeto do pivô (${selectedPivot.area_irrigada_ha} ha).`);
+  if (selectedPivotTalhao && formData.area_planejada_ha && selectedPivotTalhao.area_ha && Number(formData.area_planejada_ha) > selectedPivotTalhao.area_ha) {
+    validationWarnings.push(`Área excede a capacidade cadastrada do talhão (${selectedPivotTalhao.area_ha} ha).`);
+  } else if (selectedPivot && !selectedPivotTalhao && formData.area_planejada_ha && selectedPivot.area_irrigada_ha && Number(formData.area_planejada_ha) > selectedPivot.area_irrigada_ha) {
+    validationWarnings.push(`Área excede a área irrigada de projeto do talhão físico (${selectedPivot.area_irrigada_ha} ha).`);
   }
 
   const executeSave = async (andCreateAnother = false) => {
@@ -214,10 +282,14 @@ export function PlanFormModal({
     setConflictWarning(null);
 
     const payload: Partial<CropPlan> = {
+      ciclo: formData.ciclo || null,
       safra: formData.safra,
       cultura: formData.cultura,
+      variedade: formData.variedade || null,
+      parceiro: formData.parceiro || null,
       fazenda: formData.fazenda || null,
-      talhao: formData.talhao || null,
+      pivo_talhao: formData.talhao || null,
+      talhao: selectedPivotTalhao?.pivo_fisico || null,
       pivo: formData.pivo || null,
       data_plantio: formData.data_plantio,
       data_colheita_prevista: formData.data_colheita_prevista,
@@ -368,10 +440,41 @@ export function PlanFormModal({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Ciclo de Produção */}
+              <div className="col-span-1 sm:col-span-2 space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="form-ciclo" className="text-xs font-semibold">
+                    Ciclo
+                  </Label>
+                  <a
+                    href="/ciclos"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] text-primary hover:underline font-semibold"
+                    title="Acessar Ciclos em outra aba"
+                  >
+                    + Novo Ciclo
+                  </a>
+                </div>
+                <SearchableFilterSelect
+                  id="form-ciclo"
+                  label="Ciclo"
+                  placeholder="Selecione o ciclo de produção..."
+                  searchPlaceholder="Buscar ciclo por descrição..."
+                  icon={<CalendarRange className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={cicloOptions}
+                  selectedIds={formData.ciclo ? [formData.ciclo] : []}
+                  onChange={(ids) => handleCicloChange(ids[0] || "")}
+                  className="h-9 w-full"
+                />
+              </div>
+
               {/* Safra */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="safra" className="text-xs font-semibold">
+                  <Label className="text-xs font-semibold">
                     Safra / Ciclo Agrícola *
                   </Label>
                   <a
@@ -384,20 +487,18 @@ export function PlanFormModal({
                     + Nova Safra
                   </a>
                 </div>
-                <select
-                  id="safra"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formData.safra}
-                  onChange={(e) => setFormData({ ...formData, safra: e.target.value })}
-                  required
-                >
-                  <option value="">Selecione a safra...</option>
-                  {seasons.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.nome} ({s.data_inicio} a {s.data_fim})
-                    </option>
-                  ))}
-                </select>
+                <SearchableFilterSelect
+                  label="Safra"
+                  placeholder="Selecione a safra..."
+                  searchPlaceholder="Buscar safra..."
+                  icon={<Calendar className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={seasonOptions}
+                  selectedIds={formData.safra ? [formData.safra] : []}
+                  onChange={(ids) => setFormData({ ...formData, safra: ids[0] || "" })}
+                  className="h-9 w-full"
+                />
                 {seasons.length === 0 && (
                   <p className="text-[10px] text-amber-600 dark:text-amber-400">
                     Nenhuma safra cadastrada. Clique em "+ Nova Safra" para cadastrar.
@@ -407,71 +508,165 @@ export function PlanFormModal({
 
               {/* Cultura */}
               <div className="space-y-1">
-                <Label htmlFor="cultura" className="text-xs font-semibold">
+                <Label className="text-xs font-semibold">
                   Cultura Agrícola *
                 </Label>
-                <select
-                  id="cultura"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formData.cultura}
-                  onChange={(e) => setFormData({ ...formData, cultura: e.target.value })}
-                  required
-                >
-                  <option value="">Selecione a cultura...</option>
-                  {crops.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.descricao}{c.id_pims ? ` · PIMS: ${c.id_pims}` : ""}
-                    </option>
-                  ))}
-                </select>
+                <SearchableFilterSelect
+                  label="Cultura"
+                  placeholder="Selecione a cultura..."
+                  searchPlaceholder="Buscar cultura..."
+                  icon={<Sprout className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={cropOptions}
+                  selectedIds={formData.cultura ? [formData.cultura] : []}
+                  onChange={(ids) => setFormData({ ...formData, cultura: ids[0] || "", variedade: "" })}
+                  className="h-9 w-full"
+                />
+              </div>
+
+              {/* Variedade */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">
+                    Variedade da Cultura
+                  </Label>
+                  <a
+                    href="/variedades"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] text-primary hover:underline font-semibold"
+                    title="Cadastrar nova variedade em outra aba"
+                  >
+                    + Nova Variedade
+                  </a>
+                </div>
+                <SearchableFilterSelect
+                  label="Variedade"
+                  placeholder={formData.cultura ? "Selecione a variedade..." : "Selecione a cultura primeiro..."}
+                  searchPlaceholder="Buscar variedade..."
+                  icon={<Dna className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={variedades
+                    .filter((v) => !formData.cultura || v.cultura === formData.cultura)
+                    .map((v) => ({ id: v.id, label: v.descricao }))}
+                  selectedIds={formData.variedade ? [formData.variedade] : []}
+                  onChange={(ids) => setFormData({ ...formData, variedade: ids[0] || "" })}
+                  className="h-9 w-full"
+                  disabled={!formData.cultura}
+                />
+              </div>
+
+              {/* Parceiro Agrícola (Opcional) */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold">
+                    Parceiro Agrícola (Opcional)
+                  </Label>
+                  <a
+                    href="/parceiros"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] text-primary hover:underline font-semibold"
+                    title="Cadastrar parceiro em outra aba"
+                  >
+                    + Novo Parceiro
+                  </a>
+                </div>
+                <SearchableFilterSelect
+                  label="Parceiro"
+                  placeholder="Selecione o parceiro (se houver)..."
+                  searchPlaceholder="Buscar parceiro..."
+                  icon={<Handshake className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={partners.map((p) => ({
+                    id: p.id,
+                    label: p.nome,
+                    badge: p.cpf_cnpj ? p.cpf_cnpj.slice(-6) : undefined,
+                  }))}
+                  selectedIds={formData.parceiro ? [formData.parceiro] : []}
+                  onChange={(ids) => setFormData({ ...formData, parceiro: ids[0] || "" })}
+                  className="h-9 w-full"
+                />
               </div>
 
               {/* Fazenda */}
               <div className="space-y-1">
-                <Label htmlFor="fazenda" className="text-xs font-semibold">
+                <Label htmlFor="form-fazenda" className="text-xs font-semibold">
                   Fazenda / Filial *
                 </Label>
-                <select
-                  id="fazenda"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formData.fazenda}
-                  onChange={(e) => setFormData({ ...formData, fazenda: e.target.value, talhao: "", pivo: "" })}
-                  required
-                >
-                  <option value="">Selecione uma fazenda...</option>
-                  {farms.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nome} ({f.filial || f.codigo})
-                    </option>
-                  ))}
-                </select>
+                <SearchableFilterSelect
+                  id="form-fazenda"
+                  label="Fazenda"
+                  placeholder="Selecione uma fazenda..."
+                  searchPlaceholder="Buscar fazenda..."
+                  icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={farmOptions}
+                  selectedIds={formData.fazenda ? [formData.fazenda] : []}
+                  onChange={(ids) => setFormData({ ...formData, fazenda: ids[0] || "", talhao: "", pivo: "" })}
+                  className="h-9 w-full"
+                />
               </div>
 
-              {/* Talhão de Cultivo */}
-              <div className="space-y-1">
-                <Label htmlFor="talhao" className="text-xs font-semibold">
-                  Talhão de Cultivo *
-                </Label>
-                <select
-                  id="talhao"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formData.talhao}
-                  onChange={(e) => handleFieldChange(e.target.value)}
-                  required
-                >
-                  <option value="">Selecione o talhão...</option>
-                  {filteredFields.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.codigo} - {t.nome || t.descricao} {t.area_ha ? `(${t.area_ha} ha)` : ""}
-                    </option>
-                  ))}
-                </select>
-                {filteredFields.length === 0 && formData.fazenda && (
-                  <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                    Nenhum talhão cadastrado nesta fazenda. Acesse a aba Talhões para cadastrar.
-                  </p>
-                )}
-              </div>
+              {/* Talhão de Cultivo - aparece somente se a filial for selecionada */}
+              {formData.fazenda && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="form-talhao" className="text-xs font-semibold">
+                      Talhão de Cultivo *
+                    </Label>
+                    <a
+                      href="/pivos-talhao"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Acessar Cadastro de Talhões em outra aba"
+                    >
+                      + Novo Talhão
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    id="form-talhao"
+                    label="Talhão"
+                    placeholder="Selecione o talhão..."
+                    searchPlaceholder="Buscar talhão..."
+                    icon={<Layers className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={pivotTalhaoOptions}
+                    selectedIds={formData.talhao ? [formData.talhao] : []}
+                    onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
+                    className="h-9 w-full"
+                  />
+                  {filteredPivotsTalhao.length === 0 && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      Nenhum talhão cadastrado nesta fazenda. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
+                    </p>
+                  )}
+                  {selectedPivotTalhao && (
+                    <div className="rounded-md bg-muted/40 border border-border/60 p-2 text-[11px] text-muted-foreground flex flex-wrap items-center justify-between gap-1.5 mt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold text-foreground">{selectedPivotTalhao.codigo}</span>
+                        {selectedPivotTalhao.descricao && selectedPivotTalhao.descricao !== selectedPivotTalhao.codigo && (
+                          <span>· {selectedPivotTalhao.descricao}</span>
+                        )}
+                        {selectedPivotTalhao.pivo_fisico_codigo && (
+                          <span>· Talhão Físico: <strong className="text-foreground">{selectedPivotTalhao.pivo_fisico_codigo}</strong></span>
+                        )}
+                      </div>
+                      {selectedPivotTalhao.area_ha ? (
+                        <span className="font-medium text-foreground bg-background px-1.5 py-0.5 rounded border border-border/40 text-[10px]">
+                          Capacidade: {selectedPivotTalhao.area_ha} ha
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Área planejada */}
               <div className="space-y-1">
@@ -574,45 +769,30 @@ export function PlanFormModal({
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Situação */}
-              <div className="space-y-1">
-                <Label htmlFor="status" className="text-xs font-semibold">
-                  Status do Planejamento
-                </Label>
-                <select
-                  id="status"
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as CropPlanStatus })}
-                >
-                  <option value="RASCUNHO">Rascunho</option>
-                  <option value="PLANEJADO">Planejado</option>
-                  <option value="EM_ANDAMENTO">Em Andamento</option>
-                  <option value="CONCLUIDO">Concluído</option>
-                  <option value="CANCELADO">Cancelado</option>
-                </select>
-              </div>
-
-              {/* Meta Hídrica */}
-              <div className="space-y-1">
-                <Label htmlFor="lamina_total_planejada_mm" className="text-xs font-semibold">
-                  Meta Hídrica Planejada (mm)
-                </Label>
-                <Input
-                  id="lamina_total_planejada_mm"
-                  type="number"
-                  step="1"
-                  placeholder="Ex: 450"
-                  value={formData.lamina_total_planejada_mm}
-                  onChange={(e) => setFormData({ ...formData, lamina_total_planejada_mm: e.target.value })}
-                  className="text-xs h-9"
-                />
-              </div>
+            {/* Status do Planejamento */}
+            <div className="space-y-1">
+              <Label htmlFor="status_plano" className="text-xs font-semibold">
+                Status do Planejamento
+              </Label>
+              <Select
+                value={formData.status}
+                onValueChange={(val) =>
+                  setFormData({ ...formData, status: val as CropPlanStatus })
+                }
+              >
+                <SelectTrigger id="status_plano" className="h-9 text-xs">
+                  <SelectValue placeholder="Selecione o status..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="RASCUNHO">Rascunho</SelectItem>
+                  <SelectItem value="PLANEJADO">Planejado</SelectItem>
+                  <SelectItem value="FINALIZADO">Plantado</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Observações */}
-            <div className="space-y-1 pt-1">
+            <div className="space-y-1">
               <Label htmlFor="observacoes" className="text-xs font-semibold">
                 Observações Operacionais
               </Label>

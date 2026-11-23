@@ -1,3 +1,4 @@
+import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
 import { useState, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -11,7 +12,12 @@ import {
   AlertCircle,
   Copy,
   Check,
-  Building2,
+  Eye,
+  CloudDownload,
+  Info,
+  Database,
+  Server,
+  FileCode,
   Clock,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -39,16 +44,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api, type Season, type Farm, type SeasonStatus } from "@/services/api";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { api, type Season, type SyncPimsResponse } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/safras")({
   head: () => ({
     meta: [
       { title: "Cadastro de Safras — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e controle de safras e ciclos agrícolas para o planejamento de plantio." },
+      { name: "description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas com o PIMS." },
       { property: "og:title", content: "Cadastro de Safras — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e controle de safras e ciclos agrícolas para o planejamento de plantio." },
+      { property: "og:description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas com o PIMS." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -57,13 +64,14 @@ export const Route = createFileRoute("/safras")({
 });
 
 function SafrasPage() {
-  const { canAccess, canViewFull, canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete } = usePermissions();
   const [seasons, setSeasons] = useState<Season[]>([]);
-  const [farms, setFarms] = useState<Farm[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedFarmFilter, setSelectedFarmFilter] = useState<string>("ALL");
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>("ALL");
+  const [selectedSeasonFilters, setSelectedSeasonFilters] = useState<string[]>([]);
+
+  // Modal de Visualização (Somente Leitura)
+  const [viewingSeason, setViewingSeason] = useState<Season | null>(null);
 
   // Modal de Criação / Edição
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -73,11 +81,21 @@ function SafrasPage() {
 
   // Campos do formulário
   const [formNome, setFormNome] = useState("");
+  const [formDescricao, setFormDescricao] = useState("");
+  const [formIdExterno, setFormIdExterno] = useState("");
   const [formDataInicio, setFormDataInicio] = useState("");
   const [formDataFim, setFormDataFim] = useState("");
-  const [formStatus, setFormStatus] = useState<SeasonStatus>("EM_ANDAMENTO");
-  const [formFazendaId, setFormFazendaId] = useState("");
-  const [formObservacoes, setFormObservacoes] = useState("");
+
+  // Modal de Sincronização com PIMS
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncAmbiente, setSyncAmbiente] = useState<"PROD" | "TESTE">("PROD");
+  const [syncSobrescrever, setSyncSobrescrever] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncPimsResponse | null>(null);
+
+  // Paginação
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal de Exclusão
   const [seasonToDelete, setSeasonToDelete] = useState<Season | null>(null);
@@ -89,12 +107,8 @@ function SafrasPage() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [seasonsData, farmsData] = await Promise.all([
-        api.getSeasons(),
-        api.getFarms(),
-      ]);
-      setSeasons(seasonsData);
-      setFarms(farmsData);
+      const data = await api.getSeasons();
+      setSeasons(data);
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível carregar as safras.");
     } finally {
@@ -109,11 +123,10 @@ function SafrasPage() {
   const handleOpenCreate = () => {
     setEditingSeason(null);
     setFormNome("");
+    setFormDescricao("");
+    setFormIdExterno("");
     setFormDataInicio("");
     setFormDataFim("");
-    setFormStatus("EM_ANDAMENTO");
-    setFormFazendaId(selectedFarmFilter !== "ALL" ? selectedFarmFilter : "");
-    setFormObservacoes("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -121,33 +134,68 @@ function SafrasPage() {
   const handleOpenEdit = (season: Season) => {
     setEditingSeason(season);
     setFormNome(season.nome);
+    setFormDescricao(season.descricao || "");
+    setFormIdExterno(season.id_externo || "");
     setFormDataInicio(season.data_inicio || "");
     setFormDataFim(season.data_fim || "");
-    setFormStatus(season.status);
-    setFormFazendaId(season.fazenda || "");
-    setFormObservacoes(season.observacoes || "");
     setModalError(null);
     setIsModalOpen(true);
+  };
+
+  const handleInputChangeNome = (value: string) => {
+    let clean = value.replace(/[^\d/]/g, "");
+    // Se digitou 5 dígitos corridos sem barra, auto-insere a barra (ex: 2526 -> 25/26)
+    if (/^\d{4}$/.test(clean) && !value.includes("/")) {
+      clean = clean.slice(0, 2) + "/" + clean.slice(2);
+    }
+    setFormNome(clean);
+    setModalError(null);
   };
 
   const handleSaveSeason = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
 
-    const cleanNome = formNome.trim();
-    if (!cleanNome) {
-      setModalError("O nome da safra é obrigatório (ex: Safra 2024/2025 - Verão).");
+    let cleanNome = formNome.trim();
+
+    // 1. Normalização de 4 dígitos (ex: 2025/2026 -> 25/26)
+    const match4 = cleanNome.match(/^(\d{4})\/(\d{4})$/);
+    if (match4) {
+      cleanNome = `${match4[1]!.slice(-2)}/${match4[2]!.slice(-2)}`;
+    }
+
+    // 2. Validação do padrão AA/AA (ex: 25/26, 26/27)
+    const match2 = cleanNome.match(/^(\d{2})\/(\d{2})$/);
+    if (!match2) {
+      setModalError("A safra deve seguir o padrão AA/AA (ex: 25/26, 26/27).");
       return;
     }
 
-    if (!formDataInicio || !formDataFim) {
-      setModalError("Preencha as datas de início e término do ciclo da safra.");
+    // 3. Validação de datas se ambas informadas
+    if (formDataInicio && formDataFim && formDataFim < formDataInicio) {
+      setModalError("A data de término não pode ser anterior à data de início da safra.");
       return;
     }
 
-    if (formDataFim < formDataInicio) {
-      setModalError("A data de término não pode ser anterior à data de início.");
+    // 4. Validação de duplicidade de nome local
+    const duplicadaNome = seasons.find(
+      (s) => s.nome.toLowerCase() === cleanNome.toLowerCase() && (!editingSeason || s.id !== editingSeason.id)
+    );
+    if (duplicadaNome) {
+      setModalError(`A safra "${cleanNome}" já está cadastrada no sistema.`);
       return;
+    }
+
+    // 5. Validação de duplicidade de ID Externo se informado
+    const cleanIdExterno = formIdExterno.trim();
+    if (cleanIdExterno) {
+      const duplicadaExterno = seasons.find(
+        (s) => s.id_externo && s.id_externo.toLowerCase() === cleanIdExterno.toLowerCase() && (!editingSeason || s.id !== editingSeason.id)
+      );
+      if (duplicadaExterno) {
+        setModalError(`O ID Externo "${cleanIdExterno}" já está vinculado à safra "${duplicadaExterno.nome}".`);
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -155,12 +203,12 @@ function SafrasPage() {
     try {
       const payload: Partial<Season> = {
         nome: cleanNome,
-        data_inicio: formDataInicio,
-        data_fim: formDataFim,
-        status: formStatus,
-        fazenda: formFazendaId ? formFazendaId : null,
-        observacoes: formObservacoes,
-        ativa: formStatus === "EM_ANDAMENTO" || formStatus === "PLANEJADA",
+        descricao: formDescricao.trim().toUpperCase(),
+        id_externo: cleanIdExterno,
+        data_inicio: formDataInicio || null,
+        data_fim: formDataFim || null,
+        ativa: true,
+        status: "EM_ANDAMENTO",
       };
 
       if (editingSeason) {
@@ -191,7 +239,9 @@ function SafrasPage() {
       toast.success(`Safra "${target.nome}" excluída com sucesso!`);
       await loadData();
     } catch (err: any) {
-      toast.error(err?.message || `Não foi possível excluir a safra "${target.nome}". Verifique se há planejamentos vinculados.`);
+      toast.error(
+        err?.message || `Não foi possível excluir a safra "${target.nome}". Verifique se existem planejamentos vinculados a ela.`
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -204,7 +254,7 @@ function SafrasPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const formatDate = (dateStr?: string) => {
+  const formatDate = (dateStr?: string | null) => {
     if (!dateStr) return "—";
     try {
       return new Date(dateStr + "T00:00:00").toLocaleDateString("pt-BR");
@@ -213,43 +263,51 @@ function SafrasPage() {
     }
   };
 
-  const calculateDays = (start?: string, end?: string) => {
-    if (!start || !end) return null;
-    const d1 = new Date(start + "T00:00:00");
-    const d2 = new Date(end + "T00:00:00");
-    const diff = Math.ceil((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24));
-    return diff > 0 ? diff : null;
-  };
+  // Sincronização direta com Oracle
+  const handleExecuteSyncSafrasOracle = async () => {
+    setIsSyncing(true);
+    setSyncResult(null);
 
-  const getStatusBadge = (status: SeasonStatus) => {
-    switch (status) {
-      case "EM_ANDAMENTO":
-        return <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">Em Andamento</Badge>;
-      case "PLANEJADA":
-        return <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30">Planejada</Badge>;
-      case "CONCLUIDA":
-        return <Badge className="bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border-zinc-500/30">Concluída</Badge>;
-      case "CANCELADA":
-        return <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30">Cancelada</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
+    try {
+      const res = await api.syncSeasonsPimsOracle({
+        sobrescrever_existentes: syncSobrescrever,
+        ambiente: syncAmbiente,
+      });
+      setSyncResult(res);
+      if (res.sucesso) {
+        toast.success(
+          `Sincronização via API concluída: ${res.total_criados} safra(s) criada(s), ${res.total_atualizados} atualizada(s), ${res.total_ignorados} inalterada(s).`
+        );
+      }
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao consultar e sincronizar safras via API.");
+    } finally {
+      setIsSyncing(false);
     }
   };
 
-  // Filtragem
+  const seasonOptions = seasons.map((s) => ({
+    id: s.id,
+    label: s.nome,
+    sublabel: s.descricao || undefined,
+  }));
+
+  // Filtragem por busca e seleção
   const filteredSeasons = seasons.filter((s) => {
-    if (selectedFarmFilter !== "ALL" && s.fazenda !== selectedFarmFilter) {
-      return false;
-    }
-    if (selectedStatusFilter !== "ALL" && s.status !== selectedStatusFilter) {
+    if (selectedSeasonFilters.length > 0 && !selectedSeasonFilters.includes(s.id)) {
       return false;
     }
     const term = searchTerm.toLowerCase();
     const matchesNome = s.nome?.toLowerCase().includes(term);
+    const matchesDescricao = s.descricao?.toLowerCase().includes(term);
+    const matchesExterno = s.id_externo?.toLowerCase().includes(term);
     const matchesId = s.id?.toLowerCase().includes(term);
-    const matchesFazenda = s.fazenda_nome?.toLowerCase().includes(term);
-    return matchesNome || matchesId || matchesFazenda;
+    return matchesNome || matchesDescricao || matchesExterno || matchesId;
   });
+
+  const totalPages = Math.ceil(filteredSeasons.length / pageSize) || 1;
+  const paginatedSeasons = filteredSeasons.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -260,16 +318,11 @@ function SafrasPage() {
             <Calendar className="size-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Cadastro de Safras
-              </h1>
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground border border-border/40">
-                {seasons.length}
-              </span>
-            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Cadastro de Safras
+            </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Cadastre e acompanhe os ciclos e anos agrícolas para o planejamento de plantio.
+              Gerencie os anos e ciclos agrícolas integrados via API para o planejamento de plantio.
             </p>
           </div>
         </div>
@@ -289,6 +342,19 @@ function SafrasPage() {
 
           {canCreate("safras") && (
             <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsSyncModalOpen(true)}
+              className="h-9 gap-1.5 text-xs font-semibold cursor-pointer shadow-xs border-primary/30 text-primary hover:bg-primary/10"
+              title="Sincronização de Safras"
+            >
+              <CloudDownload className="size-4" />
+              <span>Sincronização</span>
+            </Button>
+          )}
+
+          {canCreate("safras") && (
+            <Button
               size="sm"
               onClick={handleOpenCreate}
               className="h-9 gap-1.5 text-xs font-semibold cursor-pointer shadow-xs bg-primary hover:bg-primary/90 text-primary-foreground"
@@ -300,50 +366,49 @@ function SafrasPage() {
         </div>
       </div>
 
-      {/* Linha de Busca e Filtros FORA do Card Branco (Padrão Consistente) */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pt-1">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Pesquisar por nome da safra, código ou ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 h-9 text-xs bg-background"
-          />
+      {/* Linha de Busca e Filtros Padronizada */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pt-1">
+        <div className="flex flex-col gap-1.5 flex-1 max-w-md">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="text"
+              placeholder="Pesquisar por safra (ex: 25/26), descrição ou ID Externo..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="pl-9 h-9 text-xs bg-background border-border/80"
+            />
+          </div>
+          <div className="text-xs font-medium text-muted-foreground pl-1">
+            Total de {filteredSeasons.length} safra(s) listada(s)
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Filtro por Fazenda */}
-          <select
-            value={selectedFarmFilter}
-            onChange={(e) => setSelectedFarmFilter(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-          >
-            <option value="ALL">Todas as Fazendas</option>
-            {farms.map((farm) => (
-              <option key={farm.id} value={farm.id}>
-                {farm.nome} {farm.filial ? `(${farm.filial})` : ""}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro por Status */}
-          <select
-            value={selectedStatusFilter}
-            onChange={(e) => setSelectedStatusFilter(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-          >
-            <option value="ALL">Todos os Status</option>
-            <option value="EM_ANDAMENTO">Em Andamento</option>
-            <option value="PLANEJADA">Planejada</option>
-            <option value="CONCLUIDA">Concluída</option>
-            <option value="CANCELADA">Cancelada</option>
-          </select>
+          {seasons.length > 0 && (
+            <div className="w-56 sm:w-64">
+              <SearchableFilterSelect
+                label="Safras"
+                allLabel="Todas as Safras"
+                searchPlaceholder="Pesquisar safra..."
+                icon={<Calendar className="size-3.5 text-muted-foreground" />}
+                options={seasonOptions}
+                selectedIds={selectedSeasonFilters}
+                onChange={(ids) => {
+                  setSelectedSeasonFilters(ids);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Tabela de Safras */}
-      <Card className="shadow-xs border-border/80">
+      {/* Tabela de Safras Padronizada */}
+      <Card className="shadow-xs border-border/80 overflow-hidden">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -352,12 +417,14 @@ function SafrasPage() {
             </div>
           ) : filteredSeasons.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center px-4">
-              <Calendar className="size-10 text-muted-foreground/40 mb-3" />
+              <div className="size-12 rounded-full bg-muted/60 flex items-center justify-center mb-3">
+                <Calendar className="size-6 text-muted-foreground/60" />
+              </div>
               <h3 className="text-base font-semibold text-foreground">Nenhuma safra encontrada</h3>
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
-                {searchTerm || selectedFarmFilter !== "ALL" || selectedStatusFilter !== "ALL"
-                  ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
-                  : "Nenhuma safra agrícola cadastrada. Cadastre a primeira safra para habilitar o planejamento."}
+                {searchTerm
+                  ? "Nenhum resultado corresponde aos termos da pesquisa."
+                  : "Nenhuma safra agrícola cadastrada. Cadastre a primeira safra ou sincronize diretamente do PIMS."}
               </p>
               {canCreate("safras") && (
                 <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">
@@ -367,96 +434,82 @@ function SafrasPage() {
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              <DataTablePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                pageSize={pageSize}
+                totalItems={filteredSeasons.length}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                itemName="safra(s)"
+                position="top"
+              />
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-6 py-3.5">ID (Sistema)</th>
-                    <th className="px-6 py-3.5">Nome da Safra</th>
-                    <th className="px-6 py-3.5">Período (Início → Fim)</th>
-                    <th className="px-6 py-3.5">Duração</th>
-                    <th className="px-6 py-3.5">Fazenda Vinculada</th>
-                    <th className="px-6 py-3.5">Status</th>
+                    <th className="px-6 py-3.5">Safra</th>
+                    <th className="px-6 py-3.5">Descrição</th>
+                    <th className="px-6 py-3.5">Período</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredSeasons.map((season) => {
-                    const farmObj = farms.find((f) => f.id === season.fazenda);
-                    const farmNome = season.fazenda_nome || farmObj?.nome || "Todas as Fazendas";
-                    const days = calculateDays(season.data_inicio, season.data_fim);
-
+                  {paginatedSeasons.map((season) => {
+                    const hasDates = season.data_inicio || season.data_fim;
                     return (
                       <tr key={season.id} className="hover:bg-muted/30 transition-colors">
-                        {/* Coluna ID */}
+                        {/* Coluna Safra */}
                         <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                            <span className="truncate max-w-[150px] sm:max-w-[200px]" title={season.id}>
-                              {season.id}
-                            </span>
-                            <button
-                              onClick={() => handleCopyId(season.id)}
-                              className="p-1 rounded hover:bg-muted text-muted-foreground/70 hover:text-foreground transition-colors cursor-pointer"
-                              title="Copiar ID completo"
-                            >
-                              {copiedId === season.id ? (
-                                <Check className="size-3.5 text-emerald-500" />
-                              ) : (
-                                <Copy className="size-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </td>
-
-                        {/* Coluna Nome da Safra */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="size-3.5 text-primary shrink-0" />
-                            <span className="font-semibold text-foreground text-sm">
+                          <div className="flex items-center gap-2.5">
+                            <div className="size-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                              <Calendar className="size-4" />
+                            </div>
+                            <span className="font-bold text-foreground text-sm font-mono tracking-wider">
                               {season.nome}
                             </span>
                           </div>
                         </td>
 
+                        {/* Coluna Descrição */}
+                        <td className="px-6 py-4">
+                          <div className="font-medium text-foreground text-xs">
+                            {season.descricao || "—"}
+                          </div>
+                        </td>
+
                         {/* Coluna Período */}
                         <td className="px-6 py-4">
-                          <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <Clock className="size-3 shrink-0" />
-                            <span className="font-medium text-foreground">
-                              {formatDate(season.data_inicio)}
-                            </span>
-                            <span>→</span>
-                            <span className="font-medium text-foreground">
-                              {formatDate(season.data_fim)}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Coluna Duração */}
-                        <td className="px-6 py-4">
-                          <span className="text-muted-foreground font-mono">
-                            {days ? `${days} dias` : "—"}
-                          </span>
-                        </td>
-
-                        {/* Coluna Fazenda Vinculada */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2">
-                            <Building2 className="size-3.5 text-muted-foreground shrink-0" />
-                            <span className="text-foreground text-xs font-medium">
-                              {farmNome}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Coluna Status */}
-                        <td className="px-6 py-4">
-                          {getStatusBadge(season.status)}
+                          {hasDates ? (
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <Clock className="size-3 shrink-0" />
+                              <span className="font-medium text-foreground">
+                                {formatDate(season.data_inicio)}
+                              </span>
+                              <span>→</span>
+                              <span className="font-medium text-foreground">
+                                {formatDate(season.data_fim)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground italic text-xs">Não informado</span>
+                          )}
                         </td>
 
                         {/* Coluna Ações */}
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setViewingSeason(season)}
+                              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                              title="Visualizar Detalhes"
+                            >
+                              <Eye className="size-3.5 text-primary" />
+                            </Button>
+
                             {canEdit("safras") && (
                               <Button
                                 variant="ghost"
@@ -465,8 +518,7 @@ function SafrasPage() {
                                 className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
                                 title="Editar Safra"
                               >
-                                <Edit2 className="size-3.5 mr-1" />
-                                Editar
+                                <Edit2 className="size-3.5" />
                               </Button>
                             )}
 
@@ -478,8 +530,7 @@ function SafrasPage() {
                                 className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
                                 title="Excluir Safra"
                               >
-                                <Trash2 className="size-3.5 mr-1" />
-                                Excluir
+                                <Trash2 className="size-3.5" />
                               </Button>
                             )}
                           </div>
@@ -490,22 +541,21 @@ function SafrasPage() {
                 </tbody>
               </table>
             </div>
+          </>
           )}
         </CardContent>
       </Card>
 
-      {/* Modal de Criação / Edição */}
+      {/* Modal / Dialog de Cadastro e Edição */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
               <Calendar className="size-4 text-primary" />
-              {editingSeason ? "Editar Safra" : "Nova Safra Agrícola"}
+              {editingSeason ? `Editar Safra: ${editingSeason.nome}` : "Cadastrar Nova Safra"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {editingSeason
-                ? "Atualize as informações e datas do ciclo desta safra."
-                : "Cadastre um novo ano ou ciclo agrícola para associar aos planos de plantio."}
+              Informe os dados da safra e seu ID Externo de integração.
             </DialogDescription>
           </DialogHeader>
 
@@ -517,109 +567,88 @@ function SafrasPage() {
               </div>
             )}
 
-            {/* Nome da Safra */}
+            {/* Linha 1: Safra e ID Externo */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="nome" className="text-xs font-semibold">
+                  Safra <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="nome"
+                  placeholder="Ex: 25/26 ou 26/27"
+                  value={formNome}
+                  onChange={(e) => handleInputChangeNome(e.target.value)}
+                  maxLength={7}
+                  className="h-9 text-sm font-mono tracking-wider font-bold"
+                  required
+                  autoFocus
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Padrão: AA/AA (ex: 25/26)
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="id-pims" className="text-xs font-semibold">
+                  ID Externo <span className="text-muted-foreground font-normal">(opcional)</span>
+                </Label>
+                <Input
+                  id="id-pims"
+                  placeholder="Ex: 6111249050237669443"
+                  value={formIdExterno}
+                  onChange={(e) => setFormIdExterno(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Identificador de integração externa
+                </p>
+              </div>
+            </div>
+
+            {/* Linha 2: Descrição */}
             <div className="space-y-1.5">
-              <Label htmlFor="nome" className="text-xs font-semibold">
-                Nome da Safra *
+              <Label htmlFor="descricao" className="text-xs font-semibold">
+                Descrição da Safra
               </Label>
               <Input
-                id="nome"
-                placeholder="Ex: Safra 2024/2025 - Verão, Safrinha 2025"
-                value={formNome}
-                onChange={(e) => setFormNome(e.target.value)}
-                required
+                id="descricao"
+                placeholder="Ex: SAFRA 2025/26"
+                value={formDescricao}
+                onChange={(e) => setFormDescricao(e.target.value.toUpperCase())}
+                className="h-9 text-sm uppercase"
               />
-              <p className="text-[11px] text-muted-foreground">
-                Denominação oficial do ano agrícola ou ciclo de cultivo.
-              </p>
             </div>
 
-            {/* Fazenda Vinculada */}
-            <div className="space-y-1.5">
-              <Label htmlFor="fazenda" className="text-xs font-semibold">
-                Fazenda Vinculada (Opcional)
-              </Label>
-              <select
-                id="fazenda"
-                value={formFazendaId}
-                onChange={(e) => setFormFazendaId(e.target.value)}
-                className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                <option value="">Todas as Fazendas (Geral Corporativo)</option>
-                {farms.map((farm) => (
-                  <option key={farm.id} value={farm.id}>
-                    {farm.nome} {farm.filial ? `(Filial: ${farm.filial})` : ""}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-muted-foreground">
-                Deixe em branco se a safra se aplicar a todas as propriedades da empresa.
-              </p>
-            </div>
-
-            {/* Datas de Início e Término */}
+            {/* Linha 3: Data de Início e Término */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="data_inicio" className="text-xs font-semibold">
-                  Data de Início *
+                  Data de Início
                 </Label>
                 <Input
                   id="data_inicio"
                   type="date"
                   value={formDataInicio}
                   onChange={(e) => setFormDataInicio(e.target.value)}
-                  required
+                  className="h-9 text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="data_fim" className="text-xs font-semibold">
-                  Data de Término *
+                  Data de Término
                 </Label>
                 <Input
                   id="data_fim"
                   type="date"
                   value={formDataFim}
                   onChange={(e) => setFormDataFim(e.target.value)}
-                  required
+                  className="h-9 text-xs"
                 />
               </div>
             </div>
 
-            {/* Status */}
-            <div className="space-y-1.5">
-              <Label htmlFor="status" className="text-xs font-semibold">
-                Status Operacional *
-              </Label>
-              <select
-                id="status"
-                value={formStatus}
-                onChange={(e) => setFormStatus(e.target.value as SeasonStatus)}
-                className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                <option value="EM_ANDAMENTO">Em Andamento</option>
-                <option value="PLANEJADA">Planejada</option>
-                <option value="CONCLUIDA">Concluída</option>
-                <option value="CANCELADA">Cancelada</option>
-              </select>
-            </div>
-
-            {/* Observações */}
-            <div className="space-y-1.5">
-              <Label htmlFor="observacoes" className="text-xs font-semibold">
-                Observações
-              </Label>
-              <Textarea
-                id="observacoes"
-                placeholder="Detalhes adicionais sobre o ciclo agrícola..."
-                value={formObservacoes}
-                onChange={(e) => setFormObservacoes(e.target.value)}
-                rows={2}
-                className="resize-none text-xs"
-              />
-            </div>
-
-            <DialogFooter className="pt-3 gap-2">
+            <DialogFooter className="pt-2 gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -651,6 +680,159 @@ function SafrasPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Modal de Visualização (Somente Leitura) */}
+      <Dialog open={Boolean(viewingSeason)} onOpenChange={(open) => !open && setViewingSeason(null)}>
+        <DialogContent className="sm:max-w-[480px]">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
+                <Calendar className="size-4" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold">
+                  Detalhes da Safra
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Informações cadastrais completas da safra no Cockpit.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {viewingSeason && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-lg border border-border/80 bg-muted/20">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Safra
+                  </span>
+                  <p className="font-bold text-foreground text-base font-mono tracking-wider flex items-center gap-2">
+                    <Calendar className="size-4 text-primary" />
+                    {viewingSeason.nome}
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID Externo
+                  </span>
+                  <div>
+                    {viewingSeason.id_externo ? (
+                      <Badge variant="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border">
+                        {viewingSeason.id_externo}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Sem ID Externo vinculado</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Descrição
+                  </span>
+                  <p className="font-medium text-foreground text-sm">
+                    {viewingSeason.descricao || "—"}
+                  </p>
+                </div>
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Período da Safra
+                  </span>
+                  <div className="flex items-center gap-2 font-medium text-foreground text-xs">
+                    <Clock className="size-3.5 text-primary" />
+                    <span>{formatDate(viewingSeason.data_inicio)}</span>
+                    <span className="text-muted-foreground">até</span>
+                    <span>{formatDate(viewingSeason.data_fim)}</span>
+                  </div>
+                </div>
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID do Sistema (Cockpit)
+                  </span>
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground bg-background p-2 rounded border border-border/60">
+                    <span className="truncate flex-1">{viewingSeason.id}</span>
+                    <button
+                      onClick={() => handleCopyId(viewingSeason.id)}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Copiar ID"
+                    >
+                      {copiedId === viewingSeason.id ? (
+                        <Check className="size-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewingSeason(null)}
+              className="cursor-pointer"
+            >
+              Fechar
+            </Button>
+            {canEdit("safras") && viewingSeason && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  const target = viewingSeason;
+                  setViewingSeason(null);
+                  handleOpenEdit(target);
+                }}
+                className="cursor-pointer font-semibold gap-1.5"
+              >
+                <Edit2 className="size-3.5" />
+                Editar Safra
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL: Sincronização de Safras */}
+      <SincronizacaoModal
+        open={isSyncModalOpen}
+        onOpenChange={setIsSyncModalOpen}
+        entidade="safras"
+        titulo="Sincronização de Safras"
+        descricao="Consulte e selecione as safras retornadas pela API para importar no sistema."
+        colunas={[
+          {
+            header: "Safra",
+            accessor: (it: any) => <span className="font-semibold text-foreground">{it["nome"]}</span>,
+          },
+          {
+            header: "Descrição",
+            accessor: (it: any) => <span className="text-muted-foreground">{it["descricao"] || "—"}</span>,
+          },
+          {
+            header: "Período",
+            accessor: (it: any) => (
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {it["data_inicio"] || "—"} até {it["data_fim"] || "—"}
+              </span>
+            ),
+          },
+          {
+            header: "ID Externo",
+            accessor: (it: any) => (
+              <code className="font-mono text-xs text-muted-foreground">{it["id_externo"] || "—"}</code>
+            ),
+            width: "140px",
+          },
+        ]}
+        onSuccess={loadData}
+      />
 
       {/* Modal de Confirmação de Exclusão */}
       <AlertDialog open={Boolean(seasonToDelete)} onOpenChange={(open) => !open && setSeasonToDelete(null)}>

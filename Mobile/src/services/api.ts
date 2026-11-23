@@ -5,7 +5,14 @@
  * Tokens NUNCA são registrados nos logs do console.
  */
 import { secureStorage } from "./storage";
-import { MobileFarm, MobileField } from "../types";
+import {
+  MobileFarm,
+  MobileField,
+  MobileCrop,
+  MobileSeason,
+  MobileCropPlan,
+  MobilePivot,
+} from "../types";
 
 let apiBaseUrl = (typeof process !== "undefined" && process.env?.["EXPO_PUBLIC_API_URL"])
   ? process.env["EXPO_PUBLIC_API_URL"]
@@ -431,4 +438,389 @@ export const mobileApi = {
       throw new Error(msg);
     }
   },
+
+  // --- CULTURAS ---
+  getCrops: async (filters?: { search?: string; fazenda?: string }): Promise<MobileCrop[]> => {
+    const query = new URLSearchParams();
+    if (filters?.search) query.set("search", filters.search);
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/culturas/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.results || [];
+  },
+
+  createCrop: async (data: Partial<MobileCrop>): Promise<MobileCrop> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/culturas/`, {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  updateCrop: async (id: string, data: Partial<MobileCrop>): Promise<MobileCrop> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/culturas/${id}/`, {
+        method: "PATCH",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  deleteCrop: async (id: string): Promise<void> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/culturas/${id}/`, {
+        method: "DELETE",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+  },
+
+  // --- SAFRAS ---
+  getSeasons: async (filters?: { search?: string; ativa?: boolean }): Promise<MobileSeason[]> => {
+    const query = new URLSearchParams();
+    if (filters?.search) query.set("search", filters.search);
+    if (filters?.ativa !== undefined) query.set("ativa", String(filters.ativa));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/safras/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.results || [];
+  },
+
+  createSeason: async (data: Partial<MobileSeason>): Promise<MobileSeason> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/safras/`, {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  updateSeason: async (id: string, data: Partial<MobileSeason>): Promise<MobileSeason> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/safras/${id}/`, {
+        method: "PATCH",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  deleteSeason: async (id: string): Promise<void> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/safras/${id}/`, {
+        method: "DELETE",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+  },
+
+  // --- PIVÔS ---
+  getPivots: async (filters?: { fazenda?: string }): Promise<MobilePivot[]> => {
+    const query = new URLSearchParams();
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/pivots/pivos/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.results || [];
+  },
+
+  // --- PLANOS DE CULTIVO ---
+  getPlans: async (filters?: { safra?: string; fazenda?: string; status?: string }): Promise<MobileCropPlan[]> => {
+    const query = new URLSearchParams();
+    if (filters?.safra) query.set("safra", filters.safra);
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.status) query.set("status", filters.status);
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/planos/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.results || [];
+  },
+
+  createPlan: async (data: any): Promise<MobileCropPlan> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/planos/`, {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  updatePlan: async (id: string, data: any): Promise<MobileCropPlan> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/planos/${id}/`, {
+        method: "PATCH",
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  deletePlan: async (id: string): Promise<void> => {
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/planos/${id}/`, {
+        method: "DELETE",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      const msg = err.detail || err.message || (typeof err === "object" ? Object.values(err).flat().join(" ") : "") || `Erro HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+  },
+
+  // --- PIVÔS TALHÃO (COM KML/GEOMETRIA) ---
+  getPivotsTalhao: async (filters?: { fazenda?: string; search?: string }): Promise<any[]> => {
+    const query = new URLSearchParams();
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.search) query.set("search", filters.search);
+    query.set("page_size", "1000");
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/pivots/pivos-talhao/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return Array.isArray(data) ? data : data.results || [];
+  },
+
+  // --- INDICADORES CONSOLIDADOS ---
+  getPlanIndicators: async (filters?: { safra?: string; fazenda?: string }): Promise<any> => {
+    const query = new URLSearchParams();
+    if (filters?.safra) query.set("safra", filters.safra);
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    const qs = query.toString() ? `?${query.toString()}` : "";
+
+    let res: Response;
+    try {
+      res = await fetch(`${apiBaseUrl}/operations/planos/indicadores/${qs}`, {
+        method: "GET",
+        headers: getHeaders(),
+      });
+    } catch {
+      throw new Error(`Não foi possível conectar ao servidor em ${apiBaseUrl}.`);
+    }
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error("Sessão mobile não autenticada.");
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || err.message || `Erro HTTP ${res.status}`);
+    }
+    return res.json();
+  },
 };
+

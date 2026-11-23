@@ -2,7 +2,8 @@ import uuid
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from django.contrib.auth.models import User
-from .models import UserProfile, AuditLog, GrupoPermissao, PermissaoModulo, ModuloSistema
+from .models import UserProfile, AuditLog, GrupoPermissao, PermissaoModulo, ModuloSistema, ConfiguracaoIntegracaoAPI, ParametroSistema
+from .integracoes import ESQUEMAS_ENTIDADES_INTEGRACAO
 
 class PermissaoModuloSerializer(serializers.ModelSerializer):
     modulo_display = serializers.CharField(source="get_modulo_display", read_only=True)
@@ -45,21 +46,22 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
         permissoes_data = validated_data.pop("permissoes", [])
         grupo = GrupoPermissao.objects.create(**validated_data)
 
-        # Se não foram enviadas permissões explicitamente, cria padrão para todos os módulos
-        all_modules = [c[0] for c in ModuloSistema.choices]
+        # Se não foram enviadas permissões explicitamente, cria padrão para as abas oficiais
+        all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
         sent_modules = {p["modulo"]: p for p in permissoes_data}
 
         for mod in all_modules:
             p_data = sent_modules.get(mod, {})
             is_admin = grupo.is_admin_padrao
+            is_cad = (mod != ModuloSistema.COCKPIT.value)
             PermissaoModulo.objects.create(
                 grupo=grupo,
                 modulo=mod,
                 pode_acessar_tela=p_data.get("pode_acessar_tela", is_admin),
                 pode_visualizar_completo=p_data.get("pode_visualizar_completo", is_admin),
-                pode_incluir=p_data.get("pode_incluir", is_admin),
-                pode_alterar=p_data.get("pode_alterar", is_admin),
-                pode_excluir=p_data.get("pode_excluir", is_admin),
+                pode_incluir=p_data.get("pode_incluir", is_admin) if is_cad else False,
+                pode_alterar=p_data.get("pode_alterar", is_admin) if is_cad else False,
+                pode_excluir=p_data.get("pode_excluir", is_admin) if is_cad else False,
             )
 
         return grupo
@@ -75,15 +77,16 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
                 modulo_code = p_item.get("modulo")
                 if not modulo_code:
                     continue
+                is_cad = (modulo_code != ModuloSistema.COCKPIT.value)
                 PermissaoModulo.objects.update_or_create(
                     grupo=instance,
                     modulo=modulo_code,
                     defaults={
                         "pode_acessar_tela": p_item.get("pode_acessar_tela", True),
                         "pode_visualizar_completo": p_item.get("pode_visualizar_completo", True),
-                        "pode_incluir": p_item.get("pode_incluir", False),
-                        "pode_alterar": p_item.get("pode_alterar", False),
-                        "pode_excluir": p_item.get("pode_excluir", False),
+                        "pode_incluir": p_item.get("pode_incluir", False) if is_cad else False,
+                        "pode_alterar": p_item.get("pode_alterar", False) if is_cad else False,
+                        "pode_excluir": p_item.get("pode_excluir", False) if is_cad else False,
                     }
                 )
 
@@ -147,7 +150,7 @@ class UserSerializer(serializers.ModelSerializer):
     def get_permissoes(self, obj):
         """Retorna mapa consolidado de permissões granulares por tela e cadastro."""
         perm_map = {}
-        all_modules = [c[0] for c in ModuloSistema.choices]
+        all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
 
         # Se for superuser ou Administrador Padrão, tem acesso total irrestrito
         profile = getattr(obj, "profile", None)
@@ -155,23 +158,25 @@ class UserSerializer(serializers.ModelSerializer):
 
         if is_full_admin:
             for m in all_modules:
+                is_cad = (m != ModuloSistema.COCKPIT.value)
                 perm_map[m] = {
                     "pode_acessar_tela": True,
                     "pode_visualizar_completo": True,
-                    "pode_incluir": True,
-                    "pode_alterar": True,
-                    "pode_excluir": True,
+                    "pode_incluir": is_cad,
+                    "pode_alterar": is_cad,
+                    "pode_excluir": is_cad,
                 }
             return perm_map
 
         if profile and profile.grupo:
             for perm in profile.grupo.permissoes.all():
+                is_cad = (perm.modulo != ModuloSistema.COCKPIT.value)
                 perm_map[perm.modulo] = {
                     "pode_acessar_tela": perm.pode_acessar_tela,
                     "pode_visualizar_completo": perm.pode_visualizar_completo,
-                    "pode_incluir": perm.pode_incluir,
-                    "pode_alterar": perm.pode_alterar,
-                    "pode_excluir": perm.pode_excluir,
+                    "pode_incluir": perm.pode_incluir if is_cad else False,
+                    "pode_alterar": perm.pode_alterar if is_cad else False,
+                    "pode_excluir": perm.pode_excluir if is_cad else False,
                 }
 
         # Preenche módulos faltantes com falso por segurança
@@ -190,13 +195,15 @@ class UserSerializer(serializers.ModelSerializer):
 def get_default_group_for_role(role_name: str):
     """Localiza ou cria grupo equivalente para um papel de usuário."""
     name_map = {
-        "ADMIN": "Administrador Geral",
+        "ADMIN": "Administrador",
         "GESTOR": "Gestor Agrícola",
         "OPERADOR": "Operador de Pivô",
         "CONSULTOR": "Auditor / Consulta",
     }
     target_name = name_map.get((role_name or "OPERADOR").upper(), "Operador de Pivô")
     group = GrupoPermissao.objects.filter(nome__iexact=target_name).first()
+    if not group and target_name == "Administrador":
+        group = GrupoPermissao.objects.filter(nome__iexact="Administrador Geral").first()
     if not group:
         group = GrupoPermissao.objects.create(
             nome=target_name,
@@ -375,12 +382,161 @@ class AzureLoginRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False, allow_blank=True, help_text="Utilizado em testes locais de desenvolvimento")
 
 class AuditLogSerializer(serializers.ModelSerializer):
+    usuario_nome = serializers.SerializerMethodField()
+    usuario_email = serializers.SerializerMethodField()
+    usuario_username = serializers.SerializerMethodField()
+    tabela_display = serializers.SerializerMethodField()
+    acao_display = serializers.SerializerMethodField()
+    categoria = serializers.SerializerMethodField()
+
     @extend_schema_field(serializers.CharField)
     def get_usuario_nome(self, obj):
-        return obj.usuario.get_full_name() if obj.usuario else ""
-    
-    usuario_nome = serializers.SerializerMethodField()
-    
+        if obj.usuario:
+            full = obj.usuario.get_full_name().strip()
+            return full if full else obj.usuario.username
+        detalhes = obj.detalhes or {}
+        return detalhes.get("nome_usuario") or detalhes.get("username") or detalhes.get("email") or "Sistema"
+
+    @extend_schema_field(serializers.CharField)
+    def get_usuario_email(self, obj):
+        if obj.usuario and obj.usuario.email:
+            return obj.usuario.email
+        detalhes = obj.detalhes or {}
+        return detalhes.get("email", "")
+
+    @extend_schema_field(serializers.CharField)
+    def get_usuario_username(self, obj):
+        if obj.usuario:
+            return obj.usuario.username
+        detalhes = obj.detalhes or {}
+        return detalhes.get("username") or detalhes.get("email") or ""
+
+    @extend_schema_field(serializers.CharField)
+    def get_tabela_display(self, obj):
+        from .audit import TABELA_LABELS
+        return TABELA_LABELS.get(obj.tabela, obj.tabela)
+
+    @extend_schema_field(serializers.CharField)
+    def get_acao_display(self, obj):
+        from .audit import ACAO_LABELS
+        return ACAO_LABELS.get(obj.acao, obj.acao)
+
+    @extend_schema_field(serializers.CharField)
+    def get_categoria(self, obj):
+        from .audit import ACCESS_ACTIONS
+        return "ACESSO" if obj.acao in ACCESS_ACTIONS else "ALTERACAO"
+
     class Meta:
         model = AuditLog
-        fields = ["id", "tabela", "entidade_id", "acao", "detalhes", "usuario", "usuario_nome", "ip_address", "criado_em"]
+        fields = [
+            "id",
+            "tabela",
+            "tabela_display",
+            "entidade_id",
+            "acao",
+            "acao_display",
+            "categoria",
+            "detalhes",
+            "usuario",
+            "usuario_nome",
+            "usuario_email",
+            "usuario_username",
+            "ip_address",
+            "criado_em",
+        ]
+
+
+class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
+    entidade_display = serializers.CharField(source="get_entidade_display", read_only=True)
+    esquema = serializers.SerializerMethodField()
+    campos_gravacao_sistema = serializers.SerializerMethodField()
+    exemplo_payload_recebimento = serializers.SerializerMethodField()
+    exemplo_payload_gravacao = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConfiguracaoIntegracaoAPI
+        fields = [
+            "id",
+            "entidade",
+            "entidade_display",
+            "nome_integracao",
+            "url_endpoint",
+            "metodo_http",
+            "tipo_autenticacao",
+            "header_autenticacao",
+            "token_autenticacao",
+            "headers_requisicao",
+            "caminho_lista_json",
+            "mapeamento_payload",
+            "ativo",
+            "ultima_sincronizacao",
+            "esquema",
+            "campos_gravacao_sistema",
+            "exemplo_payload_recebimento",
+            "exemplo_payload_gravacao",
+            "criado_em",
+            "atualizado_em",
+        ]
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        # Se headers_requisicao estiver vazio mas header_autenticacao/token existirem, faz fallback
+        if not ret.get("headers_requisicao"):
+            h_nome = (instance.header_autenticacao or "client_id").strip()
+            t_val = (instance.token_autenticacao or "").strip()
+            if h_nome or t_val:
+                ret["headers_requisicao"] = [{"chave": h_nome or "client_id", "valor": t_val}]
+            else:
+                ret["headers_requisicao"] = []
+        return ret
+
+    def get_esquema(self, obj):
+        return ESQUEMAS_ENTIDADES_INTEGRACAO.get(obj.entidade, {})
+
+    def get_campos_gravacao_sistema(self, obj):
+        esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(obj.entidade, {})
+        campos = esquema.get("campos_sistema", [])
+        return [
+            {
+                "campo": c["campo"],
+                "label": c.get("rotulo") or c.get("label") or c["campo"],
+                "rotulo": c.get("rotulo") or c.get("label") or c["campo"],
+                "obrigatorio": c.get("obrigatorio", False),
+                "descricao": c.get("descricao", ""),
+                "exemplo": c.get("exemplo", ""),
+            }
+            for c in campos
+        ]
+
+    def get_exemplo_payload_recebimento(self, obj):
+        return ESQUEMAS_ENTIDADES_INTEGRACAO.get(obj.entidade, {}).get("exemplo_payload_recebimento", {})
+
+    def get_exemplo_payload_gravacao(self, obj):
+        return ESQUEMAS_ENTIDADES_INTEGRACAO.get(obj.entidade, {}).get("exemplo_payload_gravacao", {})
+
+
+
+class ParametroSistemaSerializer(serializers.ModelSerializer):
+    atualizado_por_nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ParametroSistema
+        fields = [
+            "id",
+            "chave",
+            "nome",
+            "descricao",
+            "tipo",
+            "valor",
+            "categoria",
+            "atualizado_por",
+            "atualizado_por_nome",
+            "criado_em",
+            "atualizado_em",
+        ]
+        read_only_fields = ["id", "chave", "criado_em", "atualizado_em"]
+
+    def get_atualizado_por_nome(self, obj):
+        if obj.atualizado_por:
+            return obj.atualizado_por.get_full_name() or obj.atualizado_por.username
+        return ""

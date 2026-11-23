@@ -261,7 +261,7 @@ function LoginPage() {
             <form onSubmit={handleDevSubmit} className="mt-6 space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
               <div className="flex items-center justify-between">
                 <Label htmlFor="dev-email" className="text-xs font-semibold text-primary">
-                  Validar E-mail Corporativo (AD 365)
+                  Validar E-mail Corporativo
                 </Label>
                 <span className="text-[10px] text-muted-foreground">Homologação</span>
               </div>

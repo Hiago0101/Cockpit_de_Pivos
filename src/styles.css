@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "leaflet/dist/leaflet.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -141,10 +142,21 @@
   --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
-.microsoft-mark > :nth-child(1) { background-color: var(--microsoft-red); }
-.microsoft-mark > :nth-child(2) { background-color: var(--microsoft-green); }
-.microsoft-mark > :nth-child(3) { background-color: var(--microsoft-blue); }
-.microsoft-mark > :nth-child(4) { background-color: var(--microsoft-yellow); }
+.microsoft-mark> :nth-child(1) {
+  background-color: var(--microsoft-red);
+}
+
+.microsoft-mark> :nth-child(2) {
+  background-color: var(--microsoft-green);
+}
+
+.microsoft-mark> :nth-child(3) {
+  background-color: var(--microsoft-blue);
+}
+
+.microsoft-mark> :nth-child(4) {
+  background-color: var(--microsoft-yellow);
+}
 
 @layer base {
   * {
@@ -161,6 +173,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {
@@ -176,6 +189,7 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -184,16 +198,89 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
+
 .custom-sidebar-scroll::-webkit-scrollbar {
   width: 4px;
 }
+
 .custom-sidebar-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
 .custom-sidebar-scroll::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.18);
   border-radius: 9999px;
 }
+
 .custom-sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.35);
+}
+
+/* Customizações refinadas do Leaflet para o Design System */
+.leaflet-container {
+  font-family: inherit;
+  background-color: var(--color-muted);
+  outline: none;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  background: var(--color-card) !important;
+  color: var(--color-card-foreground) !important;
+  border-radius: var(--radius-xl) !important;
+  border: 1px solid var(--color-border) !important;
+  box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.35) !important;
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px !important;
+  line-height: 1.4 !important;
+}
+
+.leaflet-popup-tip {
+  background: var(--color-card) !important;
+}
+
+.leaflet-tooltip {
+  background: rgba(15, 23, 42, 0.92) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 6px !important;
+  padding: 4px 8px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+}
+
+.leaflet-tooltip-top:before {
+  border-top-color: rgba(15, 23, 42, 0.92) !important;
+}
+
+.pivot-marker-label {
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  text-align: center;
+}
+
+.custom-crop-map-icon-container {
+  background: transparent !important;
+  border: none !important;
+}
+
+.custom-crop-map-icon-container .crop-area-badge {
+  transform-origin: center center;
+}
+
+.custom-crop-map-icon-container .crop-area-badge:hover {
+  transform: scale(1.15);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7), 0 0 0 1.5px #ffffff !important;
 }

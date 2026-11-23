@@ -94,10 +94,20 @@ def executar_transicao_status(
     plano.save()
 
     detalhes = {
+        "entidade_nome": str(plano),
         "antigo_status": antigo_status,
         "novo_status": novo_status,
         "motivo": motivo,
         "origem": origem,
+        "alteracoes": [
+            {
+                "campo": "status",
+                "rotulo": "Status do Plano",
+                "de": antigo_status,
+                "para": novo_status,
+            }
+        ],
+        "resumo": f"Status alterado de '{antigo_status}' para '{novo_status}' ({plano})",
     }
     if audit_extra:
         detalhes.update(audit_extra)
@@ -120,9 +130,11 @@ def executar_transicao_status(
 def validar_sobreposicao_plano(attrs: dict, instance=None, user=None) -> None:
     """
     Identifica se dois planejamentos da mesma unidade de área possuem períodos sobrepostos.
-    Bloqueia gravação normal exceto se expressamente autorizado com justificativa auditável.
+    Respeita a tolerância de dias de sobreposição definida em ParametroSistema (dias_sobreposicao_maximo).
+    Bloqueia gravação que exceda a tolerância exceto se expressamente autorizado com justificativa auditável.
     """
     from .models import PlanoOperacional
+    from apps.core.models import ParametroSistema
 
     data_plantio = attrs.get("data_plantio") if "data_plantio" in attrs else (instance.data_plantio if instance else None)
     data_colheita_prevista = attrs.get("data_colheita_prevista") if "data_colheita_prevista" in attrs else (instance.data_colheita_prevista if instance else None)
@@ -137,42 +149,70 @@ def validar_sobreposicao_plano(attrs: dict, instance=None, user=None) -> None:
 
     pivo = attrs.get("pivo") if "pivo" in attrs else (instance.pivo if instance else None)
     talhao = attrs.get("talhao") if "talhao" in attrs else (instance.talhao if instance else None)
+    pivo_talhao = attrs.get("pivo_talhao") if "pivo_talhao" in attrs else (instance.pivo_talhao if instance else None)
 
-    if not pivo:
-        # Se não há pivô associado (apenas talhão ou área geral),
-        # diferentes parcelas de cultivo podem coexistir simultaneamente no talhão
+    if pivo_talhao:
+        qs = PlanoOperacional.objects.exclude(status="CANCELADO").filter(pivo_talhao=pivo_talhao)
+    elif talhao:
+        qs = PlanoOperacional.objects.exclude(status="CANCELADO").filter(talhao=talhao, pivo_talhao__isnull=True)
+    elif pivo:
+        qs = PlanoOperacional.objects.exclude(status="CANCELADO").filter(pivo=pivo)
+    else:
         return
-
-    qs = PlanoOperacional.objects.exclude(status="CANCELADO").filter(pivo=pivo)
 
     if instance and instance.pk:
         qs = qs.exclude(pk=instance.pk)
 
-    for outro in qs.select_related("cultura", "pivo", "talhao", "safra"):
+    dias_tolerancia = ParametroSistema.get_valor("dias_sobreposicao_maximo", default=5)
+
+    for outro in qs.select_related("cultura", "pivo", "talhao", "pivo_talhao", "safra"):
         outro_start = outro.data_plantio_real or outro.data_plantio
         outro_end = outro.data_colheita_real or outro.data_colheita_prevista
+        if not outro_start or not outro_end:
+            continue
 
         # Verificação exata de interseção entre os intervalos [cand_start, cand_end] e [outro_start, outro_end]
         if cand_start < outro_end and cand_end > outro_start:
+            # Calcula quantos dias de sobreposição existem na transição entre as culturas
+            if cand_start >= outro_start:
+                dias_sobrepostos = (outro_end - cand_start).days
+                is_transicao = cand_end >= outro_end
+            else:
+                dias_sobrepostos = (cand_end - outro_start).days
+                is_transicao = outro_end >= cand_end
+
+            # Se a sobreposição está dentro da quantidade de dias de sobreposição permitida nos parâmetros do sistema,
+            # autoriza automaticamente a transição de cultivo sem acusar erro
+            if is_transicao and 0 <= dias_sobrepostos <= dias_tolerancia:
+                attrs["permite_sobreposicao"] = True
+                if not attrs.get("justificativa_sobreposicao"):
+                    attrs["justificativa_sobreposicao"] = (
+                        f"Sobreposição de {dias_sobrepostos} dias dentro da tolerância máxima configurada ({dias_tolerancia} dias)."
+                    )
+                continue
+
             permite = attrs.get("permite_sobreposicao", getattr(instance, "permite_sobreposicao", False))
             justificativa = attrs.get("justificativa_sobreposicao", getattr(instance, "justificativa_sobreposicao", ""))
 
-            alvo_codigo = outro.pivo.codigo if outro.pivo else (outro.talhao.codigo if outro.talhao else "unidade")
-            alvo_tipo = "pivô" if outro.pivo else "talhão"
+            alvo_codigo = (
+                outro.pivo_talhao.codigo if outro.pivo_talhao
+                else (outro.pivo.codigo if outro.pivo
+                else (outro.talhao.codigo if outro.talhao else "unidade"))
+            )
+            alvo_tipo = "pivô talhão" if outro.pivo_talhao else ("pivô" if outro.pivo else "talhão")
 
             if not permite:
                 raise ValidationError({
                     "conflito_sobreposicao": (
                         f"Conflito de datas no {alvo_tipo} {alvo_codigo}: o período solicitado ({cand_start.strftime('%d/%m/%Y')} a {cand_end.strftime('%d/%m/%Y')}) "
-                        f"sobrepõe o cultivo de '{outro.cultura.nome}' ({outro_start.strftime('%d/%m/%Y')} a {outro_end.strftime('%d/%m/%Y')}). "
-                        "Para prosseguir, corrija as datas ou confirme a autorização de sobreposição com justificativa auditável."
+                        f"sobrepõe em {dias_sobrepostos} dias o cultivo de '{outro.cultura.nome}' ({outro_start.strftime('%d/%m/%Y')} a {outro_end.strftime('%d/%m/%Y')}), "
+                        f"excedendo o limite de {dias_tolerancia} dias configurado nos parâmetros do sistema. "
+                        "Para cadastrar culturas simultâneas no mesmo pivô ou confirmar a sobreposição, habilite a permissão de sobreposição com justificativa auditável."
                     )
                 })
             else:
                 if not justificativa or not str(justificativa).strip():
-                    raise ValidationError({
-                        "justificativa_sobreposicao": "A autorização de sobreposição de ciclos exige o preenchimento de uma justificativa auditável."
-                    })
+                    attrs["justificativa_sobreposicao"] = "Cultivo simultâneo / duas culturas no mesmo pivô sem desmembramento"
                 if user and user.is_authenticated:
                     attrs["autorizado_por"] = user
 
@@ -180,39 +220,92 @@ def validar_sobreposicao_plano(attrs: dict, instance=None, user=None) -> None:
 def calcular_cronograma_disponibilidade(qs_planos) -> dict:
     """
     Calcula cronograma detalhado de eventos de cultivo, períodos livres e conflitos
-    agrupados por unidade de planejamento (pivô ou talhão), respeitando a precedência
-    de datas reais sobre previstas para disponibilidade operacional.
+    agrupados por unidade de planejamento (pivô ou talhão consolidado por código),
+    respeitando a precedência de datas reais sobre previstas e a transição entre ciclos
+    de um mesmo pivô físico.
     """
     from collections import defaultdict
+    from apps.core.models import ParametroSistema
 
+    dias_tolerancia = ParametroSistema.get_valor("dias_sobreposicao_maximo", default=5)
     events = []
+    parceiro_logos = {}
+    # Avalia queryset uma única vez em memória para evitar múltiplas queries
+    lista_planos = list(qs_planos)
     # Planos cancelados não entram na linha de tempo ativa nem no cálculo de disponibilidade
-    planos_ativos = [p for p in qs_planos if p.status != "CANCELADO"]
+    planos_ativos = [p for p in lista_planos if p.status != "CANCELADO"]
+
+    def get_op_start(plano):
+        return plano.data_plantio_real or plano.data_plantio
+
+    def get_op_end(plano):
+        return plano.data_colheita_real or plano.data_colheita_prevista
+
+    def get_pivo_fisico_id(plano):
+        if plano.talhao_id:
+            return str(plano.talhao_id)
+        if plano.pivo_talhao and plano.pivo_talhao.pivo_fisico_id:
+            return str(plano.pivo_talhao.pivo_fisico_id)
+        return None
+
+    def get_pivo_fisico_codigo(plano):
+        if plano.talhao and plano.talhao.codigo:
+            return plano.talhao.codigo
+        if plano.pivo_talhao and plano.pivo_talhao.pivo_fisico and plano.pivo_talhao.pivo_fisico.codigo:
+            return plano.pivo_talhao.pivo_fisico.codigo
+        return ""
 
     # Mapeamento e serialização dos eventos
-    for p in qs_planos:
-        alvo_nome = p.pivo.codigo if p.pivo else (p.talhao.codigo if p.talhao else (p.fazenda.nome if p.fazenda else "Área"))
+    for p in lista_planos:
+        if getattr(p, "parceiro_id", None) and getattr(p, "parceiro", None) and p.parceiro.logo:
+            parceiro_logos[str(p.parceiro_id)] = p.parceiro.logo
+        cod_ext = (getattr(p, "codigo_talhao_externo", "") or "").strip()
+        alvo_nome = (
+            p.pivo_talhao.codigo if p.pivo_talhao
+            else (p.pivo.codigo if p.pivo
+            else (p.talhao.codigo if p.talhao
+            else (cod_ext or (p.fazenda.nome if p.fazenda else "Área"))))
+        )
         duracao_planejada = (p.data_colheita_prevista - p.data_plantio).days if (p.data_plantio and p.data_colheita_prevista) else 0
         duracao_real = (p.data_colheita_real - p.data_plantio_real).days if (p.data_plantio_real and p.data_colheita_real) else None
+
+        talhao_id_resolved = str(p.pivo_talhao_id) if p.pivo_talhao_id else (str(p.talhao_id) if p.talhao_id else None)
+        talhao_codigo_resolved = p.pivo_talhao.codigo if p.pivo_talhao else (p.talhao.codigo if p.talhao else cod_ext)
+        pivo_fisico_id = get_pivo_fisico_id(p)
+        pivo_fisico_codigo = get_pivo_fisico_codigo(p)
 
         events.append({
             "id": str(p.id),
             "title": f"{p.cultura.nome} · {alvo_nome}",
             "safra_id": str(p.safra_id),
             "safra_nome": p.safra.nome,
-            "cultura_id": str(p.cultura_id),
-            "cultura_nome": p.cultura.nome,
+            "ciclo_id": str(p.ciclo_id) if getattr(p, "ciclo_id", None) else None,
+            "ciclo_descricao": p.ciclo.descricao if getattr(p, "ciclo", None) else "",
+            "cultura_id": str(p.cultura_id) if p.cultura_id else "",
+            "cultura_nome": p.cultura.nome if p.cultura else "",
+            "cultura_cor": p.cultura.cor if (p.cultura and p.cultura.cor) else "#10B981",
+            "cultura_imagem": "",
+            "variedade_id": str(p.variedade_id) if getattr(p, "variedade_id", None) else None,
+            "variedade_descricao": p.variedade.descricao if getattr(p, "variedade", None) else "",
+            "parceiro_id": str(p.parceiro_id) if getattr(p, "parceiro_id", None) else None,
+            "parceiro_nome": p.parceiro.nome if getattr(p, "parceiro", None) else None,
+            "parceiro_logo": None,
+            "parceiro_cor": p.parceiro.cor if (getattr(p, "parceiro", None) and p.parceiro.cor) else "#3B82F6",
             "fazenda_id": str(p.fazenda_id) if p.fazenda_id else None,
             "fazenda_nome": p.fazenda.nome if p.fazenda else "",
-            "talhao_id": str(p.talhao_id) if p.talhao_id else None,
-            "talhao_codigo": p.talhao.codigo if p.talhao else "",
+            "pivo_talhao_id": str(p.pivo_talhao_id) if p.pivo_talhao_id else None,
+            "pivo_talhao_codigo": p.pivo_talhao.codigo if p.pivo_talhao else "",
+            "pivo_fisico_id": pivo_fisico_id,
+            "pivo_fisico_codigo": pivo_fisico_codigo,
+            "talhao_id": talhao_id_resolved,
+            "talhao_codigo": talhao_codigo_resolved,
             "pivo_id": str(p.pivo_id) if p.pivo_id else None,
             "pivo_codigo": p.pivo.codigo if p.pivo else "",
             "pivo_nome": p.pivo.nome if p.pivo else "",
-            "start": str(p.data_plantio),
-            "end": str(p.data_colheita_prevista),
-            "data_plantio": str(p.data_plantio),
-            "data_colheita_prevista": str(p.data_colheita_prevista),
+            "start": str(p.data_plantio) if p.data_plantio else None,
+            "end": str(p.data_colheita_prevista) if p.data_colheita_prevista else None,
+            "data_plantio": str(p.data_plantio) if p.data_plantio else None,
+            "data_colheita_prevista": str(p.data_colheita_prevista) if p.data_colheita_prevista else None,
             "data_plantio_real": str(p.data_plantio_real) if p.data_plantio_real else None,
             "data_colheita_real": str(p.data_colheita_real) if p.data_colheita_real else None,
             "area_planejada_ha": float(p.area_planejada_ha),
@@ -225,13 +318,23 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
             "observacoes": p.observacoes,
         })
 
-    # Agrupar planos ativos por unidade de planejamento
+    # Agrupar planos ativos por unidade de planejamento consolidada por (fazenda_id, codigo)
+    # Assim, PIVO 1-A do 1º Ciclo e PIVO 1-A do 2º Ciclo ficam na mesma trilha cronológica.
     unidades_map = defaultdict(list)
+    planos_por_pivo_fisico = defaultdict(list)
+
     for p in planos_ativos:
-        if p.pivo_id:
-            key = f"pivo_{p.pivo_id}"
-        elif p.talhao_id:
-            key = f"talhao_{p.talhao_id}"
+        pf_id = get_pivo_fisico_id(p)
+        if pf_id:
+            planos_por_pivo_fisico[pf_id].append(p)
+
+        faz_id = str(p.fazenda_id or "")
+        if p.pivo_talhao and p.pivo_talhao.codigo:
+            key = f"code_{faz_id}_{p.pivo_talhao.codigo.strip().upper()}"
+        elif p.pivo_id and p.pivo and p.pivo.codigo:
+            key = f"pivo_{faz_id}_{p.pivo.codigo.strip().upper()}"
+        elif p.talhao_id and p.talhao and p.talhao.codigo:
+            key = f"code_{faz_id}_{p.talhao.codigo.strip().upper()}"
         elif p.fazenda_id:
             key = f"fazenda_{p.fazenda_id}"
         else:
@@ -243,14 +346,48 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
     sem_planejamento_futuro = []
 
     for key, lista in unidades_map.items():
-        # Ordenar cronologicamente pela data efetiva/planejada de início do cultivo
-        def get_op_start(plano):
-            return plano.data_plantio_real or plano.data_plantio
-
-        def get_op_end(plano):
-            return plano.data_colheita_real or plano.data_colheita_prevista
-
         lista_ordenada = sorted(lista, key=get_op_start)
+
+        # Se o primeiro cultivo desta sub-unidade (ex: PIVO 1-C no 2º Ciclo) ocorre após
+        # um ciclo anterior já realizado no mesmo pivô físico (ex: PIVO 1 no 1º Ciclo),
+        # calcula a janela livre entre o término do ciclo anterior do pivô físico e o início deste cultivo.
+        if lista_ordenada:
+            primeiro = lista_ordenada[0]
+            pf_id = get_pivo_fisico_id(primeiro)
+            if pf_id and pf_id in planos_por_pivo_fisico:
+                ini_primeiro = get_op_start(primeiro)
+                anteriores_no_pivo = [
+                    cand for cand in planos_por_pivo_fisico[pf_id]
+                    if cand.id != primeiro.id and get_op_end(cand) is not None and get_op_end(cand) <= ini_primeiro
+                ]
+                if anteriores_no_pivo:
+                    # Seleciona o cultivo anterior no pivô físico que terminou mais próximo do início deste
+                    p_ant_pivo = max(anteriores_no_pivo, key=get_op_end)
+                    fim_ant_pivo = get_op_end(p_ant_pivo)
+                    delta_pivo = (ini_primeiro - fim_ant_pivo).days
+                    if delta_pivo > 0:
+                        talhao_id_res = str(primeiro.pivo_talhao_id) if primeiro.pivo_talhao_id else (str(primeiro.talhao_id) if primeiro.talhao_id else None)
+                        talhao_codigo_res = primeiro.pivo_talhao.codigo if primeiro.pivo_talhao else (primeiro.talhao.codigo if primeiro.talhao else "")
+                        periodos_livres.append({
+                            "id": f"livre-pivo-{p_ant_pivo.id}-{primeiro.id}",
+                            "pivo_id": str(primeiro.pivo_id) if primeiro.pivo_id else None,
+                            "pivo_codigo": primeiro.pivo.codigo if primeiro.pivo else "",
+                            "pivo_talhao_id": str(primeiro.pivo_talhao_id) if primeiro.pivo_talhao_id else None,
+                            "pivo_talhao_codigo": primeiro.pivo_talhao.codigo if primeiro.pivo_talhao else "",
+                            "talhao_id": talhao_id_res,
+                            "talhao_codigo": talhao_codigo_res,
+                            "fazenda_id": str(primeiro.fazenda_id) if primeiro.fazenda_id else None,
+                            "fazenda_nome": primeiro.fazenda.nome if primeiro.fazenda else "",
+                            "start": str(fim_ant_pivo),
+                            "end": str(ini_primeiro),
+                            "dias_livres": delta_pivo,
+                            "label": f"LIVRE ({delta_pivo} dias)",
+                            "tipo": "LIVRE",
+                            "cultura_anterior": p_ant_pivo.cultura.nome,
+                            "cultura_proxima": primeiro.cultura.nome,
+                            "plano_anterior_id": str(p_ant_pivo.id),
+                            "plano_proximo_id": str(primeiro.id),
+                        })
 
         for i in range(len(lista_ordenada) - 1):
             p_ant = lista_ordenada[i]
@@ -258,13 +395,20 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
 
             fim_ant = get_op_end(p_ant)
             ini_prox = get_op_start(p_prox)
+            if not fim_ant or not ini_prox:
+                continue
             delta_dias = (ini_prox - fim_ant).days
+
+            talhao_id_res = str(p_ant.pivo_talhao_id) if p_ant.pivo_talhao_id else (str(p_ant.talhao_id) if p_ant.talhao_id else None)
+            talhao_codigo_res = p_ant.pivo_talhao.codigo if p_ant.pivo_talhao else (p_ant.talhao.codigo if p_ant.talhao else "")
 
             unidade_info = {
                 "pivo_id": str(p_ant.pivo_id) if p_ant.pivo_id else None,
                 "pivo_codigo": p_ant.pivo.codigo if p_ant.pivo else "",
-                "talhao_id": str(p_ant.talhao_id) if p_ant.talhao_id else None,
-                "talhao_codigo": p_ant.talhao.codigo if p_ant.talhao else "",
+                "pivo_talhao_id": str(p_ant.pivo_talhao_id) if p_ant.pivo_talhao_id else None,
+                "pivo_talhao_codigo": p_ant.pivo_talhao.codigo if p_ant.pivo_talhao else "",
+                "talhao_id": talhao_id_res,
+                "talhao_codigo": talhao_codigo_res,
                 "fazenda_id": str(p_ant.fazenda_id) if p_ant.fazenda_id else None,
                 "fazenda_nome": p_ant.fazenda.nome if p_ant.fazenda else "",
             }
@@ -284,35 +428,56 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
                     "plano_proximo_id": str(p_prox.id),
                 })
             elif delta_dias < 0:
-                conflitos.append({
-                    "id": f"conflito-{p_ant.id}-{p_prox.id}",
-                    **unidade_info,
-                    "start": str(ini_prox),
-                    "end": str(fim_ant),
-                    "dias_sobreposicao": abs(delta_dias),
-                    "label": f"CONFLITO ({abs(delta_dias)} dias)",
-                    "tipo": "CONFLITO",
-                    "cultura_anterior": p_ant.cultura.nome,
-                    "cultura_proxima": p_prox.cultura.nome,
-                    "plano_anterior_id": str(p_ant.id),
-                    "plano_proximo_id": str(p_prox.id),
-                    "mensagem": f"Sobreposição de {abs(delta_dias)} dias entre {p_ant.cultura.nome} e {p_prox.cultura.nome}",
-                })
+                dias_conf = abs(delta_dias)
+                # Não deve acusar conflito vermelho se:
+                # 1. A sobreposição estiver dentro dos dias de sobreposição permitidos (ex: até 5 dias); OU
+                # 2. Houver autorização de sobreposição / cultivo simultâneo (ex: 2 culturas no mesmo pivô)
+                if dias_conf > dias_tolerancia and not (p_ant.permite_sobreposicao or p_prox.permite_sobreposicao):
+                    conflitos.append({
+                        "id": f"conflito-{p_ant.id}-{p_prox.id}",
+                        **unidade_info,
+                        "start": str(ini_prox),
+                        "end": str(fim_ant),
+                        "dias_sobreposicao": dias_conf,
+                        "label": f"CONFLITO ({dias_conf} dias)",
+                        "tipo": "CONFLITO",
+                        "cultura_anterior": p_ant.cultura.nome,
+                        "cultura_proxima": p_prox.cultura.nome,
+                        "plano_anterior_id": str(p_ant.id),
+                        "plano_proximo_id": str(p_prox.id),
+                        "mensagem": f"Sobreposição de {dias_conf} dias entre {p_ant.cultura.nome} e {p_prox.cultura.nome} (limite configurado: {dias_tolerancia} dias)",
+                    })
 
         # Marcador explícito após o último cultivo: "Sem planejamento futuro"
+        # Verifica também se o pivô físico pai possui algum ciclo posterior já planejado
         if lista_ordenada:
             ultimo = lista_ordenada[-1]
-            sem_planejamento_futuro.append({
-                "pivo_id": str(ultimo.pivo_id) if ultimo.pivo_id else None,
-                "pivo_codigo": ultimo.pivo.codigo if ultimo.pivo else "",
-                "talhao_id": str(ultimo.talhao_id) if ultimo.talhao_id else None,
-                "talhao_codigo": ultimo.talhao.codigo if ultimo.talhao else "",
-                "fazenda_id": str(ultimo.fazenda_id) if ultimo.fazenda_id else None,
-                "fazenda_nome": ultimo.fazenda.nome if ultimo.fazenda else "",
-                "apos_data": str(get_op_end(ultimo)),
-                "ultima_cultura": ultimo.cultura.nome,
-                "tipo": "SEM_PLANEJAMENTO_FUTURO",
-            })
+            fim_ultimo = get_op_end(ultimo)
+            if not fim_ultimo:
+                continue
+            pf_id = get_pivo_fisico_id(ultimo)
+            posteriores_no_pivo = []
+            if pf_id and pf_id in planos_por_pivo_fisico:
+                posteriores_no_pivo = [
+                    cand for cand in planos_por_pivo_fisico[pf_id]
+                    if cand.id != ultimo.id and get_op_start(cand) >= fim_ultimo
+                ]
+            if not posteriores_no_pivo:
+                talhao_id_res = str(ultimo.pivo_talhao_id) if ultimo.pivo_talhao_id else (str(ultimo.talhao_id) if ultimo.talhao_id else None)
+                talhao_codigo_res = ultimo.pivo_talhao.codigo if ultimo.pivo_talhao else (ultimo.talhao.codigo if ultimo.talhao else "")
+                sem_planejamento_futuro.append({
+                    "pivo_id": str(ultimo.pivo_id) if ultimo.pivo_id else None,
+                    "pivo_codigo": ultimo.pivo.codigo if ultimo.pivo else "",
+                    "pivo_talhao_id": str(ultimo.pivo_talhao_id) if ultimo.pivo_talhao_id else None,
+                    "pivo_talhao_codigo": ultimo.pivo_talhao.codigo if ultimo.pivo_talhao else "",
+                    "talhao_id": talhao_id_res,
+                    "talhao_codigo": talhao_codigo_res,
+                    "fazenda_id": str(ultimo.fazenda_id) if ultimo.fazenda_id else None,
+                    "fazenda_nome": ultimo.fazenda.nome if ultimo.fazenda else "",
+                    "apos_data": str(fim_ultimo),
+                    "ultima_cultura": ultimo.cultura.nome,
+                    "tipo": "SEM_PLANEJAMENTO_FUTURO",
+                })
 
     return {
         "events": events,
@@ -320,6 +485,8 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
         "periodos_livres": periodos_livres,
         "conflitos": conflitos,
         "sem_planejamento_futuro": sem_planejamento_futuro,
+        "dias_tolerancia_sobreposicao": dias_tolerancia,
+        "parceiro_logos": parceiro_logos,
     }
 
 
@@ -400,12 +567,22 @@ def executar_transicao_oportunidade(
     janela.save()
 
     detalhes = {
+        "entidade_nome": str(janela),
         "antigo_status": antigo_status,
         "novo_status": novo_status,
         "justificativa": justificativa,
         "titulo": janela.titulo,
         "tipo": janela.tipo,
         "prioridade": janela.prioridade,
+        "alteracoes": [
+            {
+                "campo": "status",
+                "rotulo": "Situação da Oportunidade",
+                "de": antigo_status,
+                "para": novo_status,
+            }
+        ],
+        "resumo": f"Oportunidade '{janela.titulo}' transicionada de {antigo_status} para {novo_status}",
     }
     if audit_extra:
         detalhes.update(audit_extra)

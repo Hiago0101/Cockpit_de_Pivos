@@ -229,9 +229,11 @@ export function FarmsScreen({ onNavigateToFields }: FarmsScreenProps) {
             <View style={styles.screenIconBox}>
               <Building2 size={20} color="#10b981" />
             </View>
-            <View>
-              <Text style={styles.screenTitle}>Gestão de Fazendas</Text>
-              <Text style={styles.screenSubtitle}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.screenTitle} numberOfLines={1}>
+                Gestão de Fazendas
+              </Text>
+              <Text style={styles.screenSubtitle} numberOfLines={1}>
                 {farms.length} unidade(s) agrícola(s) cadastrada(s)
               </Text>
             </View>
@@ -616,19 +618,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingHorizontal: 12,
+    paddingTop: 12,
     paddingBottom: 10,
   },
   screenTitleGroup: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
+    marginRight: 6,
   },
   screenIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 8,
     backgroundColor: "#ecfdf5",
     borderWidth: 1,
     borderColor: "#bbf7d0",
@@ -636,7 +640,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   screenTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "800",
     color: "#0f172a",
     letterSpacing: -0.3,
@@ -644,17 +648,18 @@ const styles = StyleSheet.create({
   screenSubtitle: {
     fontSize: 11,
     color: "#64748b",
-    marginTop: 2,
+    marginTop: 1,
     fontWeight: "500",
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
+    flexShrink: 0,
   },
   refreshButton: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: "#f8fafc",
     borderWidth: 1,
@@ -665,16 +670,17 @@ const styles = StyleSheet.create({
   createButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
     backgroundColor: "#1b7d52",
-    paddingHorizontal: 14,
-    height: 36,
+    paddingHorizontal: 10,
+    height: 34,
     borderRadius: 8,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 2,
+    flexShrink: 0,
   },
   createButtonText: {
     color: "#ffffff",

@@ -40,6 +40,16 @@ export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
           Em Andamento
         </Badge>
       );
+    case "FINALIZADO":
+      return (
+        <Badge
+          variant="outline"
+          className={`border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium gap-1 px-2 py-0.5 ${className}`}
+        >
+          <CheckCircle2 className="size-3" />
+          Plantado
+        </Badge>
+      );
     case "CONCLUIDO":
       return (
         <Badge

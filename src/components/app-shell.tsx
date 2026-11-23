@@ -77,11 +77,6 @@ function AppHeader() {
           </div>
         )}
 
-        <div className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-success" />
-          <span className="hidden text-xs font-medium text-muted-foreground md:inline">Online</span>
-        </div>
-
         <Button
           variant="ghost"
           size="sm"

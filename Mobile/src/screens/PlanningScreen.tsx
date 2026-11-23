@@ -13,10 +13,34 @@ import {
   RefreshControl,
   useWindowDimensions,
 } from "react-native";
-import { Search, X, CalendarDays, Sprout } from "lucide-react-native";
-import { MobileCropPlan, CropPlanStatus, PendingSyncItem, MobileFarm, MobileSeason } from "../types";
+import {
+  Search,
+  X,
+  CalendarDays,
+  Sprout,
+  Plus,
+  RefreshCw,
+  Trash2,
+  AlertCircle,
+  Building2,
+  Calendar,
+  BarChart3,
+  CircleDot,
+  Layers,
+} from "lucide-react-native";
+import {
+  MobileCropPlan,
+  CropPlanStatus,
+  PendingSyncItem,
+  MobileFarm,
+  MobileSeason,
+  MobileCrop,
+  MobilePivot,
+  MobileField,
+} from "../types";
 import { localDb } from "../database/sqlite";
 import { syncManager } from "../services/syncManager";
+import { mobileApi } from "../services/api";
 
 interface PlanningScreenProps {
   onOpenSync: () => void;
@@ -73,14 +97,35 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
   const viewMode = initialViewMode;
   const { width: screenWidth } = useWindowDimensions();
   const isDesktop = screenWidth >= 768;
-  const leftColWidth = isDesktop ? 210 : screenWidth < 360 ? 94 : 108;
+  const leftColWidth = isDesktop ? 180 : screenWidth < 360 ? 76 : 82;
   const HEADER_HEIGHT = 46;
+  const FARM_HEADER_HEIGHT = 30;
 
   const [plans, setPlans] = useState<MobileCropPlan[]>([]);
   const [farms, setFarms] = useState<MobileFarm[]>([]);
   const [seasons, setSeasons] = useState<MobileSeason[]>([]);
+  const [crops, setCrops] = useState<MobileCrop[]>([]);
+  const [pivots, setPivots] = useState<MobilePivot[]>([]);
+  const [fields, setFields] = useState<MobileField[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Modal de Criação de Plano de Cultivo
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [formSafraId, setFormSafraId] = useState("");
+  const [formCulturaId, setFormCulturaId] = useState("");
+  const [formFazendaId, setFormFazendaId] = useState("");
+  const [formPivoId, setFormPivoId] = useState("");
+  const [formDataPlantio, setFormDataPlantio] = useState("");
+  const [formDataColheita, setFormDataColheita] = useState("");
+  const [formAreaHa, setFormAreaHa] = useState("");
+  const [formLaminaMm, setFormLaminaMm] = useState("450");
+  const [formStatus, setFormStatus] = useState<CropPlanStatus>("PLANEJADO");
+  const [formPermiteSobreposicao, setFormPermiteSobreposicao] = useState(false);
+  const [formJustificativa, setFormJustificativa] = useState("");
+  const [formObservacoes, setFormObservacoes] = useState("");
+  const [modalPlanError, setModalPlanError] = useState<string | null>(null);
+  const [isSubmittingPlan, setIsSubmittingPlan] = useState(false);
 
   // Escala Temporal do Gantt
   const [timelineScale, setTimelineScale] = useState<TimelineScale>("MES");
@@ -119,6 +164,9 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
     let pData = await localDb.getPlans();
     let fData = await localDb.getFarms();
     let sData = await localDb.getSeasons();
+    let cData = await localDb.getCrops();
+    let pvData = await localDb.getPivots();
+    let tData = await localDb.getFields();
 
     // Auto-sync se os planos locais estiverem vazios
     if (pData.length === 0 && !shouldSync) {
@@ -126,6 +174,37 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
       pData = await localDb.getPlans();
       fData = await localDb.getFarms();
       sData = await localDb.getSeasons();
+      cData = await localDb.getCrops();
+      pvData = await localDb.getPivots();
+      tData = await localDb.getFields();
+    }
+
+    // Busca atualizações via API
+    try {
+      const [apiP, apiF, apiS, apiC, apiPv, apiT] = await Promise.all([
+        mobileApi.getPlans().catch(() => pData),
+        mobileApi.getFarms().catch(() => fData),
+        mobileApi.getSeasons().catch(() => sData),
+        mobileApi.getCrops().catch(() => cData),
+        mobileApi.getPivots().catch(() => pvData),
+        mobileApi.getFields().catch(() => tData),
+      ]);
+      pData = apiP.length ? apiP : pData;
+      fData = apiF.length ? apiF : fData;
+      sData = apiS.length ? apiS : sData;
+      cData = apiC.length ? apiC : cData;
+      pvData = apiPv.length ? apiPv : pvData;
+      tData = apiT.length ? apiT : tData;
+      await Promise.all([
+        localDb.savePlans(pData),
+        localDb.saveFarms(fData),
+        localDb.saveSeasons(sData),
+        localDb.saveCrops(cData),
+        localDb.savePivots(pvData),
+        localDb.saveFields(tData),
+      ]);
+    } catch {
+      // Modo offline
     }
 
     const [count, conflicts] = await Promise.all([
@@ -136,11 +215,178 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
     setPlans(pData);
     setFarms(fData);
     setSeasons(sData);
+    setCrops(cData);
+    setPivots(pvData);
+    setFields(tData);
     setPendingCount(count);
     setConflictQueue(conflicts);
     setConflictCount(conflicts.length);
     setLoading(false);
     setRefreshing(false);
+  };
+
+  const handleOpenCreatePlan = () => {
+    setModalPlanError(null);
+    const selectedFarm = farmFilter !== "TODAS" ? farmFilter : farms[0]?.id || "";
+    const activeSeason = seasonFilter !== "TODAS" ? seasonFilter : seasons.find((s) => s.ativa)?.id || seasons[0]?.id || "";
+    const firstCrop = crops[0]?.id || "";
+
+    const farmObj = farms.find((f) => f.id === selectedFarm);
+    const availablePivots = pivots.filter(
+      (p) => !selectedFarm || p.fazenda_nome === farmObj?.nome
+    );
+    const firstPivot = availablePivots[0];
+
+    const today = new Date();
+    const plantioStr = today.toISOString().split("T")[0];
+    const harvestDate = new Date();
+    harvestDate.setDate(harvestDate.getDate() + 120);
+    const colheitaStr = harvestDate.toISOString().split("T")[0];
+
+    setFormSafraId(activeSeason);
+    setFormCulturaId(firstCrop);
+    setFormFazendaId(selectedFarm);
+    setFormPivoId(firstPivot?.id || "");
+    setFormDataPlantio(plantioStr);
+    setFormDataColheita(colheitaStr);
+    setFormAreaHa(firstPivot?.area_irrigada_ha ? String(firstPivot.area_irrigada_ha) : "100");
+    setFormLaminaMm("450");
+    setFormStatus("PLANEJADO");
+    setFormPermiteSobreposicao(false);
+    setFormJustificativa("");
+    setFormObservacoes("");
+    setIsCreateModalOpen(true);
+  };
+
+  const handleSelectFarmInModal = (farmId: string) => {
+    setFormFazendaId(farmId);
+    const farmObj = farms.find((f) => f.id === farmId);
+    const farmPivots = pivots.filter((p) => !farmId || p.fazenda_nome === farmObj?.nome);
+    const first = farmPivots[0];
+    setFormPivoId(first?.id || "");
+    if (first?.area_irrigada_ha) {
+      setFormAreaHa(String(first.area_irrigada_ha));
+    }
+  };
+
+  const handleSelectPivotInModal = (pivoId: string) => {
+    setFormPivoId(pivoId);
+    const pObj = pivots.find((p) => p.id === pivoId);
+    if (pObj?.area_irrigada_ha) {
+      setFormAreaHa(String(pObj.area_irrigada_ha));
+    }
+  };
+
+  const handleSavePlan = async () => {
+    setModalPlanError(null);
+    if (!formSafraId) {
+      setModalPlanError("Selecione a Safra do ciclo.");
+      return;
+    }
+    if (!formCulturaId) {
+      setModalPlanError("Selecione a Cultura a ser plantada.");
+      return;
+    }
+    if (!formFazendaId) {
+      setModalPlanError("Selecione a Fazenda.");
+      return;
+    }
+    if (!formPivoId) {
+      setModalPlanError("Selecione o Pivô de irrigação.");
+      return;
+    }
+    if (!formDataPlantio || !/^\d{4}-\d{2}-\d{2}$/.test(formDataPlantio)) {
+      setModalPlanError("Informe a data de plantio no formato AAAA-MM-DD.");
+      return;
+    }
+    if (!formDataColheita || !/^\d{4}-\d{2}-\d{2}$/.test(formDataColheita)) {
+      setModalPlanError("Informe a data prevista de colheita no formato AAAA-MM-DD.");
+      return;
+    }
+    if (new Date(formDataPlantio) >= new Date(formDataColheita)) {
+      setModalPlanError("A data de plantio deve ser anterior à colheita prevista.");
+      return;
+    }
+    const areaNum = parseFloat(formAreaHa);
+    if (isNaN(areaNum) || areaNum <= 0) {
+      setModalPlanError("Informe uma área planejada válida (ha) maior que zero.");
+      return;
+    }
+    if (formPermiteSobreposicao && !formJustificativa.trim()) {
+      setModalPlanError("Para autorizar sobreposição, é obrigatório preencher a justificativa.");
+      return;
+    }
+
+    setIsSubmittingPlan(true);
+    try {
+      const selectedPivot = pivots.find((p) => p.id === formPivoId);
+      const selectedCrop = crops.find((c) => c.id === formCulturaId);
+      const selectedSeason = seasons.find((s) => s.id === formSafraId);
+      const selectedFarm = farms.find((f) => f.id === formFazendaId);
+
+      const payload = {
+        safra: formSafraId,
+        cultura: formCulturaId,
+        fazenda: formFazendaId,
+        pivo: formPivoId,
+        data_plantio: formDataPlantio,
+        data_colheita_prevista: formDataColheita,
+        area_planejada_ha: areaNum,
+        lamina_total_planejada_mm: parseFloat(formLaminaMm) || 0,
+        status: formStatus,
+        permite_sobreposicao: formPermiteSobreposicao,
+        justificativa_sobreposicao: formJustificativa,
+        observacoes: formObservacoes,
+      };
+
+      const created = await mobileApi.createPlan(payload).catch(() => ({
+        id: `local-plan-${Date.now()}`,
+        safra: formSafraId,
+        safra_nome: selectedSeason?.nome || "Safra",
+        cultura: formCulturaId,
+        cultura_nome: selectedCrop?.descricao || "Cultura",
+        fazenda: formFazendaId,
+        fazenda_nome: selectedFarm?.nome || "Fazenda",
+        pivo: formPivoId,
+        pivo_nome: selectedPivot?.nome || selectedPivot?.codigo || "Pivô",
+        pivo_codigo: selectedPivot?.codigo || "",
+        alvo_nome: selectedPivot?.nome || selectedPivot?.codigo || "Pivô",
+        data_plantio: formDataPlantio,
+        data_colheita_prevista: formDataColheita,
+        area_planejada_ha: areaNum,
+        status: formStatus,
+        status_display: formStatus === "PLANEJADO" ? "Planejado" : "Rascunho",
+      } as MobileCropPlan));
+
+      setPlans((prev) => [created, ...prev]);
+      await localDb.saveLocalPlan(created);
+      setIsCreateModalOpen(false);
+      Alert.alert("Sucesso", "Plano de cultivo cadastrado com sucesso!");
+    } catch (err: any) {
+      setModalPlanError(err?.message || "Não foi possível cadastrar o plano de cultivo.");
+    } finally {
+      setIsSubmittingPlan(false);
+    }
+  };
+
+  const handleDeletePlan = async (planId: string) => {
+    Alert.alert(
+      "Confirmar Exclusão",
+      "Deseja realmente remover este plano de cultivo?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Excluir",
+          style: "destructive",
+          onPress: async () => {
+            await mobileApi.deletePlan(planId).catch(() => {});
+            await localDb.deleteLocalPlan(planId);
+            setPlans((prev) => prev.filter((p) => p.id !== planId));
+            setSelectedPlan(null);
+          },
+        },
+      ]
+    );
   };
 
   useEffect(() => {
@@ -279,6 +525,8 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
       pivoId: string;
       codigo: string;
       alvoNome: string;
+      talhaoNome: string;
+      fazendaId: string;
       fazendaNome: string;
       areaHa: number;
       plans: MobileCropPlan[];
@@ -297,18 +545,67 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
 
     for (const p of activePlans) {
       const key = p.pivo || p.talhao || p.alvo_nome;
+
+      const talhaoFromFields = fields.find(
+        (f) => f.id === p.talhao || (p.talhao_codigo && f.codigo === p.talhao_codigo) || (p.talhao_nome && f.nome === p.talhao_nome)
+      );
+      const pivotObj = pivots.find(
+        (pv) => pv.id === p.pivo || (p.pivo_codigo && pv.codigo === p.pivo_codigo) || (p.pivo_nome && pv.nome === p.pivo_nome)
+      );
+      const talhaoFromPivot = pivotObj?.talhao ? fields.find((f) => f.id === pivotObj.talhao) : undefined;
+
+      const codigoResolved =
+        p.pivo_codigo ||
+        pivotObj?.codigo ||
+        p.talhao_codigo ||
+        talhaoFromFields?.codigo ||
+        (p.pivo ? `Pivô ${p.pivo}` : p.alvo_nome || p.talhao_nome || "Unidade");
+
+      const talhaoResolved =
+        p.talhao_nome ||
+        talhaoFromFields?.nome ||
+        talhaoFromFields?.descricao ||
+        talhaoFromFields?.codigo ||
+        pivotObj?.talhao_nome ||
+        talhaoFromPivot?.nome ||
+        talhaoFromPivot?.descricao ||
+        talhaoFromPivot?.codigo ||
+        (p.alvo_nome && p.alvo_nome !== codigoResolved ? p.alvo_nome : "") ||
+        "";
+
+      const areaHaResolved = Number(
+        p.area_planejada_ha ||
+        p.talhao_area_ha ||
+        talhaoFromFields?.area_ha ||
+        pivotObj?.area_irrigada_ha ||
+        0
+      );
+
       if (!map.has(key)) {
         map.set(key, {
           pivoId: key,
-          codigo: p.pivo_codigo || p.alvo_nome,
+          codigo: codigoResolved,
           alvoNome: p.alvo_nome,
-          fazendaNome: p.fazenda_nome,
-          areaHa: Number(p.area_planejada_ha || 0),
+          talhaoNome: talhaoResolved,
+          fazendaId: p.fazenda || "",
+          fazendaNome: p.fazenda_nome || "",
+          areaHa: areaHaResolved,
           plans: [],
           freeIntervals: [],
           conflicts: [],
           semFuturoApos: null,
         });
+      } else {
+        const item = map.get(key)!;
+        if (!item.talhaoNome && talhaoResolved) {
+          item.talhaoNome = talhaoResolved;
+        }
+        if (item.codigo.startsWith("Pivô ") && codigoResolved && !codigoResolved.startsWith("Pivô ")) {
+          item.codigo = codigoResolved;
+        }
+        if (item.areaHa === 0 && areaHaResolved > 0) {
+          item.areaHa = areaHaResolved;
+        }
       }
       map.get(key)!.plans.push(p);
     }
@@ -364,21 +661,101 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
     }
 
     return Array.from(map.values());
-  }, [plans, farmFilter, seasonFilter]);
+  }, [plans, farmFilter, seasonFilter, fields, pivots]);
+
+  // Agrupamento dos pivôs por Fazenda (idêntico ao Cockpit Web do navegador)
+  const farmGroups = useMemo(() => {
+    const map = new Map<string, {
+      farmId: string;
+      farmNome: string;
+      filial?: string;
+      totalAreaHa: number;
+      pivots: typeof pivotGroups;
+    }>();
+
+    for (const group of pivotGroups) {
+      const fId = group.fazendaId || group.fazendaNome || "sem_fazenda";
+      if (!map.has(fId)) {
+        const farmObj = farms.find((f) => f.id === group.fazendaId || f.nome === group.fazendaNome);
+        map.set(fId, {
+          farmId: fId,
+          farmNome: (farmObj?.nome || group.fazendaNome || "Fazenda Não Atribuída").toUpperCase(),
+          filial: farmObj?.filial || farmObj?.codigo,
+          totalAreaHa: 0,
+          pivots: [],
+        });
+      }
+      const fg = map.get(fId)!;
+      fg.pivots.push(group);
+      fg.totalAreaHa += group.areaHa;
+    }
+
+    return Array.from(map.values());
+  }, [pivotGroups, farms]);
+
+  // Indicadores consolidados completos para a tela mobile (idêntico ao Cockpit Web)
+  const indicatorsData = useMemo(() => {
+    const filtered = plans.filter((p) => {
+      if (farmFilter !== "TODAS" && p.fazenda !== farmFilter && p.fazenda_nome !== farmFilter) return false;
+      if (seasonFilter !== "TODAS" && p.safra !== seasonFilter && p.safra_nome !== seasonFilter) return false;
+      return true;
+    });
+
+    const totalArea = filtered.reduce((acc, p) => acc + Number(p.area_planejada_ha || 0), 0);
+    const totalPlans = filtered.length;
+
+    const statusCounts = {
+      RASCUNHO: filtered.filter((p) => p.status === "RASCUNHO").length,
+      PLANEJADO: filtered.filter((p) => p.status === "PLANEJADO").length,
+      EM_ANDAMENTO: filtered.filter((p) => p.status === "EM_ANDAMENTO").length,
+      CONCLUIDO: filtered.filter((p) => p.status === "CONCLUIDO").length,
+      CANCELADO: filtered.filter((p) => p.status === "CANCELADO").length,
+    };
+
+    const occupiedPivotIds = new Set(filtered.filter((p) => p.status !== "CANCELADO").map((p) => p.pivo || p.talhao || p.alvo_nome));
+    const totalPivots = pivots.length > 0 ? pivots.length : Math.max(occupiedPivotIds.size, 1);
+    const occupancyRate = Math.round((occupiedPivotIds.size / totalPivots) * 100);
+
+    const cultureAreaMap = new Map<string, number>();
+    for (const p of filtered) {
+      if (p.status !== "CANCELADO" && p.cultura_nome) {
+        const cName = p.cultura_nome.trim().toUpperCase();
+        cultureAreaMap.set(cName, (cultureAreaMap.get(cName) || 0) + Number(p.area_planejada_ha || 0));
+      }
+    }
+
+    const culturesList = Array.from(cultureAreaMap.entries())
+      .map(([name, area]) => ({
+        name,
+        area,
+        percent: totalArea > 0 ? Math.round((area / totalArea) * 100) : 0,
+      }))
+      .sort((a, b) => b.area - a.area);
+
+    return {
+      totalArea,
+      totalPlans,
+      statusCounts,
+      occupiedCount: occupiedPivotIds.size,
+      totalPivots,
+      occupancyRate,
+      culturesList,
+    };
+  }, [plans, farmFilter, seasonFilter, pivots]);
 
   // Altura dinâmica de linha para preencher o espaço vertical quando houver poucos pivôs
   const ROW_HEIGHT = useMemo(() => {
     const count = pivotGroups.length;
     if (count <= 2) return isDesktop ? 104 : 88;
     if (count <= 4) return isDesktop ? 94 : 80;
-    if (count <= 6) return isDesktop ? 82 : 72;
-    return 62;
+    if (count <= 6) return isDesktop ? 84 : 76;
+    return 68;
   }, [pivotGroups.length, isDesktop]);
 
   const BAR_HEIGHT = useMemo(() => {
     if (ROW_HEIGHT >= 80) return 46;
     if (ROW_HEIGHT >= 72) return 42;
-    return 38;
+    return 40;
   }, [ROW_HEIGHT]);
 
   // Métricas operacionais para preenchimento de tela no Cockpit
@@ -557,16 +934,36 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
             <View style={styles.screenIconBox}>
               <CalendarDays size={20} color="#10b981" />
             </View>
-            <View>
-              <Text style={styles.screenTitle}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.screenTitle} numberOfLines={1}>
                 {viewMode === "GANTT" ? "Cockpit de Pivôs" : "Planejamento de Cultivo"}
               </Text>
-              <Text style={styles.screenSubtitle}>
+              <Text style={styles.screenSubtitle} numberOfLines={1}>
                 {viewMode === "GANTT"
                   ? `${pivotGroups.length} unidade(s) monitorada(s)`
                   : `${filteredPlans.length} plano(s) cadastrado(s)`}
               </Text>
             </View>
+          </View>
+
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.refreshButton}
+              onPress={handleRefresh}
+              disabled={loading}
+              activeOpacity={0.7}
+            >
+              <RefreshCw size={16} color="#64748b" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.createButton}
+              onPress={handleOpenCreatePlan}
+              activeOpacity={0.8}
+            >
+              <Plus size={16} color="#ffffff" />
+              <Text style={styles.createButtonText}>Novo</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -686,7 +1083,8 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
               <View style={[styles.topStickyHeaderContainer, { height: HEADER_HEIGHT }]}>
                 {/* Célula de canto: Coluna de Atividades Fixa */}
                 <View style={[styles.pinnedCornerCell, { width: leftColWidth, height: HEADER_HEIGHT }]}>
-                  <Text style={styles.pinnedCornerTitle}>PIVÔ / ÁREA</Text>
+                  <Text style={styles.pinnedCornerTitle} numberOfLines={1}>UNIDADE</Text>
+                  <Text style={styles.pinnedCornerSubtitle} numberOfLines={1}>TALHÃO / HA</Text>
                 </View>
 
                 {/* Régua de datas rolável horizontalmente */}
@@ -753,26 +1151,50 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
                 <View style={{ flexDirection: "row" }}>
                   {/* COLUNA FIXA DE ATIVIDADES: FICA PRESA À ESQUERDA NO HORIZONTAL */}
                   <View style={[styles.pinnedActivitiesCol, { width: leftColWidth }]}>
-                    {pivotGroups.map((group) => (
-                      <View key={group.pivoId} style={[styles.leftPivotCell, { height: ROW_HEIGHT }]}>
-                        <View style={styles.leftPivotCodeRow}>
-                          <Text style={styles.leftPivotCode} numberOfLines={1}>
-                            {group.codigo}
-                          </Text>
-                          {isDesktop && group.areaHa > 0 && (
-                            <View style={styles.areaBadge}>
-                              <Text style={styles.areaBadgeText}>{Math.round(group.areaHa)} ha</Text>
-                            </View>
-                          )}
+                    {farmGroups.map((fg) => (
+                      <View key={fg.farmId}>
+                        {/* Header da Fazenda na Coluna Esquerda: Marcador com Ícone */}
+                        <View style={[styles.farmHeaderLeft, { height: FARM_HEADER_HEIGHT }]}>
+                          <Building2 size={13} color="#1b7d52" style={{ flexShrink: 0 }} />
+                          <Text style={styles.farmHeaderLeftTag}>FAZ</Text>
                         </View>
-                        <Text style={styles.leftPivotFarm} numberOfLines={1}>
-                          {group.fazendaNome}
-                        </Text>
-                        {!isDesktop && group.areaHa > 0 && (
-                          <Text style={styles.leftPivotAreaMini} numberOfLines={1}>
-                            {Math.round(group.areaHa)} ha
-                          </Text>
-                        )}
+
+                        {/* Pivôs e Talhões da Fazenda */}
+                        {fg.pivots.map((group) => {
+                          const talhaoDisplay =
+                            group.talhaoNome && group.talhaoNome.trim().toUpperCase() !== group.codigo.trim().toUpperCase()
+                              ? group.talhaoNome
+                              : "";
+
+                          const formattedTalhao = talhaoDisplay
+                            ? talhaoDisplay.toLowerCase().includes("talh") || talhaoDisplay.toLowerCase().includes("piv")
+                              ? talhaoDisplay
+                              : /^\d+$/.test(talhaoDisplay)
+                              ? `Talhão ${talhaoDisplay}`
+                              : talhaoDisplay
+                            : "";
+
+                          return (
+                            <View key={group.pivoId} style={[styles.leftPivotCell, { height: ROW_HEIGHT }]}>
+                              <View style={styles.leftPivotCodeRow}>
+                                <View style={styles.pivotDot} />
+                                <Text style={styles.leftPivotCode} numberOfLines={1}>
+                                  {group.codigo}
+                                </Text>
+                              </View>
+                              {Boolean(formattedTalhao) ? (
+                                <Text style={styles.leftPivotTalhao} numberOfLines={1}>
+                                  {formattedTalhao}
+                                </Text>
+                              ) : null}
+                              {group.areaHa > 0 ? (
+                                <Text style={styles.leftPivotArea} numberOfLines={1}>
+                                  {Number(group.areaHa).toFixed(1)} ha
+                                </Text>
+                              ) : null}
+                            </View>
+                          );
+                        })}
                       </View>
                     ))}
                   </View>
@@ -794,149 +1216,267 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
                     style={{ flex: 1 }}
                   >
                     <View style={{ width: totalTimelineWidth }}>
-                      {pivotGroups.map((group) => (
-                        <View key={group.pivoId} style={[styles.timelineTrackRow, { height: ROW_HEIGHT }]}>
-                          {/* Grade de fundo sincronizada com as colunas */}
-                          {timelineCols.map((col, idx) => (
-                            <View
-                              key={col.key || idx}
-                              pointerEvents="none"
-                              style={[
-                                styles.timelineGridLine,
-                                {
-                                  left: col.left,
-                                  width: col.width,
-                                  backgroundColor: col.isWeekend ? "#f8fafc" : "transparent",
-                                },
-                              ]}
-                            />
-                          ))}
-
-                          {/* Marcador vertical de hoje */}
-                          {todayOffset != null && (
-                            <View pointerEvents="none" style={[styles.todayVerticalLine, { left: todayOffset }]} />
-                          )}
-
-                          {/* 1. Faixas de Período Livre Entre Cultivos (com largura mínima de 58px para nunca cortar o texto) */}
-                          {group.freeIntervals.map((fp) => {
-                            const pos = getPosition(fp.start, fp.end);
-                            if (!pos) return null;
-                            const pillWidth = Math.max(pos.width, 58);
-                            const pillLeft = pos.left + (pos.width - pillWidth) / 2;
-                            return (
-                              <View
-                                key={fp.id}
-                                style={[
-                                  styles.ganttFreeInterval,
-                                  { left: pillLeft, width: pillWidth },
-                                ]}
-                              >
-                                <Text style={styles.ganttFreeText} numberOfLines={1}>
-                                  ⏱️ {fp.dias}d
-                                </Text>
+                      {farmGroups.map((fg) => (
+                        <View key={fg.farmId}>
+                          {/* Header da Fazenda na Trilha Temporal: ocupa a linha inteira sem limites à esquerda */}
+                          <View style={[styles.farmHeaderTrack, { height: FARM_HEADER_HEIGHT, width: totalTimelineWidth }]}>
+                            <Text style={styles.farmHeaderTrackName} numberOfLines={1}>
+                              {fg.farmNome}
+                            </Text>
+                            {fg.filial ? (
+                              <View style={styles.farmFilialBadge}>
+                                <Text style={styles.farmFilialText}>Filial {fg.filial}</Text>
                               </View>
-                            );
-                          })}
+                            ) : null}
+                            <Text style={styles.farmHeaderStats}>
+                              · {fg.pivots.length} {fg.pivots.length === 1 ? "unidade" : "unidades"} · {Math.round(fg.totalAreaHa)} ha
+                            </Text>
+                          </View>
 
-                          {/* 2. Faixas de Conflito de Sobreposição */}
-                          {group.conflicts.map((conf) => {
-                            const pos = getPosition(conf.start, conf.end);
-                            if (!pos) return null;
-                            const confWidth = Math.max(pos.width, 64);
-                            const confLeft = pos.left + (pos.width - confWidth) / 2;
-                            return (
-                              <View
-                                key={conf.id}
-                                style={[
-                                  styles.ganttConflictInterval,
-                                  { left: confLeft, width: confWidth },
-                                ]}
-                              >
-                                <Text style={styles.ganttConflictText} numberOfLines={1}>
-                                  ⚠️ {conf.dias_sobreposicao}d
-                                </Text>
-                              </View>
-                            );
-                          })}
+                          {/* Linhas de cada Pivô */}
+                          {fg.pivots.map((group) => (
+                            <View key={group.pivoId} style={[styles.timelineTrackRow, { height: ROW_HEIGHT }]}>
+                              {/* Grade de fundo sincronizada com as colunas */}
+                              {timelineCols.map((col, idx) => (
+                                <View
+                                  key={col.key || idx}
+                                  pointerEvents="none"
+                                  style={[
+                                    styles.timelineGridLine,
+                                    {
+                                      left: col.left,
+                                      width: col.width,
+                                      backgroundColor: col.isWeekend ? "#f8fafc" : "transparent",
+                                    },
+                                  ]}
+                                />
+                              ))}
 
-                          {/* 3. Barras dos Cultivos Agrícolas */}
-                          {group.plans.map((p) => {
-                            const pos = getPosition(p.data_plantio, p.data_colheita_prevista);
-                            if (!pos) return null;
-                            const colors = getCropColors(p.cultura_nome);
+                              {/* Marcador vertical de hoje */}
+                              {todayOffset != null && (
+                                <View pointerEvents="none" style={[styles.todayVerticalLine, { left: todayOffset }]} />
+                              )}
 
-                            return (
-                              <TouchableOpacity
-                                key={p.id}
-                                style={[
-                                  styles.ganttCropBar,
-                                  {
-                                    left: pos.left,
-                                    width: pos.width,
-                                    height: BAR_HEIGHT,
-                                    backgroundColor: colors.bg,
-                                    borderColor: colors.border,
-                                  },
-                                ]}
-                                onPress={() => setSelectedPlan(p)}
-                                activeOpacity={0.75}
-                                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-                              >
-                                <View style={styles.ganttBarInner}>
-                                  <View style={styles.ganttBarHeader}>
-                                    <View style={[styles.cropDotTiny, { backgroundColor: colors.border }]} />
-                                    <Text style={[styles.ganttBarCropName, { color: colors.text }]} numberOfLines={1}>
-                                      {p.cultura_nome}
+                              {/* 1. Faixas de Período Livre Entre Cultivos */}
+                              {group.freeIntervals.map((fp) => {
+                                const pos = getPosition(fp.start, fp.end);
+                                if (!pos) return null;
+                                const pillWidth = Math.max(pos.width, 56);
+                                const pillLeft = pos.left + (pos.width - pillWidth) / 2;
+                                return (
+                                  <View
+                                    key={fp.id}
+                                    style={[
+                                      styles.ganttFreeInterval,
+                                      { left: pillLeft, width: pillWidth },
+                                    ]}
+                                  >
+                                    <Text style={styles.ganttFreeText} numberOfLines={1}>
+                                      ⏱️ {fp.dias}d
                                     </Text>
-                                    {p.data_plantio_real && (
-                                      <Text style={styles.ganttRealCheck}>✓</Text>
-                                    )}
                                   </View>
-                                  <Text style={[styles.ganttBarDuration, { color: colors.text }]} numberOfLines={1}>
-                                    {pos.days}d {pos.width > 75 ? `• ${formatShortMonth(p.data_plantio)}` : ""}
-                                  </Text>
-                                </View>
-                              </TouchableOpacity>
-                            );
-                          })}
+                                );
+                              })}
+
+                              {/* 2. Faixas de Conflito de Sobreposição */}
+                              {group.conflicts.map((conf) => {
+                                const pos = getPosition(conf.start, conf.end);
+                                if (!pos) return null;
+                                const confWidth = Math.max(pos.width, 64);
+                                const confLeft = pos.left + (pos.width - confWidth) / 2;
+                                return (
+                                  <View
+                                    key={conf.id}
+                                    style={[
+                                      styles.ganttConflictInterval,
+                                      { left: confLeft, width: confWidth },
+                                    ]}
+                                  >
+                                    <Text style={styles.ganttConflictText} numberOfLines={1}>
+                                      ⚠️ {conf.dias_sobreposicao}d
+                                    </Text>
+                                  </View>
+                                );
+                              })}
+
+                              {/* 3. Barras dos Cultivos Agrícolas */}
+                              {group.plans.map((p) => {
+                                const pos = getPosition(p.data_plantio, p.data_colheita_prevista);
+                                if (!pos) return null;
+                                const colors = getCropColors(p.cultura_nome);
+
+                                return (
+                                  <TouchableOpacity
+                                    key={p.id}
+                                    style={[
+                                      styles.ganttCropBar,
+                                      {
+                                        left: pos.left,
+                                        width: pos.width,
+                                        height: BAR_HEIGHT,
+                                        backgroundColor: colors.bg,
+                                        borderColor: colors.border,
+                                      },
+                                    ]}
+                                    onPress={() => setSelectedPlan(p)}
+                                    activeOpacity={0.75}
+                                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                                  >
+                                    <View style={styles.ganttBarInner}>
+                                      <View style={styles.ganttBarHeader}>
+                                        <View style={[styles.cropDotTiny, { backgroundColor: colors.border }]} />
+                                        <Text style={[styles.ganttBarCropName, { color: colors.text }]} numberOfLines={1}>
+                                          {p.cultura_nome}
+                                        </Text>
+                                        {p.data_plantio_real && (
+                                          <Text style={styles.ganttRealCheck}>✓</Text>
+                                        )}
+                                      </View>
+                                      <Text style={[styles.ganttBarDuration, { color: colors.text }]} numberOfLines={1}>
+                                        {pos.days}d {pos.width > 75 ? `• ${formatShortMonth(p.data_plantio)}` : ""}
+                                      </Text>
+                                    </View>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                            </View>
+                          ))}
                         </View>
                       ))}
                     </View>
                   </ScrollView>
                 </View>
 
-                {/* PAINEL OPERACIONAL INFERIOR: PREENCHE O ESPAÇO COM MÉTRICAS ÚTEIS */}
-                <View style={styles.cockpitSummarySection}>
-                  <View style={styles.summaryTitleRow}>
-                    <Text style={styles.summarySectionTitle}>Resumo Operacional</Text>
-                    <Text style={styles.summarySectionSub}>Visão geral dos cultivos e áreas</Text>
-                  </View>
-
-                  <View style={styles.summaryCardsGrid}>
-                    <View style={styles.summaryKpiCard}>
-                      <Text style={styles.summaryKpiValue}>{pivotGroups.length}</Text>
-                      <Text style={styles.summaryKpiLabel}>Pivôs Ativos</Text>
-                    </View>
-
-                    <View style={styles.summaryKpiCard}>
-                      <Text style={[styles.summaryKpiValue, { color: "#059669" }]}>
-                        {Math.round(totalPlannedArea)} <Text style={styles.summaryKpiUnit}>ha</Text>
-                      </Text>
-                      <Text style={styles.summaryKpiLabel}>Área Total</Text>
-                    </View>
-
-                    <View style={styles.summaryKpiCard}>
-                      <Text style={[styles.summaryKpiValue, { color: "#2563eb" }]}>{activePlansCount}</Text>
-                      <Text style={styles.summaryKpiLabel}>Cultivos</Text>
-                    </View>
-
-                    <View style={styles.summaryKpiCard}>
-                      <Text style={[styles.summaryKpiValue, { color: totalFreeIntervalsCount > 0 ? "#d97706" : "#64748b" }]}>
-                        {totalFreeIntervalsCount}
-                      </Text>
-                      <Text style={styles.summaryKpiLabel}>Janelas Livres</Text>
+                {/* =========================================================================
+                    INDICADORES DE PLANEJAMENTO AGRÍCOLA (MOBILE)
+                    IDÊNTICO AO NAVEGADOR COM ADAPTAÇÃO PARA TOUCH SCREEN
+                   ========================================================================= */}
+                <View style={styles.mobileIndicatorsCard}>
+                  <View style={styles.indicatorsHeaderRow}>
+                    <View style={styles.indicatorsTitleGroup}>
+                      <View style={styles.indicatorsIconBadge}>
+                        <BarChart3 size={15} color="#10b981" />
+                      </View>
+                      <View>
+                        <Text style={styles.indicatorsTitle}>Indicadores de Planejamento</Text>
+                        <Text style={styles.indicatorsSubtitle}>Métricas consolidadas de safra e ocupação</Text>
+                      </View>
                     </View>
                   </View>
+
+                  {/* Grid de 4 KPIs Principais */}
+                  <View style={styles.kpiGrid}>
+                    <View style={[styles.kpiCard, { borderLeftColor: "#10b981" }]}>
+                      <View style={styles.kpiCardHeader}>
+                        <Text style={styles.kpiCardLabel}>Área Total Planejada</Text>
+                        <Sprout size={13} color="#10b981" />
+                      </View>
+                      <Text style={styles.kpiCardValue}>
+                        {indicatorsData.totalArea.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}
+                        <Text style={styles.kpiCardUnit}> ha</Text>
+                      </Text>
+                    </View>
+
+                    <View style={[styles.kpiCard, { borderLeftColor: "#3b82f6" }]}>
+                      <View style={styles.kpiCardHeader}>
+                        <Text style={styles.kpiCardLabel}>Planos Cadastrados</Text>
+                        <Calendar size={13} color="#3b82f6" />
+                      </View>
+                      <Text style={styles.kpiCardValue}>
+                        {indicatorsData.totalPlans}
+                        <Text style={styles.kpiCardUnit}> planos</Text>
+                      </Text>
+                    </View>
+
+                    <View style={[styles.kpiCard, { borderLeftColor: "#06b6d4" }]}>
+                      <View style={styles.kpiCardHeader}>
+                        <Text style={styles.kpiCardLabel}>Ocupação dos Pivôs</Text>
+                        <CircleDot size={13} color="#06b6d4" />
+                      </View>
+                      <Text style={styles.kpiCardValue}>
+                        {indicatorsData.occupiedCount}/{indicatorsData.totalPivots}
+                        <Text style={styles.kpiCardUnit}> ({indicatorsData.occupancyRate}%)</Text>
+                      </Text>
+                    </View>
+
+                    <View style={[styles.kpiCard, { borderLeftColor: "#f59e0b" }]}>
+                      <View style={styles.kpiCardHeader}>
+                        <Text style={styles.kpiCardLabel}>Culturas Ativas</Text>
+                        <Layers size={13} color="#f59e0b" />
+                      </View>
+                      <Text style={styles.kpiCardValue}>
+                        {indicatorsData.culturesList.length}
+                        <Text style={styles.kpiCardUnit}> espécies</Text>
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Distribuição por Status */}
+                  <View style={styles.statusBreakdownContainer}>
+                    <Text style={styles.breakdownSectionTitle}>Planos por Status</Text>
+                    <View style={styles.statusChipsRow}>
+                      <View style={[styles.statusMiniBadge, { backgroundColor: "#eff6ff", borderColor: "#bfdbfe" }]}>
+                        <View style={[styles.statusMiniDot, { backgroundColor: "#3b82f6" }]} />
+                        <Text style={[styles.statusMiniText, { color: "#1e40af" }]}>
+                          Planejado: {indicatorsData.statusCounts.PLANEJADO}
+                        </Text>
+                      </View>
+
+                      <View style={[styles.statusMiniBadge, { backgroundColor: "#ecfdf5", borderColor: "#a7f3d0" }]}>
+                        <View style={[styles.statusMiniDot, { backgroundColor: "#10b981" }]} />
+                        <Text style={[styles.statusMiniText, { color: "#065f46" }]}>
+                          Em Curso: {indicatorsData.statusCounts.EM_ANDAMENTO}
+                        </Text>
+                      </View>
+
+                      <View style={[styles.statusMiniBadge, { backgroundColor: "#faf5ff", borderColor: "#e9d5ff" }]}>
+                        <View style={[styles.statusMiniDot, { backgroundColor: "#a855f7" }]} />
+                        <Text style={[styles.statusMiniText, { color: "#6b21a8" }]}>
+                          Concluído: {indicatorsData.statusCounts.CONCLUIDO}
+                        </Text>
+                      </View>
+
+                      {indicatorsData.statusCounts.RASCUNHO > 0 && (
+                        <View style={[styles.statusMiniBadge, { backgroundColor: "#f8fafc", borderColor: "#cbd5e1" }]}>
+                          <View style={[styles.statusMiniDot, { backgroundColor: "#94a3b8" }]} />
+                          <Text style={[styles.statusMiniText, { color: "#475569" }]}>
+                            Rascunho: {indicatorsData.statusCounts.RASCUNHO}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+
+                  {/* Distribuição por Cultura */}
+                  {indicatorsData.culturesList.length > 0 && (
+                    <View style={styles.cropsDistributionContainer}>
+                      <Text style={styles.breakdownSectionTitle}>Distribuição por Cultura</Text>
+                      <View style={styles.cropsList}>
+                        {indicatorsData.culturesList.map((c) => {
+                          const cropColors = getCropColors(c.name);
+                          return (
+                            <View key={c.name} style={styles.cropMetricRow}>
+                              <View style={styles.cropMetricInfo}>
+                                <View style={[styles.cropMetricDot, { backgroundColor: cropColors.border }]} />
+                                <Text style={styles.cropMetricName} numberOfLines={1}>{c.name}</Text>
+                              </View>
+                              <View style={styles.cropMetricBarTrack}>
+                                <View
+                                  style={[
+                                    styles.cropMetricBarFill,
+                                    { width: `${Math.max(c.percent, 4)}%`, backgroundColor: cropColors.border },
+                                  ]}
+                                />
+                              </View>
+                              <Text style={styles.cropMetricPercent}>
+                                {c.area.toFixed(0)} ha ({c.percent}%)
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
                 </View>
               </ScrollView>
             </View>
@@ -1219,6 +1759,13 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
                         <Text style={styles.actionBtnText}>✕ Cancelar Planejamento</Text>
                       </TouchableOpacity>
                     )}
+
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: "#ef4444", marginTop: 8 }]}
+                      onPress={() => handleDeletePlan(selectedPlan.id)}
+                    >
+                      <Text style={styles.actionBtnText}>🗑️ Excluir Plano de Cultivo</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
               </ScrollView>
@@ -1230,6 +1777,220 @@ export function PlanningScreen({ onOpenSync, userRole = "OPERADOR", initialViewM
           </View>
         </Modal>
       )}
+
+      {/* 4. Modal de Cadastro de Novo Plano de Cultivo */}
+      <Modal
+        visible={isCreateModalOpen}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setIsCreateModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, isDesktop && styles.modalCardDesktop]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleGroup}>
+                <View style={styles.modalIconBox}>
+                  <CalendarDays size={20} color="#10b981" />
+                </View>
+                <View>
+                  <Text style={styles.modalTitle}>Novo Plano de Cultivo</Text>
+                  <Text style={styles.modalSubtitle}>Planeje o ciclo agrícola no pivô</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseButtonSimple}
+                onPress={() => setIsCreateModalOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={20} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+
+            {modalPlanError && (
+              <View style={styles.errorBanner}>
+                <AlertCircle size={16} color="#ef4444" />
+                <Text style={styles.errorBannerText}>{modalPlanError}</Text>
+              </View>
+            )}
+
+            <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
+              {/* Safra */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Safra / Ciclo Agrícola *</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerOptionsContainer}>
+                  {seasons.map((s) => (
+                    <TouchableOpacity
+                      key={s.id}
+                      style={[styles.pickerOptionPill, formSafraId === s.id && styles.pickerOptionPillActive]}
+                      onPress={() => setFormSafraId(s.id)}
+                    >
+                      <Text style={[styles.pickerOptionPillText, formSafraId === s.id && styles.pickerOptionPillTextActive]}>
+                        {s.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Fazenda */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Fazenda *</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerOptionsContainer}>
+                  {farms.map((f) => (
+                    <TouchableOpacity
+                      key={f.id}
+                      style={[styles.pickerOptionPill, formFazendaId === f.id && styles.pickerOptionPillActive]}
+                      onPress={() => handleSelectFarmInModal(f.id)}
+                    >
+                      <Text style={[styles.pickerOptionPillText, formFazendaId === f.id && styles.pickerOptionPillTextActive]}>
+                        {f.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Pivô */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Pivô Central *</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerOptionsContainer}>
+                  {pivots
+                    .filter((p) => {
+                      if (!formFazendaId) return true;
+                      const fObj = farms.find((f) => f.id === formFazendaId);
+                      return p.fazenda_nome === fObj?.nome;
+                    })
+                    .map((p) => (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[styles.pickerOptionPill, formPivoId === p.id && styles.pickerOptionPillActive]}
+                        onPress={() => handleSelectPivotInModal(p.id)}
+                      >
+                        <Text style={[styles.pickerOptionPillText, formPivoId === p.id && styles.pickerOptionPillTextActive]}>
+                          {p.nome || p.codigo} ({Number(p.area_irrigada_ha || 0).toFixed(0)} ha)
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                </ScrollView>
+              </View>
+
+              {/* Cultura */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Cultura Agrícola *</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pickerOptionsContainer}>
+                  {crops.map((c) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[styles.pickerOptionPill, formCulturaId === c.id && styles.pickerOptionPillActive]}
+                      onPress={() => setFormCulturaId(c.id)}
+                    >
+                      <Text style={[styles.pickerOptionPillText, formCulturaId === c.id && styles.pickerOptionPillTextActive]}>
+                        {c.descricao}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+
+              {/* Datas de Plantio e Colheita */}
+              <View style={styles.rowTwoCols}>
+                <View style={[styles.inputGroup, { flex: 1, marginRight: 8 }]}>
+                  <Text style={styles.inputLabel}>Data de Plantio *</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="AAAA-MM-DD"
+                    placeholderTextColor="#94a3b8"
+                    value={formDataPlantio}
+                    onChangeText={setFormDataPlantio}
+                    maxLength={10}
+                  />
+                  <Text style={styles.inputHelp}>AAAA-MM-DD</Text>
+                </View>
+
+                <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
+                  <Text style={styles.inputLabel}>Colheita Prevista *</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="AAAA-MM-DD"
+                    placeholderTextColor="#94a3b8"
+                    value={formDataColheita}
+                    onChangeText={setFormDataColheita}
+                    maxLength={10}
+                  />
+                  <Text style={styles.inputHelp}>AAAA-MM-DD</Text>
+                </View>
+              </View>
+
+              {/* Área (ha) e Lâmina (mm) */}
+              <View style={styles.rowTwoCols}>
+                <View style={[styles.inputGroup, { flex: 1, marginRight: 8 }]}>
+                  <Text style={styles.inputLabel}>Área Planejada (ha) *</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ex: 100"
+                    placeholderTextColor="#94a3b8"
+                    value={formAreaHa}
+                    onChangeText={setFormAreaHa}
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
+                  <Text style={styles.inputLabel}>Lâmina Prevista (mm)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ex: 450"
+                    placeholderTextColor="#94a3b8"
+                    value={formLaminaMm}
+                    onChangeText={setFormLaminaMm}
+                    keyboardType="numeric"
+                  />
+                </View>
+              </View>
+
+              {/* Status */}
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Status Inicial</Text>
+                <View style={styles.pickerOptionsContainer}>
+                  {(["PLANEJADO", "RASCUNHO"] as const).map((st) => (
+                    <TouchableOpacity
+                      key={st}
+                      style={[styles.pickerOptionPill, formStatus === st && styles.pickerOptionPillActive]}
+                      onPress={() => setFormStatus(st)}
+                    >
+                      <Text style={[styles.pickerOptionPillText, formStatus === st && styles.pickerOptionPillTextActive]}>
+                        {st === "PLANEJADO" ? "Planejado" : "Rascunho"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => setIsCreateModalOpen(false)}
+                disabled={isSubmittingPlan}
+              >
+                <Text style={styles.modalCancelButtonText}>Cancelar</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.modalSubmitButton}
+                onPress={handleSavePlan}
+                disabled={isSubmittingPlan}
+              >
+                {isSubmittingPlan ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.modalSubmitButtonText}>Cadastrar Plano</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1253,14 +2014,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   screenTitleGroup: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
+    marginRight: 6,
   },
   screenIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 8,
     backgroundColor: "#ecfdf5",
     borderWidth: 1,
     borderColor: "#bbf7d0",
@@ -1268,7 +2031,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   screenTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "800",
     color: "#0f172a",
     letterSpacing: -0.3,
@@ -1276,8 +2039,44 @@ const styles = StyleSheet.create({
   screenSubtitle: {
     fontSize: 11,
     color: "#64748b",
-    marginTop: 2,
+    marginTop: 1,
     fontWeight: "500",
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  refreshButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  createButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#1b7d52",
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+    flexShrink: 0,
+  },
+  createButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
   },
 
   // Barra de Controles do Cronograma (Navegação & Escala)
@@ -1418,15 +2217,21 @@ const styles = StyleSheet.create({
   pinnedCornerCell: {
     backgroundColor: "#f8fafc",
     justifyContent: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderRightWidth: 1,
     borderRightColor: "#cbd5e1",
   },
   pinnedCornerTitle: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: "800",
-    color: "#475569",
-    letterSpacing: 0.4,
+    color: "#334155",
+    letterSpacing: 0.3,
+  },
+  pinnedCornerSubtitle: {
+    fontSize: 7.5,
+    fontWeight: "700",
+    color: "#94a3b8",
+    marginTop: 1,
   },
   timelineColHeader: {
     justifyContent: "center",
@@ -1476,44 +2281,99 @@ const styles = StyleSheet.create({
     borderRightColor: "#cbd5e1",
     zIndex: 5,
   },
+  farmHeaderLeft: {
+    backgroundColor: "#f8fafc",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e2e8f0",
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+    borderRightWidth: 0,
+  },
+  farmHeaderLeftTag: {
+    fontSize: 8.5,
+    fontWeight: "800",
+    color: "#166534",
+    textTransform: "uppercase",
+    letterSpacing: 0.2,
+  },
+  farmHeaderTrack: {
+    backgroundColor: "#f8fafc",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingLeft: 6,
+    paddingRight: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e2e8f0",
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+    borderLeftWidth: 0,
+  },
+  farmHeaderTrackName: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#0f172a",
+    textTransform: "uppercase",
+    letterSpacing: 0.2,
+  },
+  farmFilialBadge: {
+    backgroundColor: "#e2e8f0",
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+  },
+  farmFilialText: {
+    fontSize: 8.5,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  farmHeaderStats: {
+    fontSize: 9.5,
+    fontWeight: "600",
+    color: "#64748b",
+  },
   leftPivotCell: {
     justifyContent: "center",
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderBottomWidth: 1,
     borderBottomColor: "#f1f5f9",
+    backgroundColor: "#ffffff",
   },
   leftPivotCodeRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: 4,
   },
+  pivotDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: "#10b981",
+  },
   leftPivotCode: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "800",
     color: "#0f172a",
+    flexShrink: 1,
   },
-  areaBadge: {
-    backgroundColor: "#f1f5f9",
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  areaBadgeText: {
+  leftPivotTalhao: {
     fontSize: 9,
-    fontWeight: "600",
-    color: "#64748b",
-  },
-  leftPivotFarm: {
-    fontSize: 10,
-    color: "#64748b",
+    fontWeight: "700",
+    color: "#475569",
     marginTop: 1,
+    paddingLeft: 9,
   },
-  leftPivotAreaMini: {
+  leftPivotArea: {
     fontSize: 9,
     fontWeight: "600",
     color: "#059669",
     marginTop: 1,
+    paddingLeft: 9,
   },
   timelineTrackRow: {
     position: "relative",
@@ -1619,71 +2479,173 @@ const styles = StyleSheet.create({
     color: "#b91c1c",
   },
 
-  // Painel de Resumo Operacional abaixo do Gantt
-  cockpitSummarySection: {
+  // Indicadores de Planejamento (Mobile)
+  mobileIndicatorsCard: {
     backgroundColor: "#ffffff",
     marginHorizontal: 12,
     marginTop: 14,
     marginBottom: 20,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: "#e2e8f0",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+    elevation: 2,
   },
-  summaryTitleRow: {
+  indicatorsHeaderRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 10,
+    justifyContent: "space-between",
+    marginBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: "#f1f5f9",
     paddingBottom: 8,
   },
-  summarySectionTitle: {
+  indicatorsTitleGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  indicatorsIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    backgroundColor: "#ecfdf5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  indicatorsTitle: {
     fontSize: 13,
     fontWeight: "800",
     color: "#0f172a",
   },
-  summarySectionSub: {
+  indicatorsSubtitle: {
     fontSize: 10,
     color: "#64748b",
   },
-  summaryCardsGrid: {
+  kpiGrid: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 8,
   },
-  summaryKpiCard: {
-    flex: 1,
+  kpiCard: {
+    flexBasis: "48%",
+    flexGrow: 1,
     backgroundColor: "#f8fafc",
-    borderRadius: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    alignItems: "center",
+    borderRadius: 10,
+    padding: 10,
+    borderLeftWidth: 3,
     borderWidth: 1,
-    borderColor: "#f1f5f9",
+    borderColor: "#e2e8f0",
   },
-  summaryKpiValue: {
+  kpiCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  kpiCardLabel: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#64748b",
+    textTransform: "uppercase",
+    letterSpacing: 0.2,
+  },
+  kpiCardValue: {
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "900",
     color: "#0f172a",
   },
-  summaryKpiUnit: {
+  kpiCardUnit: {
     fontSize: 10,
     fontWeight: "600",
     color: "#64748b",
   },
-  summaryKpiLabel: {
+  statusBreakdownContainer: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#f1f5f9",
+  },
+  breakdownSectionTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#334155",
+    marginBottom: 6,
+  },
+  statusChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  statusMiniBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  statusMiniDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusMiniText: {
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  cropsDistributionContainer: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#f1f5f9",
+  },
+  cropsList: {
+    gap: 6,
+  },
+  cropMetricRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  cropMetricInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    width: 80,
+  },
+  cropMetricDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  cropMetricName: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  cropMetricBarTrack: {
+    flex: 1,
+    height: 6,
+    backgroundColor: "#f1f5f9",
+    borderRadius: 3,
+    overflow: "hidden",
+  },
+  cropMetricBarFill: {
+    height: "100%",
+    borderRadius: 3,
+  },
+  cropMetricPercent: {
     fontSize: 9,
+    fontWeight: "600",
     color: "#64748b",
-    marginTop: 2,
-    fontWeight: "500",
-    textAlign: "center",
+    width: 78,
+    textAlign: "right",
   },
 
   // Legenda
@@ -2071,5 +3033,152 @@ const styles = StyleSheet.create({
     color: "#64748b",
     textAlign: "center",
     maxWidth: 280,
+  },
+  modalCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 16,
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "85%",
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  modalCardDesktop: {
+    maxWidth: 520,
+  },
+  modalTitleGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  modalIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: "#ecfdf5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalCloseButtonSimple: {
+    padding: 4,
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#fef2f2",
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 8,
+  },
+  errorBannerText: {
+    color: "#b91c1c",
+    fontSize: 12,
+    fontWeight: "600",
+    flex: 1,
+  },
+  modalBody: {
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+  },
+  inputGroup: {
+    marginBottom: 16,
+  },
+  rowTwoCols: {
+    flexDirection: "row",
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#334155",
+    marginBottom: 6,
+  },
+  input: {
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    height: 44,
+    fontSize: 13,
+    color: "#0f172a",
+  },
+  inputHelp: {
+    fontSize: 11,
+    color: "#94a3b8",
+    marginTop: 4,
+  },
+  pickerOptionsContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  pickerOptionPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+  },
+  pickerOptionPillActive: {
+    backgroundColor: "#ecfdf5",
+    borderColor: "#10b981",
+  },
+  pickerOptionPillText: {
+    fontSize: 12,
+    color: "#475569",
+    fontWeight: "600",
+  },
+  pickerOptionPillTextActive: {
+    color: "#065f46",
+    fontWeight: "700",
+  },
+  modalFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: "#e2e8f0",
+    backgroundColor: "#f8fafc",
+  },
+  modalCancelButton: {
+    paddingHorizontal: 16,
+    height: 38,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+  },
+  modalCancelButtonText: {
+    color: "#475569",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  modalSubmitButton: {
+    paddingHorizontal: 16,
+    height: 38,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#1b7d52",
+  },
+  modalSubmitButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
   },
 });

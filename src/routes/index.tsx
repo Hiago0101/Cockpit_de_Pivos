@@ -1,7 +1,19 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { CircleGauge, Building2, Sprout, ArrowRight, Layers, BarChart3, CalendarDays } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState, useMemo } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import {
+  LayoutDashboard,
+  CalendarDays,
+  BarChart3,
+  AlertTriangle,
+} from "lucide-react";
 import { PivotPlanningGantt } from "@/components/planejamento/PivotPlanningGantt";
+import { PlanningIndicators } from "@/components/planejamento/PlanningIndicators";
+import { PlanningAlertsView } from "@/components/planejamento/PlanningAlertsView";
+import { PivotGeoMap } from "@/components/mapa/PivotGeoMap";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { api } from "@/services/api";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -17,40 +29,117 @@ export const Route = createFileRoute("/")({
   component: CockpitPage,
 });
 
+function getTodayIso(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function CockpitPage() {
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const [activeTab, setActiveTab] = useState<string>("cronograma");
+  const [referenceDate, setReferenceDate] = useState<string>(todayIso);
+
+  const { data: alertsData } = useQuery({
+    queryKey: ["plan-date-alerts"],
+    queryFn: () => api.getPlanDateAlerts(),
+  });
+  const totalAlerts = alertsData?.resumo?.total ?? 0;
+
+
+  const handleTabChange = (val: string) => {
+    setActiveTab(val);
+    if (val === "cronograma") {
+      // Dispara resize para revalidar tamanho das camadas do Leaflet
+      setTimeout(() => {
+        window.dispatchEvent(new Event("resize"));
+      }, 100);
+    }
+  };
+
   return (
-    <div className="flex-1 space-y-4 p-2 sm:p-4 lg:p-6 w-full">
+    <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
       {/* Cabeçalho */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-primary">Gestão Integrada</span>
-            <span className="inline-block size-1.5 rounded-full bg-primary" />
-            <span className="text-xs text-muted-foreground">Cockpit de Pivôs</span>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="grid size-11 place-items-center rounded-xl bg-primary/10 border border-primary/20 text-primary shadow-xs">
+            <LayoutDashboard className="size-5" />
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Cockpit Operacional
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Acompanhe o cronograma dinâmico de plantio dos pivôs, sequenciamento de culturas e disponibilidade hídrica.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button asChild variant="default" size="sm" className="gap-1.5 text-xs font-semibold shadow-sm">
-            <Link to="/planejamento">
-              <CalendarDays className="size-3.5" />
-              Módulo Planejamento (Cadastros)
-              <ArrowRight className="size-3 ml-1" />
-            </Link>
-          </Button>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Cockpit Operacional
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+              Acompanhe o cronograma dinâmico de plantio dos pivôs, mapa territorial georreferenciado e indicadores consolidados.
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Componente Dinâmico de Gantt no Cockpit: "Planejamento dos Pivôs" em tela cheia */}
-      <div className="w-full">
-        <PivotPlanningGantt showNewPlanButton={false} />
-      </div>
+      {/* Abas do Cockpit: "Cronograma & Mapa", "Indicadores" e "Alertas" */}
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <TabsList className="bg-muted/70 p-1 border border-border/50">
+            <TabsTrigger value="cronograma" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold">
+              <CalendarDays className="size-4" />
+              Cronograma & Mapa
+            </TabsTrigger>
+            <TabsTrigger value="indicadores" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold">
+              <BarChart3 className="size-4" />
+              Indicadores
+            </TabsTrigger>
+            <TabsTrigger value="alertas" className="flex items-center gap-2 px-4 py-2 text-sm font-semibold">
+              <AlertTriangle className="size-4" />
+              Alertas
+              {totalAlerts > 0 && (
+                <Badge
+                  variant="destructive"
+                  className="ml-0.5 h-5 min-w-5 px-1.5 text-[10px] font-bold"
+                >
+                  {totalAlerts}
+                </Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        {/* Aba 1: Cronograma (Gantt) + Mapa Geográfico Territorial de Pivôs logo abaixo */}
+        <TabsContent value="cronograma" className="space-y-6 focus-visible:outline-none">
+          {/* Componente Dinâmico de Gantt no Cockpit */}
+          <div className="w-full">
+            <PivotPlanningGantt
+              showNewPlanButton={false}
+              showRefreshButton={false}
+              referenceDate={referenceDate}
+              onReferenceDateChange={setReferenceDate}
+            />
+          </div>
+
+          {/* Mapa Territorial Geográfico dos Pivôs (Sincronizado com o Ciclo da Data de Referência) */}
+          <div className="w-full">
+            <PivotGeoMap
+              referenceDate={referenceDate}
+              onReferenceDateChange={setReferenceDate}
+            />
+          </div>
+        </TabsContent>
+
+        {/* Aba 2: Indicadores Agrícolas Separados */}
+        <TabsContent value="indicadores" className="space-y-6 focus-visible:outline-none">
+          <div className="w-full">
+            <PlanningIndicators />
+          </div>
+        </TabsContent>
+
+        {/* Aba 3: Alertas de Datas (Falta de Previsão de Colheita / Datas Reais Pendentes) */}
+        <TabsContent value="alertas" className="space-y-6 focus-visible:outline-none">
+          <div className="w-full">
+            <PlanningAlertsView />
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

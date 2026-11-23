@@ -2,22 +2,30 @@ import {
   Building2,
   Calendar,
   CalendarDays,
+  CalendarRange,
   CircleGauge,
   Grid3x3,
+  Layers,
   Leaf,
   Settings,
   Sprout,
+  Dna,
+  Handshake,
   type LucideIcon,
 } from "lucide-react";
 
 export type AppPath =
   | "/"
+  | "/planejamento"
+  | "/ciclos"
   | "/safras"
   | "/fazendas"
   | "/talhoes"
+  | "/pivos-talhao"
   | "/culturas"
+  | "/variedades"
+  | "/parceiros"
   | "/mapa"
-  | "/planejamento"
   | "/janelas-de-oportunidade"
   | "/calendario"
   | "/irrigacao"
@@ -38,10 +46,14 @@ export type NavigationItem = {
 export const primaryNavigation: NavigationItem[] = [
   { label: "Cockpit", path: "/", icon: CircleGauge, modulo: "cockpit" },
   { label: "Planejamento", path: "/planejamento", icon: CalendarDays, modulo: "planejamento" },
+  { label: "Ciclos", path: "/ciclos", icon: CalendarRange, modulo: "ciclos" },
   { label: "Safras", path: "/safras", icon: Calendar, modulo: "safras" },
   { label: "Fazendas", path: "/fazendas", icon: Building2, modulo: "fazendas" },
-  { label: "Talhões", path: "/talhoes", icon: Grid3x3, modulo: "talhoes" },
+  { label: "Talhão Físico", path: "/talhoes", icon: Grid3x3, modulo: "talhoes" },
+  { label: "Talhão", path: "/pivos-talhao", icon: Layers, modulo: "pivos_talhao" },
   { label: "Culturas", path: "/culturas", icon: Sprout, modulo: "culturas" },
+  { label: "Variedades", path: "/variedades", icon: Dna, modulo: "variedades" },
+  { label: "Parceiros", path: "/parceiros", icon: Handshake, modulo: "parceiros" },
 ];
 
 export const secondaryNavigation: NavigationItem[] = [

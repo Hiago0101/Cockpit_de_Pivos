@@ -27,7 +27,7 @@ class Fazenda(models.Model):
     nome = models.CharField(max_length=150)
     codigo = models.CharField(max_length=50, blank=True, default="")
     filial = models.CharField(max_length=6, blank=True, default="", help_text="Código da filial (máx 6 dígitos)")
-    id_pims = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no PIMS (opcional)")
+    id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no sistema externo (opcional)")
     municipio = models.CharField(max_length=100, blank=True, default="")
     uf = models.CharField(max_length=2, blank=True, default="")
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -62,8 +62,15 @@ class Talhao(models.Model):
     codigo = models.CharField(max_length=50)
     nome = models.CharField(max_length=100, blank=True, default="")
     descricao = models.CharField(max_length=255, blank=True, default="", help_text="Descrição do talhão")
-    id_pims = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no PIMS (opcional)")
+    id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no sistema externo (opcional)")
     area_ha = models.DecimalField(max_digits=8, decimal_places=2, default=0.0, blank=True)
+    # Georreferenciamento e KML
+    kml_nome = models.CharField(max_length=255, blank=True, default="", help_text="Nome do arquivo KML vinculado")
+    geojson_geometria = models.JSONField(null=True, blank=True, help_text="Geometria GeoJSON do polígono")
+    area_kml_ha = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text="Área em ha calculada a partir do KML")
+    centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    kml_conteudo = models.TextField(blank=True, default="", help_text="Conteúdo do arquivo KML")
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -77,8 +84,52 @@ class Talhao(models.Model):
     def save(self, *args, **kwargs):
         if self.codigo:
             self.codigo = self.codigo.strip().upper()
-        if self.id_pims:
-            self.id_pims = self.id_pims.strip()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+        if self.descricao and not self.nome:
+            self.nome = self.descricao[:100]
+        elif self.nome and not self.descricao:
+            self.descricao = self.nome
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        desc = self.descricao or self.nome or self.codigo
+        return f"{self.fazenda.nome} - {self.codigo} ({desc})"
+
+class PivoTalhao(models.Model):
+    """Subdivisão agronômica / partição de plantio do pivô (Pivô Talhão)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    fazenda = models.ForeignKey(Fazenda, on_delete=models.PROTECT, related_name="pivos_talhoes")
+    pivo_fisico = models.ForeignKey(Talhao, on_delete=models.SET_NULL, null=True, blank=True, related_name="pivos_talhoes", help_text="Pivô Físico associado (opcional)")
+    ciclo = models.ForeignKey("operations.Ciclo", on_delete=models.SET_NULL, null=True, blank=True, related_name="pivos_talhoes", help_text="Ciclo de produção agrícola vinculado ao talhão")
+    codigo = models.CharField(max_length=50, help_text="Código do talhão (ex: P1A, 01A)")
+    nome = models.CharField(max_length=100, blank=True, default="")
+    descricao = models.CharField(max_length=255, blank=True, default="", help_text="Descrição do pivô talhão (ex: PIVO 1A)")
+    id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no sistema externo")
+    id_externo_fisico = models.CharField(max_length=50, blank=True, default="", help_text="ID Externo do Pivô Físico")
+    area_ha = models.DecimalField(max_digits=10, decimal_places=2, default=0.0, blank=True)
+    # Georreferenciamento e KML
+    kml_nome = models.CharField(max_length=255, blank=True, default="", help_text="Nome do arquivo KML vinculado")
+    geojson_geometria = models.JSONField(null=True, blank=True, help_text="Geometria GeoJSON do polígono")
+    area_kml_ha = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text="Área em ha calculada a partir do KML")
+    centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    kml_conteudo = models.TextField(blank=True, default="", help_text="Conteúdo do arquivo KML")
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["fazenda", "codigo"]
+        unique_together = ("fazenda", "ciclo", "codigo")
+        verbose_name = "Pivô Talhão"
+        verbose_name_plural = "Pivôs Talhões"
+
+    def save(self, *args, **kwargs):
+        if self.codigo:
+            self.codigo = self.codigo.strip().upper()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
         if self.descricao and not self.nome:
             self.nome = self.descricao[:100]
         elif self.nome and not self.descricao:

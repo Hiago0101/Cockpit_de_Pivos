@@ -48,14 +48,14 @@ No diretório raiz da instalação do backend, copie `.env.example` para `.env` 
 # Configurações do Ambiente
 DEBUG=False
 SECRET_KEY=sua-chave-secreta-corporativa-gerada-aleatoriamente
-ALLOWED_HOSTS=cockpit.fazenda.local,192.168.1.100,localhost
+ALLOWED_HOSTS=cockpit.fazenda.local,192.168.1.100,localhost,10.10.0.100
 
 # Banco de Dados Microsoft SQL Server
 DB_ENGINE=mssql
 DB_NAME=CockpitPivosDB
 DB_USER=sa_cockpit
 DB_PASSWORD=SenhaForteCorporativa123!
-DB_HOST=192.168.1.10
+DB_HOST=10.10.0.100
 DB_PORT=1433
 DB_ODBC_DRIVER=ODBC Driver 18 for SQL Server
 

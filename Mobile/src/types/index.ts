@@ -22,6 +22,10 @@ export interface MobilePivot {
   tensao_eletrica_v: number;
   ultima_comunicacao: string;
   updated_at: string;
+  fazenda?: string;
+  talhao?: string | null;
+  talhao_codigo?: string;
+  talhao_nome?: string;
 }
 
 export interface MobileFarm {
@@ -47,10 +51,12 @@ export interface MobileCrop {
 
 export interface MobileSeason {
   id: string;
+  id_pims?: string;
   nome: string;
-  data_inicio: string;
-  data_fim: string;
-  status: "PLANEJAMENTO" | "EM_ANDAMENTO" | "ENCERRADA";
+  descricao?: string;
+  data_inicio?: string | null;
+  data_fim?: string | null;
+  status?: "PLANEJAMENTO" | "EM_ANDAMENTO" | "ENCERRADA" | string;
   ativa: boolean;
   fazenda?: string | null;
   fazenda_nome?: string;
@@ -80,7 +86,11 @@ export interface MobileCropPlan {
   fazenda: string;
   fazenda_nome: string;
   talhao?: string | null;
+  talhao_codigo?: string;
   talhao_nome?: string;
+  talhao_area_ha?: number;
+  pivo_talhao?: string | null;
+  pivo_talhao_codigo?: string;
   pivo?: string | null;
   pivo_nome?: string;
   pivo_codigo?: string;

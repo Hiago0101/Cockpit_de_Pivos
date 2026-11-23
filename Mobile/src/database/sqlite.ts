@@ -90,6 +90,14 @@ class LocalDatabase {
     }
   }
 
+  public async saveLocalCrop(crop: MobileCrop): Promise<void> {
+    this.culturas.set(crop.id, crop);
+  }
+
+  public async deleteLocalCrop(id: string): Promise<void> {
+    this.culturas.delete(id);
+  }
+
   // --- SAFRAS ---
   public async getSeasons(): Promise<MobileSeason[]> {
     return Array.from(this.safras.values());
@@ -99,6 +107,14 @@ class LocalDatabase {
     for (const s of seasons) {
       this.safras.set(s.id, s);
     }
+  }
+
+  public async saveLocalSeason(season: MobileSeason): Promise<void> {
+    this.safras.set(season.id, season);
+  }
+
+  public async deleteLocalSeason(id: string): Promise<void> {
+    this.safras.delete(id);
   }
 
   // --- PLANOS DE CULTIVO (PLANEJAMENTO AGRÍCOLA) ---
@@ -114,6 +130,14 @@ class LocalDatabase {
     for (const plan of plans) {
       this.planos.set(plan.id, plan);
     }
+  }
+
+  public async saveLocalPlan(plan: MobileCropPlan): Promise<void> {
+    this.planos.set(plan.id, plan);
+  }
+
+  public async deleteLocalPlan(id: string): Promise<void> {
+    this.planos.delete(id);
   }
 
   public async updateLocalPlanStatus(

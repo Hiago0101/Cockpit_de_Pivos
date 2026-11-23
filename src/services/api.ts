@@ -29,7 +29,8 @@ export interface Farm {
   nome: string;
   codigo?: string;
   filial?: string;
-  id_pims?: string;
+
+  id_externo?: string;
   municipio?: string;
   uf?: string;
   latitude?: number | null;
@@ -49,20 +50,74 @@ export interface Field {
   codigo: string;
   nome?: string;
   descricao?: string;
-  id_pims?: string;
+
+  id_externo?: string;
   area_ha?: number;
+  kml_nome?: string;
+  geojson_geometria?: { type: string; coordinates: number[][][] } | null;
+  area_kml_ha?: number | null;
+  centroide_lat?: number | null;
+  centroide_lon?: number | null;
+  kml_conteudo?: string;
   ativo?: boolean;
   criado_em?: string;
   atualizado_em?: string;
 }
 
+export interface PivotTalhao {
+  id: string;
+  fazenda: string;
+  fazenda_nome?: string;
+  fazenda_filial?: string;
+  pivo_fisico?: string | null;
+  pivo_fisico_codigo?: string;
+  pivo_fisico_nome?: string;
+  ciclo?: string | null;
+  ciclo_descricao?: string;
+  codigo: string;
+  nome?: string;
+  descricao?: string;
+
+  id_externo?: string;
+
+  id_externo_fisico?: string;
+  area_ha?: number;
+  kml_nome?: string;
+  geojson_geometria?: { type: string; coordinates: number[][][] } | null;
+  area_kml_ha?: number | null;
+  centroide_lat?: number | null;
+  centroide_lon?: number | null;
+  kml_conteudo?: string;
+  ativo?: boolean;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export interface SyncPimsResponse {
+  sucesso: boolean;
+  sobrescrever_existentes: boolean;
+  total_recebidos: number;
+  total_criados: number;
+  total_atualizados: number;
+  total_ignorados: number;
+  total_erros: number;
+  criados: any[];
+  atualizados: any[];
+  ignorados: any[];
+  erros: any[];
+}
+
 export interface Crop {
   id: string;
   descricao: string;
+  descricao_abreviada?: string;
+  cor?: string;
+  imagem?: string;
   fazenda?: string | null;
   fazenda_nome?: string;
   fazenda_filial?: string;
-  id_pims?: string;
+
+  id_externo?: string;
   criado_em?: string;
   atualizado_em?: string;
 }
@@ -71,12 +126,15 @@ export type SeasonStatus = "PLANEJADA" | "EM_ANDAMENTO" | "CONCLUIDA" | "CANCELA
 
 export interface Season {
   id: string;
+
+  id_externo?: string;
   nome: string;
-  data_inicio: string;
-  data_fim: string;
-  status: SeasonStatus;
-  ativa: boolean;
-  observacoes: string;
+  descricao?: string;
+  data_inicio?: string | null;
+  data_fim?: string | null;
+  status?: SeasonStatus;
+  ativa?: boolean;
+  observacoes?: string;
   fazenda?: string | null;
   fazenda_nome?: string;
   empresa?: string | null;
@@ -87,22 +145,58 @@ export interface Season {
   atualizado_em?: string;
 }
 
-export type CropPlanStatus = "RASCUNHO" | "PLANEJADO" | "EM_ANDAMENTO" | "CONCLUIDO" | "CANCELADO";
+export interface Ciclo {
+  id: string;
+  descricao: string;
+  ativo?: boolean;
+  planos_count?: number;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export interface Variedade {
+  id: string;
+  descricao: string;
+
+  id_externo?: string;
+  cultura: string;
+  cultura_descricao?: string;
+  cultura_nome?: string;
+  cultura_cor?: string;
+  ativo?: boolean;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export type CropPlanStatus = "RASCUNHO" | "PLANEJADO" | "FINALIZADO" | "EM_ANDAMENTO" | "CONCLUIDO" | "CANCELADO";
 
 export interface CropPlan {
   id: string;
-  safra: string;
-  safra_nome: string;
+  id_externo?: string;
+  codigo_talhao_externo?: string;
+  ciclo?: string | null;
+  ciclo_descricao?: string;
+  safra?: string | null;
+  safra_nome?: string;
   safra_data_inicio?: string;
   safra_data_fim?: string;
-  cultura: string;
-  cultura_nome: string;
+  cultura?: string | null;
+  cultura_nome?: string;
+  cultura_cor?: string;
+  cultura_imagem?: string;
+  variedade?: string | null;
+  variedade_descricao?: string;
+  variedade_nome?: string;
   fazenda?: string | null;
   fazenda_nome?: string;
   talhao?: string | null;
   talhao_codigo?: string;
   talhao_nome?: string;
   talhao_area_ha?: number;
+  pivo_talhao?: string | null;
+  pivo_talhao_codigo?: string;
+  pivo_talhao_nome?: string;
+  pivo_talhao_area_ha?: number;
   pivo?: string | null;
   pivo_codigo?: string;
   pivo_nome?: string;
@@ -120,9 +214,34 @@ export interface CropPlan {
   justificativa_sobreposicao?: string;
   autorizado_por?: string | null;
   autorizado_por_nome?: string | null;
+  parceiro?: string | null;
+  parceiro_id?: string | null;
+  parceiro_nome?: string | null;
+  parceiro_logo?: string | null;
+  parceiro_cor?: string | null;
   observacoes: string;
   criado_em?: string;
   atualizado_em?: string;
+}
+
+export interface Partner {
+  id: string;
+  nome: string;
+  cpf_cnpj?: string | undefined;
+  id_externo?: string | undefined;
+  cor?: string | undefined;
+  logo?: string | null | undefined;
+  descricao?: string | undefined;
+  ativo?: boolean | undefined;
+  criado_em?: string | undefined;
+  atualizado_em?: string | undefined;
+}
+
+export interface OraclePartnerCandidate {
+  nome: string;
+  cpf_cnpj: string;
+  id_externo: string;
+  ja_cadastrado?: boolean;
 }
 
 export interface PlanCalendarEvent {
@@ -130,10 +249,26 @@ export interface PlanCalendarEvent {
   title: string;
   safra_id: string;
   safra_nome: string;
+  ciclo_id?: string | null;
+  ciclo_descricao?: string;
+  variedade_id?: string | null;
+  variedade_descricao?: string;
+  variedade_nome?: string;
+  pivo_fisico_id?: string | null;
+  pivo_fisico_codigo?: string;
+  is_inherited_from_pivo?: boolean;
   cultura_id: string;
   cultura_nome: string;
+  cultura_cor?: string;
+  cultura_imagem?: string;
+  parceiro_id?: string | null;
+  parceiro_nome?: string | null;
+  parceiro_logo?: string | null;
+  parceiro_cor?: string | null;
   fazenda_id?: string | null;
   fazenda_nome?: string;
+  pivo_talhao_id?: string | null;
+  pivo_talhao_codigo?: string;
   talhao_id?: string | null;
   talhao_codigo?: string;
   pivo_id?: string | null;
@@ -157,6 +292,8 @@ export interface PlanCalendarEvent {
 
 export interface FreePeriodWindow {
   id: string;
+  pivo_talhao_id?: string | null;
+  pivo_talhao_codigo?: string;
   pivo_id?: string | null;
   pivo_codigo?: string;
   talhao_id?: string | null;
@@ -176,6 +313,8 @@ export interface FreePeriodWindow {
 
 export interface PlanningConflict {
   id: string;
+  pivo_talhao_id?: string | null;
+  pivo_talhao_codigo?: string;
   pivo_id?: string | null;
   pivo_codigo?: string;
   talhao_id?: string | null;
@@ -200,6 +339,8 @@ export interface PlanCalendarResponse {
   periodos_livres?: FreePeriodWindow[];
   conflitos?: PlanningConflict[];
   sem_planejamento_futuro?: Array<{
+    pivo_talhao_id?: string | null;
+    pivo_talhao_codigo?: string;
     pivo_id?: string | null;
     pivo_codigo?: string;
     talhao_id?: string | null;
@@ -210,13 +351,47 @@ export interface PlanCalendarResponse {
     ultima_cultura: string;
     tipo: "SEM_PLANEJAMENTO_FUTURO";
   }>;
+  dias_tolerancia_sobreposicao?: number;
+  parceiro_logos?: Record<string, string>;
+  ultimo_fim?: string | null;
+  filtros_disponiveis?: {
+    fazenda_ids: string[];
+    safra_ids: string[];
+    cultura_ids: string[];
+  };
+}
+
+export interface ParametroSistema {
+  id: string;
+  chave: string;
+  nome: string;
+  descricao: string;
+  tipo: "INTEGER" | "BOOLEAN" | "STRING" | "FLOAT" | "JSON";
+  valor: string;
+  categoria: string;
+  atualizado_por?: string | null;
+  atualizado_por_nome?: string;
+  criado_em?: string;
+  atualizado_em?: string;
 }
 
 export interface PlanningIndicators {
   timestamp: string;
   total_planos: number;
   planos_por_status: Record<CropPlanStatus, number>;
+  area_por_status?: Record<CropPlanStatus, number>;
   area_total_planejada_ha: number;
+  area_com_parceiro_ha?: number;
+  planos_com_parceiro_count?: number;
+  total_parceiros_com_planejamento?: number;
+  area_por_parceiro?: Array<{
+    parceiro_id: string;
+    parceiro_nome: string;
+    parceiro_cor?: string;
+    parceiro_logo?: string | null;
+    area_ha: number;
+    planos_count: number;
+  }>;
   area_por_cultura: Array<{
     cultura_id: string;
     cultura_nome: string;
@@ -226,6 +401,13 @@ export interface PlanningIndicators {
   area_por_safra: Array<{
     safra_id: string;
     safra_nome: string;
+  ciclo_id?: string | null;
+  ciclo_descricao?: string;
+  variedade_id?: string | null;
+  variedade_descricao?: string;
+  pivo_fisico_id?: string | null;
+  pivo_fisico_codigo?: string;
+  is_inherited_from_pivo?: boolean;
     area_ha: number;
     planos_count: number;
   }>;
@@ -239,6 +421,13 @@ export interface PlanningIndicators {
     id: string;
     cultura_nome: string;
     safra_nome: string;
+  ciclo_id?: string | null;
+  ciclo_descricao?: string;
+  variedade_id?: string | null;
+  variedade_descricao?: string;
+  pivo_fisico_id?: string | null;
+  pivo_fisico_codigo?: string;
+  is_inherited_from_pivo?: boolean;
     fazenda_nome: string;
     alvo: string;
     data_plantio: string;
@@ -254,6 +443,55 @@ export interface PlanAuditItem {
   usuario: string;
   ip_address?: string | null;
   criado_em: string;
+}
+
+export type PlanDateAlertCode =
+  | "SEM_PREVISAO_COLHEITA"
+  | "SEM_PLANTIO_REAL"
+  | "SEM_COLHEITA_REAL"
+  | "RASCUNHO_NA_DATA_PLANTIO"
+  | "NAO_FINALIZADO"
+  | "SEM_CICLO";
+
+export interface PlanDateAlertItem {
+  id: string;
+  id_externo?: string;
+  safra_id?: string | null;
+  safra_nome: string;
+  ciclo_id?: string | null;
+  ciclo_descricao?: string;
+  fazenda_id?: string | null;
+  fazenda_nome: string;
+  talhao_id?: string | null;
+  talhao_codigo?: string;
+  pivo_talhao_id?: string | null;
+  pivo_talhao_codigo: string;
+  cultura_id?: string | null;
+  cultura_nome: string;
+  variedade_descricao?: string;
+  parceiro_nome?: string | null;
+  area_planejada_ha: number;
+  status: CropPlanStatus;
+  status_display: string;
+  data_plantio: string | null;
+  data_colheita_prevista: string | null;
+  data_plantio_real: string | null;
+  data_colheita_real: string | null;
+  is_futuro: boolean;
+  alertas: PlanDateAlertCode[];
+}
+
+export interface PlanDateAlertsResponse {
+  resumo: {
+    total: number;
+    sem_previsao_colheita: number;
+    sem_plantio_real: number;
+    sem_colheita_real: number;
+    rascunho_na_data_plantio?: number;
+    nao_finalizado?: number;
+    sem_ciclo?: number;
+  };
+  itens: PlanDateAlertItem[];
 }
 
 // --- JANELAS DE OPORTUNIDADE AGRÍCOLA ---
@@ -351,6 +589,9 @@ export interface Pivot {
   id: string;
   fazenda: string;
   fazenda_nome: string;
+  talhao?: string | null;
+  talhao_id?: string | null;
+  talhao_codigo?: string;
   codigo: string;
   nome: string;
   fabricante: string;
@@ -469,6 +710,40 @@ export interface GrupoPermissao {
   atualizado_em?: string;
 }
 
+export interface CampoGravacaoSistema {
+  campo: string;
+  label: string;
+  obrigatorio: boolean;
+  descricao: string;
+}
+
+export interface HeaderParamItem {
+  chave: string;
+  valor: string;
+}
+
+export interface ConfiguracaoIntegracaoAPI {
+  id: string;
+  entidade: "fazendas" | "talhoes_fisicos" | "talhoes" | "safras" | "culturas" | "variedades" | "parceiros";
+  entidade_display: string;
+  nome_integracao: string;
+  url_endpoint: string;
+  metodo_http: "GET" | "POST";
+  tipo_autenticacao: "NONE" | "CLIENT_ID" | "BEARER" | "CUSTOM" | "API_KEY" | "BASIC" | "NENHUMA";
+  header_autenticacao: string;
+  token_autenticacao: string;
+  headers_requisicao?: HeaderParamItem[];
+  caminho_lista_json: string;
+  mapeamento_payload: Record<string, string>;
+  ativo: boolean;
+  ultima_sincronizacao?: string | null;
+  campos_gravacao_sistema?: CampoGravacaoSistema[];
+  exemplo_payload_recebimento?: Record<string, any>;
+  exemplo_payload_gravacao?: Record<string, any>;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
 export interface AzureUserInfo {
   found: boolean;
   configured?: boolean;
@@ -552,6 +827,57 @@ export interface UpdateUserData {
   empresa_nome?: string;
   ativo?: boolean;
   fazendas?: string[];
+}
+
+export interface AuditLogFieldChange {
+  campo: string;
+  rotulo: string;
+  de: any;
+  para: any;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  tabela: string;
+  tabela_display?: string;
+  entidade_id: string;
+  acao: string;
+  acao_display?: string;
+  categoria?: "ACESSO" | "ALTERACAO";
+  detalhes?: {
+    entidade_nome?: string;
+    resumo?: string;
+    alteracoes?: AuditLogFieldChange[];
+    dados_anteriores?: Record<string, any>;
+    dados_novos?: Record<string, any>;
+    dispositivo?: string;
+    user_agent?: string;
+    metodo?: string;
+    status_acesso?: "SUCESSO" | "NEGADO" | "LOGOUT";
+    motivo?: string;
+    email?: string;
+    username?: string;
+    grupo?: string;
+    role?: string;
+    [key: string]: any;
+  };
+  usuario?: number | null;
+  usuario_nome?: string;
+  usuario_email?: string;
+  usuario_username?: string;
+  ip_address?: string | null;
+  criado_em: string;
+}
+
+export interface AuditLogFilters {
+  categoria?: "ALTERACAO" | "ACESSO" | "TODAS";
+  tabela?: string;
+  acao?: string;
+  usuario?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  search?: string;
+  page_size?: number;
 }
 
 let authToken: string | null = null;
@@ -748,14 +1074,120 @@ export const api = {
     });
   },
 
-  getModulosDisponiveis: (): Promise<{ codigo: string; nome: string }[]> => {
-    return request<{ codigo: string; nome: string }[]>("/core/grupos-permissao/modulos_disponiveis/");
+  getModulosDisponiveis: (): Promise<{ codigo: string; nome: string; is_cadastro?: boolean }[]> => {
+    return request<{ codigo: string; nome: string; is_cadastro?: boolean }[]>("/core/grupos-permissao/modulos_disponiveis/");
   },
+
+  // Integrações via API Configurável & Amarra de Payload (De/Para)
+  getIntegracoesApi: async (): Promise<ConfiguracaoIntegracaoAPI[]> => {
+    const res = await request<ConfiguracaoIntegracaoAPI[] | { results: ConfiguracaoIntegracaoAPI[] }>("/core/integracoes-api/");
+    return Array.isArray(res) ? res : res.results;
+  },
+
+  updateIntegracaoApi: (id: string, data: Partial<ConfiguracaoIntegracaoAPI>): Promise<ConfiguracaoIntegracaoAPI> => {
+    return request<ConfiguracaoIntegracaoAPI>(`/core/integracoes-api/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  restoreDefaultIntegracaoApi: (id: string): Promise<ConfiguracaoIntegracaoAPI> => {
+    return request<ConfiguracaoIntegracaoAPI>(`/core/integracoes-api/${id}/restaurar-padrao/`, {
+      method: "POST",
+    });
+  },
+
+  testIntegracaoMapeamento: (
+    id: string,
+    payload: { payload_recebimento?: any; mapeamento_payload?: Record<string, string> }
+  ): Promise<{
+    sucesso: boolean;
+    entidade: string;
+    total_itens_recebidos: number;
+    payload_recebimento_amostra: any[];
+    payload_gravacao_sistema: any[];
+    mapeamento_aplicado: Record<string, string>;
+  }> => {
+    return request(`/core/integracoes-api/${id}/testar-mapeamento/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testarConexaoApi: (
+    id: string,
+    data?: {
+      url_endpoint?: string;
+      metodo_http?: string;
+      tipo_autenticacao?: string;
+      header_autenticacao?: string;
+      token_autenticacao?: string;
+      headers_requisicao?: HeaderParamItem[];
+      caminho_lista_json?: string;
+      mapeamento_payload?: Record<string, string>;
+    }
+  ): Promise<{
+    sucesso: boolean;
+    status_code?: number | null;
+    tempo_ms: number;
+    total_itens?: number;
+    mensagem: string;
+    detalhe?: string;
+    amostra_recebida?: any[];
+    amostra_mapeada?: any[];
+    headers_enviados?: string[];
+  }> => {
+    return request(`/core/integracoes-api/${id}/testar-conexao/`, {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    });
+  },
+
+  consultarCandidatosIntegracao: (entidade: string, filtro?: string) =>
+    request<{ sucesso: boolean; total: number; itens: any[] }>(
+      `/core/integracoes-api/${entidade}/buscar-candidatos/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ filtro: filtro || "" }),
+      }
+    ),
+
+  importarCandidatosIntegracao: (
+    entidade: string,
+    data: { itens: any[]; sobrescrever_existentes: boolean }
+  ) =>
+    request<{
+      sucesso: boolean;
+      total_processados: number;
+      total_criados: number;
+      total_atualizados: number;
+      total_ignorados: number;
+      erros: any[];
+    }>(`/core/integracoes-api/${entidade}/importar-selecionados/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   toggleUserActive: async (id: number): Promise<{ message: string; is_active: boolean; profile_ativo: boolean }> => {
     return request<{ message: string; is_active: boolean; profile_ativo: boolean }>(`/core/users/${id}/toggle_ativo/`, {
       method: "POST",
     });
+  },
+
+  // Auditoria & Logs (Alterações e Acessos)
+  getAuditLogs: async (filters?: AuditLogFilters): Promise<AuditLogEntry[]> => {
+    const query = new URLSearchParams();
+    if (filters?.categoria && filters.categoria !== "TODAS") query.set("categoria", filters.categoria);
+    if (filters?.tabela && filters.tabela !== "TODAS") query.set("tabela", filters.tabela);
+    if (filters?.acao && filters.acao !== "TODAS") query.set("acao", filters.acao);
+    if (filters?.usuario && filters.usuario !== "TODOS") query.set("usuario", filters.usuario);
+    if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
+    if (filters?.data_fim) query.set("data_fim", filters.data_fim);
+    if (filters?.search) query.set("search", filters.search);
+    query.set("page_size", String(filters?.page_size ?? 500));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    const res = await request<AuditLogEntry[] | { results: AuditLogEntry[] }>(`/core/audit-logs/${qs}`);
+    return Array.isArray(res) ? res : res.results;
   },
 
   // Health
@@ -766,7 +1198,7 @@ export const api = {
 
   // Fazendas
   getFarms: () =>
-    request<Farm[] | { results: Farm[] }>("/pivots/fazendas/").then((res) => (Array.isArray(res) ? res : res.results)),
+    request<Farm[] | { results: Farm[] }>("/pivots/fazendas/?page_size=1000").then((res) => (Array.isArray(res) ? res : res.results)),
 
   getFarm: (id: string) => request<Farm>(`/pivots/fazendas/${id}/`),
 
@@ -787,11 +1219,32 @@ export const api = {
       method: "DELETE",
     }),
 
+  syncFarmsPims: (data: {
+    sobrescrever_existentes?: boolean;
+    itens?: any[];
+    fazendas?: any[];
+  }) =>
+    request<SyncPimsResponse>("/pivots/fazendas/sync-pims/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  syncFarmsPimsOracle: (data?: {
+    sobrescrever_existentes?: boolean | undefined;
+    ambiente?: string | undefined;
+    payload?: any;
+  }) =>
+    request<SyncPimsResponse>("/pivots/fazendas/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    }),
+
   // Pivôs
-  getPivots: (filters?: { fazenda?: string; status?: string }) => {
+  getPivots: (filters?: { fazenda?: string; status?: string; page_size?: number }) => {
     const query = new URLSearchParams();
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
     if (filters?.status) query.set("status", filters.status);
+    query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<Pivot[] | { results: Pivot[] }>(`/pivots/pivos/${qs}`).then((res) =>
       Array.isArray(res) ? res : res.results
@@ -857,9 +1310,10 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  getFields: (filters?: { fazenda?: string }) => {
+  getFields: (filters?: { fazenda?: string; page_size?: number }) => {
     const query = new URLSearchParams();
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<Field[] | { results: Field[] }>(`/pivots/talhoes/${qs}`).then((res) =>
       Array.isArray(res) ? res : res.results
@@ -883,10 +1337,87 @@ export const api = {
       method: "DELETE",
     }),
 
-  getCrops: (filters?: { search?: string | undefined; fazenda?: string | undefined }) => {
+  syncFieldsPims: (data: {
+    sobrescrever_existentes?: boolean;
+    fazenda_id?: string;
+    itens?: any[];
+    talhoes?: any[];
+  }) =>
+    request<SyncPimsResponse>("/pivots/talhoes/sync-pims/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  syncFieldsPimsOracle: (data?: {
+    sobrescrever_existentes?: boolean | undefined;
+    filtro?: string | undefined;
+    cd_filial?: string | undefined;
+    fazenda_id?: string | undefined;
+    ambiente?: string | undefined;
+    payload?: any;
+  }) =>
+    request<SyncPimsResponse>("/pivots/talhoes/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    }),
+
+  // --- PIVÔS TALHÃO (SUBDIVISÕES AGRONÔMICAS / PARTIÇÕES DO PIVÔ) ---
+  getPivotsTalhao: (filters?: {
+    fazenda?: string | undefined;
+    pivo_fisico?: string | undefined;
+    ciclo?: string | undefined;
+    search?: string | undefined;
+    page_size?: number | undefined;
+  }) => {
+    const query = new URLSearchParams();
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.pivo_fisico) query.set("pivo_fisico", filters.pivo_fisico);
+    if (filters?.ciclo) query.set("ciclo", filters.ciclo);
+    if (filters?.search) query.set("search", filters.search);
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<PivotTalhao[] | { results: PivotTalhao[] }>(`/pivots/pivos-talhao/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  getPivotTalhao: (id: string) => request<PivotTalhao>(`/pivots/pivos-talhao/${id}/`),
+
+  createPivotTalhao: (data: Partial<PivotTalhao>) =>
+    request<PivotTalhao>("/pivots/pivos-talhao/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updatePivotTalhao: (id: string, data: Partial<PivotTalhao>) =>
+    request<PivotTalhao>(`/pivots/pivos-talhao/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deletePivotTalhao: (id: string) =>
+    request<{ detail?: string }>(`/pivots/pivos-talhao/${id}/`, {
+      method: "DELETE",
+    }),
+
+  syncPivotsTalhaoPimsOracle: (data?: {
+    sobrescrever_existentes?: boolean | undefined;
+    filtro?: string | undefined;
+    cd_filial?: string | undefined;
+    fazenda_id?: string | undefined;
+    ambiente?: string | undefined;
+    payload?: any;
+  }) =>
+    request<SyncPimsResponse>("/pivots/pivos-talhao/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    }),
+
+  getCrops: (filters?: { search?: string | undefined; fazenda?: string | undefined; page_size?: number }) => {
     const query = new URLSearchParams();
     if (filters?.search) query.set("search", filters.search);
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<Crop[] | { results: Crop[] }>(`/operations/culturas/${qs}`).then((res) =>
       Array.isArray(res) ? res : res.results
@@ -912,13 +1443,64 @@ export const api = {
       method: "DELETE",
     }),
 
+  syncCropsPims: (payload: { itens?: any[]; culturas?: any[]; sobrescrever_existentes?: boolean }) =>
+    request<SyncPimsResponse>("/operations/culturas/sync-pims/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  syncCropsPimsOracle: (payload?: { ambiente?: "PROD" | "TESTE"; sobrescrever_existentes?: boolean; payload?: any }) =>
+    request<SyncPimsResponse>("/operations/culturas/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  // --- VARIEDADES ---
+  getVariedades: (filters?: { cultura?: string | undefined; search?: string | undefined; ativo?: boolean | undefined; page_size?: number }) => {
+    const query = new URLSearchParams();
+    if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.search) query.set("search", filters.search);
+    if (filters?.ativo !== undefined) query.set("ativo", String(filters.ativo));
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<Variedade[] | { results: Variedade[] }>(`/operations/variedades/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  getVariedade: (id: string) => request<Variedade>(`/operations/variedades/${id}/`),
+
+  createVariedade: (data: Partial<Variedade>) =>
+    request<Variedade>("/operations/variedades/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateVariedade: (id: string, data: Partial<Variedade>) =>
+    request<Variedade>(`/operations/variedades/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteVariedade: (id: string) =>
+    request<{ detail?: string }>(`/operations/variedades/${id}/`, {
+      method: "DELETE",
+    }),
+
+  syncVariedadesPimsOracle: (payload?: { ambiente?: "PROD" | "TESTE"; sobrescrever_existentes?: boolean; payload?: any }) =>
+    request<SyncPimsResponse>("/operations/variedades/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
   // --- SAFRAS & CICLOS ---
-  getSeasons: (filters?: { search?: string | undefined; ativa?: boolean | undefined; fazenda?: string | undefined; status?: string | undefined }) => {
+  getSeasons: (filters?: { search?: string | undefined; ativa?: boolean | undefined; fazenda?: string | undefined; status?: string | undefined; page_size?: number }) => {
     const query = new URLSearchParams();
     if (filters?.search) query.set("search", filters.search);
     if (filters?.ativa !== undefined) query.set("ativa", String(filters.ativa));
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
     if (filters?.status) query.set("status", filters.status);
+    query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<Season[] | { results: Season[] }>(`/operations/safras/${qs}`).then((res) =>
       Array.isArray(res) ? res : res.results
@@ -944,28 +1526,85 @@ export const api = {
       method: "DELETE",
     }),
 
+  syncSeasonsPims: (payload: { itens?: any[]; safras?: any[]; sobrescrever_existentes?: boolean }) =>
+    request<SyncPimsResponse>("/operations/safras/sync-pims/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  syncSeasonsPimsOracle: (payload?: { ambiente?: "PROD" | "TESTE"; sobrescrever_existentes?: boolean; payload?: any }) =>
+    request<SyncPimsResponse>("/operations/safras/sync-pims-oracle/", {
+      method: "POST",
+      body: JSON.stringify(payload || {}),
+    }),
+
+  // --- CICLOS DE PRODUÇÃO ---
+  getCiclos: (filters?: {
+    search?: string | undefined;
+    ativo?: boolean | undefined;
+    ordering?: string | undefined;
+    page_size?: number;
+  }) => {
+    const query = new URLSearchParams();
+    if (filters?.search) query.set("search", filters.search);
+    if (filters?.ativo !== undefined) query.set("ativo", String(filters.ativo));
+    if (filters?.ordering) query.set("ordering", filters.ordering);
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<Ciclo[] | { results: Ciclo[] }>(`/operations/ciclos/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  getCiclo: (id: string) => request<Ciclo>(`/operations/ciclos/${id}/`),
+
+  createCiclo: (data: Partial<Ciclo>) =>
+    request<Ciclo>("/operations/ciclos/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateCiclo: (id: string, data: Partial<Ciclo>) =>
+    request<Ciclo>(`/operations/ciclos/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteCiclo: (id: string) =>
+    request<{ detail?: string }>(`/operations/ciclos/${id}/`, {
+      method: "DELETE",
+    }),
+
   // --- PLANOS DE CULTIVO (PLANEJAMENTO AGRÍCOLA) ---
   getPlans: (filters?: {
+    ciclo?: string | undefined;
     safra?: string | undefined;
     fazenda?: string | undefined;
     cultura?: string | undefined;
+    parceiro?: string | undefined;
     status?: string | undefined;
     pivo?: string | undefined;
     talhao?: string | undefined;
+    pivo_talhao?: string | undefined;
     search?: string | undefined;
     ordering?: string | undefined;
     page?: number | undefined;
+    page_size?: number | undefined;
   }) => {
     const query = new URLSearchParams();
+    if (filters?.ciclo) query.set("ciclo", filters.ciclo);
     if (filters?.safra) query.set("safra", filters.safra);
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
     if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.parceiro) query.set("parceiro", filters.parceiro);
     if (filters?.status) query.set("status", filters.status);
     if (filters?.pivo) query.set("pivo", filters.pivo);
     if (filters?.talhao) query.set("talhao", filters.talhao);
+    if (filters?.pivo_talhao) query.set("pivo_talhao", filters.pivo_talhao);
     if (filters?.search) query.set("search", filters.search);
     if (filters?.ordering) query.set("ordering", filters.ordering);
     if (filters?.page) query.set("page", String(filters.page));
+    if (filters?.page_size) query.set("page_size", String(filters.page_size));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<CropPlan[] | { results: CropPlan[]; count?: number }>(`/operations/planos/${qs}`).then((res) =>
       Array.isArray(res) ? { results: res, count: res.length } : res
@@ -986,10 +1625,12 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  deletePlan: (id: string) =>
-    request<{ detail?: string }>(`/operations/planos/${id}/`, {
+  deletePlan: (id: string, force?: boolean) => {
+    const qs = force ? "?force=true" : "";
+    return request<{ detail?: string }>(`/operations/planos/${id}/${qs}`, {
       method: "DELETE",
-    }),
+    });
+  },
 
   transitionPlanStatus: (id: string, status: CropPlanStatus, motivo?: string) =>
     request<CropPlan>(`/operations/planos/${id}/transicionar-status/`, {
@@ -1002,30 +1643,62 @@ export const api = {
     safra?: string | undefined;
     fazenda?: string | undefined;
     cultura?: string | undefined;
+    parceiro?: string | undefined;
     status?: string | undefined;
     pivo?: string | undefined;
+    periodo_inicio?: string | undefined;
+    periodo_fim?: string | undefined;
   }) => {
     const query = new URLSearchParams();
     if (filters?.ano) query.set("ano", String(filters.ano));
     if (filters?.safra) query.set("safra", filters.safra);
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
     if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.parceiro) query.set("parceiro", filters.parceiro);
     if (filters?.status) query.set("status", filters.status);
     if (filters?.pivo) query.set("pivo", filters.pivo);
+    if (filters?.periodo_inicio) query.set("periodo_inicio", filters.periodo_inicio);
+    if (filters?.periodo_fim) query.set("periodo_fim", filters.periodo_fim);
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<PlanCalendarResponse>(`/operations/planos/calendario/${qs}`);
   },
 
-  getPlanIndicators: (filters?: { safra?: string | undefined; fazenda?: string | undefined }) => {
+  getPlanIndicators: (filters?: {
+    safra?: string | undefined;
+    fazenda?: string | undefined;
+    cultura?: string | undefined;
+    parceiro?: string | undefined;
+    data_inicio?: string | undefined;
+    data_fim?: string | undefined;
+  }) => {
     const query = new URLSearchParams();
     if (filters?.safra) query.set("safra", filters.safra);
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.parceiro) query.set("parceiro", filters.parceiro);
+    if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
+    if (filters?.data_fim) query.set("data_fim", filters.data_fim);
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<PlanningIndicators>(`/operations/planos/indicadores/${qs}`);
   },
 
   getPlanAudit: (id: string) =>
     request<{ results: PlanAuditItem[]; total: number }>(`/operations/planos/${id}/historico-auditoria/`),
+
+  getPlanDateAlerts: (filters?: {
+    safra?: string | undefined;
+    fazenda?: string | undefined;
+    cultura?: string | undefined;
+    tipo_alerta?: string | undefined;
+  }) => {
+    const query = new URLSearchParams();
+    if (filters?.safra) query.set("safra", filters.safra);
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.tipo_alerta) query.set("tipo_alerta", filters.tipo_alerta);
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<PlanDateAlertsResponse>(`/operations/planos/alertas-datas/${qs}`);
+  },
 
   // --- JANELAS DE OPORTUNIDADE AGRÍCOLA ---
   getOpportunities: (filters?: {
@@ -1123,4 +1796,178 @@ export const api = {
     request<{ results: OpportunityAuditItem[]; total: number }>(
       `/operations/oportunidades/${id}/historico-auditoria/`
     ),
+
+  // --- PARCEIROS ---
+  getPartners: async (filters?: { search?: string; ativo?: boolean }) => {
+    try {
+      const query = new URLSearchParams();
+      if (filters?.search) query.set("search", filters.search);
+      if (filters?.ativo !== undefined) query.set("ativo", String(filters.ativo));
+      query.set("page_size", "1000");
+      const qs = query.toString() ? `?${query.toString()}` : "";
+      const res = await request<Partner[] | { results: Partner[] }>(`/operations/parceiros/${qs}`);
+      const list = Array.isArray(res) ? res : res.results;
+      if (list) {
+        localStorage.setItem("cockpit_partners", JSON.stringify(list));
+        return list;
+      }
+    } catch {}
+    const stored = typeof window !== "undefined" ? localStorage.getItem("cockpit_partners") : null;
+    if (stored) {
+      try {
+        let list: Partner[] = JSON.parse(stored);
+        if (filters?.search) {
+          const s = filters.search.toLowerCase();
+          list = list.filter(
+            (p) =>
+              p.nome.toLowerCase().includes(s) ||
+              (p.cpf_cnpj && p.cpf_cnpj.toLowerCase().includes(s)) ||
+              (p.id_externo && p.id_externo.toLowerCase().includes(s))
+          );
+        }
+        if (filters?.ativo !== undefined) {
+          list = list.filter((p) => p.ativo === filters.ativo);
+        }
+        return list;
+      } catch {}
+    }
+    return [];
+  },
+
+  getPartner: async (id: string) => {
+    try {
+      return await request<Partner>(`/operations/parceiros/${id}/`);
+    } catch {}
+    const stored = typeof window !== "undefined" ? localStorage.getItem("cockpit_partners") : null;
+    if (stored) {
+      const list: Partner[] = JSON.parse(stored);
+      const found = list.find((p) => p.id === id);
+      if (found) return found;
+    }
+    throw new Error("Parceiro não encontrado.");
+  },
+
+  createPartner: async (data: Partial<Partner>) => {
+    let created: Partner = {
+      id: "partner-" + Date.now(),
+      nome: data.nome || "Novo Parceiro",
+      cpf_cnpj: data.cpf_cnpj || "",
+      id_externo: data.id_externo || "",
+      cor: data.cor || "#3B82F6",
+      logo: data.logo || null,
+      descricao: data.descricao || "",
+      ativo: data.ativo ?? true,
+      criado_em: new Date().toISOString(),
+      atualizado_em: new Date().toISOString(),
+    };
+    try {
+      const res = await request<Partner>("/operations/parceiros/", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+      if (res && res.id) created = res;
+    } catch {}
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("cockpit_partners");
+      const list: Partner[] = stored ? JSON.parse(stored) : [];
+      list.unshift(created);
+      localStorage.setItem("cockpit_partners", JSON.stringify(list));
+    }
+    return created;
+  },
+
+  updatePartner: async (id: string, data: Partial<Partner>) => {
+    let updated: Partner | null = null;
+    try {
+      updated = await request<Partner>(`/operations/parceiros/${id}/`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      });
+    } catch {}
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("cockpit_partners");
+      const list: Partner[] = stored ? JSON.parse(stored) : [];
+      const idx = list.findIndex((p) => p.id === id);
+      if (idx >= 0) {
+        const current = list[idx]!;
+        const updatedItem: Partner = {
+          id: current.id,
+          nome: data.nome !== undefined ? data.nome : current.nome,
+          cpf_cnpj: data.cpf_cnpj !== undefined ? data.cpf_cnpj : current.cpf_cnpj,
+          id_externo: data.id_externo !== undefined ? data.id_externo : current.id_externo,
+          cor: data.cor !== undefined ? data.cor : (current.cor || "#3B82F6"),
+          logo: data.logo !== undefined ? data.logo : current.logo,
+          descricao: data.descricao !== undefined ? data.descricao : current.descricao,
+          ativo: data.ativo !== undefined ? data.ativo : current.ativo,
+          criado_em: current.criado_em,
+          atualizado_em: new Date().toISOString(),
+        };
+        list[idx] = updatedItem;
+        localStorage.setItem("cockpit_partners", JSON.stringify(list));
+        return updated || updatedItem;
+      }
+    }
+    if (updated) return updated;
+    throw new Error("Parceiro não encontrado.");
+  },
+
+  deletePartner: async (id: string) => {
+    try {
+      await request<{ detail?: string }>(`/operations/parceiros/${id}/`, {
+        method: "DELETE",
+      });
+    } catch {}
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("cockpit_partners");
+      if (stored) {
+        const list: Partner[] = JSON.parse(stored);
+        const next = list.filter((p) => p.id !== id);
+        localStorage.setItem("cockpit_partners", JSON.stringify(next));
+      }
+    }
+    return { detail: "Parceiro removido com sucesso." };
+  },
+
+  searchPartnersOracle: (params?: {
+    ambiente?: "PROD" | "TESTE";
+    filtro?: string;
+    limit?: number;
+    payload?: any;
+  }) =>
+    request<{ sucesso: boolean; total: number; itens: OraclePartnerCandidate[] }>(
+      "/operations/parceiros/buscar-oracle/",
+      {
+        method: "POST",
+        body: JSON.stringify(params || {}),
+      }
+    ),
+
+  importPartnersOracle: (payload: {
+    itens: Array<{ nome: string; cpf_cnpj?: string; id_externo?: string }>;
+    sobrescrever_existentes?: boolean;
+  }) =>
+    request<SyncPimsResponse>("/operations/parceiros/importar-oracle/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Parâmetros Operacionais do Sistema
+  getParametros: async (): Promise<ParametroSistema[]> => {
+    return (await request("/parametros/")) as ParametroSistema[];
+  },
+  updateParametro: async (id: string, data: Partial<ParametroSistema>): Promise<ParametroSistema> => {
+    return (await request(`/parametros/${id}/`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    })) as ParametroSistema;
+  },
+  getParametroPorChave: async (chave: string): Promise<ParametroSistema | null> => {
+    try {
+      const list = (await request("/parametros/")) as ParametroSistema[];
+      return list.find((p) => p.chave === chave) || null;
+    } catch {
+      return null;
+    }
+  },
 };

@@ -1,3 +1,4 @@
+import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
 import { useState, useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -11,6 +12,12 @@ import {
   AlertCircle,
   Copy,
   Check,
+  Eye,
+  CloudDownload,
+  Info,
+  Database,
+  Server,
+  FileCode,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,7 +43,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api, type Farm, type Field } from "@/services/api";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { api, type Farm, type Field, type SyncPimsResponse } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/fazendas")({
@@ -58,6 +67,10 @@ function FazendasPage() {
   const [farms, setFarms] = useState<Farm[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
+
+  // Modal de Visualização (Somente Leitura)
+  const [viewingFarm, setViewingFarm] = useState<Farm | null>(null);
 
   // Modal de Criação / Edição
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -68,7 +81,18 @@ function FazendasPage() {
   // Campos do formulário
   const [formNome, setFormNome] = useState("");
   const [formFilial, setFormFilial] = useState("");
-  const [formIdPims, setFormIdPims] = useState("");
+  const [formIdExterno, setFormIdExterno] = useState("");
+
+  // Modal de Sincronização com PIMS
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncAmbiente, setSyncAmbiente] = useState<"PROD" | "TESTE">("PROD");
+  const [syncSobrescrever, setSyncSobrescrever] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<SyncPimsResponse | null>(null);
+
+  // Paginação
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal de Exclusão
   const [farmToDelete, setFarmToDelete] = useState<Farm | null>(null);
@@ -113,7 +137,7 @@ function FazendasPage() {
     setEditingFarm(null);
     setFormNome("");
     setFormFilial("");
-    setFormIdPims("");
+    setFormIdExterno("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -122,7 +146,7 @@ function FazendasPage() {
     setEditingFarm(farm);
     setFormNome((farm.nome || "").toUpperCase());
     setFormFilial(farm.filial || farm.codigo || "");
-    setFormIdPims(farm.id_pims || "");
+    setFormIdExterno(farm.id_externo || "");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -133,7 +157,7 @@ function FazendasPage() {
 
     const cleanNome = formNome.trim().toUpperCase();
     const cleanFilial = formFilial.trim();
-    const cleanIdPims = formIdPims.trim();
+    const cleanIdExterno = formIdExterno.trim();
 
     // 1. Validação de Nome
     if (!cleanNome) {
@@ -161,21 +185,21 @@ function FazendasPage() {
       return;
     }
 
-    // 4. Validação de ID PIMS
-    if (cleanIdPims && cleanIdPims.length > 50) {
-      setModalError("O ID PIMS pode conter no máximo 50 caracteres.");
+    // 4. Validação de ID Externo
+    if (cleanIdExterno && cleanIdExterno.length > 50) {
+      setModalError("O ID Externo pode conter no máximo 50 caracteres.");
       return;
     }
 
-    // 5. Validação de duplicidade do ID PIMS
-    if (cleanIdPims) {
-      const pimsDuplicado = farms.find(
+    // 5. Validação de duplicidade do ID Externo
+    if (cleanIdExterno) {
+      const externoDuplicado = farms.find(
         (f) =>
-          f.id_pims?.trim().toLowerCase() === cleanIdPims.toLowerCase() &&
+          f.id_externo?.trim().toLowerCase() === cleanIdExterno.toLowerCase() &&
           (!editingFarm || f.id !== editingFarm.id)
       );
-      if (pimsDuplicado) {
-        setModalError(`O ID PIMS "${cleanIdPims}" já está cadastrado na fazenda "${pimsDuplicado.nome}".`);
+      if (externoDuplicado) {
+        setModalError(`O ID Externo "${cleanIdExterno}" já está cadastrado na fazenda "${externoDuplicado.nome}".`);
         return;
       }
     }
@@ -186,7 +210,7 @@ function FazendasPage() {
       const payload: Partial<Farm> = {
         nome: cleanNome,
         filial: cleanFilial,
-        id_pims: cleanIdPims,
+        id_externo: cleanIdExterno,
         codigo: cleanFilial,
       };
 
@@ -231,14 +255,49 @@ function FazendasPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const farmOptions = farms.map((f) => ({
+    id: f.id,
+    label: f.nome,
+    sublabel: f.filial || f.codigo ? `Filial: ${f.filial || f.codigo}` : undefined,
+  }));
+
   const filteredFarms = farms.filter((f) => {
+    if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(f.id)) {
+      return false;
+    }
     const term = searchTerm.toLowerCase();
     const matchesNome = f.nome?.toLowerCase().includes(term);
     const matchesFilial = (f.filial || f.codigo || "").toLowerCase().includes(term);
     const matchesId = f.id?.toLowerCase().includes(term);
-    const matchesPims = f.id_pims?.toLowerCase().includes(term);
-    return matchesNome || matchesFilial || matchesId || matchesPims;
+    const matchesExterno = f.id_externo?.toLowerCase().includes(term);
+    return matchesNome || matchesFilial || matchesId || matchesExterno;
   });
+
+  const totalPages = Math.ceil(filteredFarms.length / pageSize) || 1;
+  const paginatedFarms = filteredFarms.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const handleExecuteSyncFazendasOracle = async () => {
+    setIsSyncing(true);
+    setSyncResult(null);
+
+    try {
+      const res = await api.syncFarmsPimsOracle({
+        sobrescrever_existentes: syncSobrescrever,
+        ambiente: syncAmbiente,
+      });
+      setSyncResult(res);
+      if (res.sucesso) {
+        toast.success(
+          `Sincronização Oracle concluída: ${res.total_criados} fazenda(s) criada(s), ${res.total_atualizados} atualizada(s), ${res.total_ignorados} inalterada(s).`
+        );
+      }
+      await loadFarms();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao consultar e sincronizar fazendas diretamente do Oracle.");
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -249,14 +308,9 @@ function FazendasPage() {
             <Building2 className="size-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Cadastro de Fazendas
-              </h1>
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground border border-border/40">
-                {farms.length}
-              </span>
-            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              Cadastro de Fazendas
+            </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
               Gerencie as unidades agrícolas, filiais operacionais e identificadores integrados ao sistema.
             </p>
@@ -278,6 +332,19 @@ function FazendasPage() {
 
           {canCreate("fazendas") && (
             <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsSyncModalOpen(true)}
+              className="h-9 gap-1.5 text-xs font-semibold cursor-pointer shadow-xs border-primary/30 text-primary hover:bg-primary/10"
+              title="Sincronização de Fazendas"
+            >
+              <CloudDownload className="size-4" />
+              <span>Sincronização</span>
+            </Button>
+          )}
+
+          {canCreate("fazendas") && (
+            <Button
               size="sm"
               onClick={handleOpenCreate}
               className="h-9 gap-1.5 text-xs font-semibold cursor-pointer shadow-xs bg-primary hover:bg-primary/90 text-primary-foreground"
@@ -290,19 +357,43 @@ function FazendasPage() {
       </div>
 
       {/* Barra de Busca e Filtros Padronizada */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-1">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Buscar por nome da fazenda, filial ou ID..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 h-9 text-xs bg-background border-border/80"
-          />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pt-1">
+        <div className="flex flex-col gap-1.5 flex-1 max-w-md">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="text"
+              placeholder="Buscar por nome da fazenda, filial ou ID..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="pl-9 h-9 text-xs bg-background border-border/80"
+            />
+          </div>
+          <div className="text-xs font-medium text-muted-foreground pl-1">
+            Total de {filteredFarms.length} fazenda(s) listada(s)
+          </div>
         </div>
-        <div className="text-xs font-medium text-muted-foreground">
-          Total de {filteredFarms.length} fazenda(s) listada(s)
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {farms.length > 0 && (
+            <div className="w-56 sm:w-64">
+              <SearchableFilterSelect
+                label="Fazendas"
+                allLabel="Todas as Fazendas"
+                searchPlaceholder="Pesquisar fazenda..."
+                icon={<Building2 className="size-3.5 text-muted-foreground" />}
+                options={farmOptions}
+                selectedIds={selectedFarmFilters}
+                onChange={(ids) => {
+                  setSelectedFarmFilters(ids);
+                  setCurrentPage(1);
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -331,41 +422,31 @@ function FazendasPage() {
               </Button>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <>
+              <DataTablePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                pageSize={pageSize}
+                totalItems={filteredFarms.length}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                itemName="fazenda(s)"
+                position="top"
+              />
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-6 py-3.5">ID (Sistema)</th>
                     <th className="px-6 py-3.5">Filial</th>
                     <th className="px-6 py-3.5">Nome Fazenda</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredFarms.map((farm) => {
+                  {paginatedFarms.map((farm) => {
                     const filialDisplay = farm.filial || farm.codigo || "—";
                     return (
                       <tr key={farm.id} className="hover:bg-muted/30 transition-colors">
-                        {/* Coluna ID */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-                            <span className="truncate max-w-[150px] sm:max-w-[200px]" title={farm.id}>
-                              {farm.id}
-                            </span>
-                            <button
-                              onClick={() => handleCopyId(farm.id)}
-                              className="p-1 rounded hover:bg-muted text-muted-foreground/70 hover:text-foreground transition-colors cursor-pointer"
-                              title="Copiar ID completo"
-                            >
-                              {copiedId === farm.id ? (
-                                <Check className="size-3.5 text-emerald-500" />
-                              ) : (
-                                <Copy className="size-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </td>
-
                         {/* Coluna Filial */}
                         <td className="px-6 py-4">
                           <Badge variant="outline" className="font-mono font-semibold bg-primary/5 text-primary border-primary/20 text-xs">
@@ -375,13 +456,8 @@ function FazendasPage() {
 
                         {/* Coluna Nome Fazenda */}
                         <td className="px-6 py-4">
-                          <div className="font-semibold text-foreground text-sm flex items-center gap-2">
-                            <span>{farm.nome}</span>
-                            {farm.id_pims && (
-                              <span className="text-[11px] text-muted-foreground font-normal bg-muted/60 px-1.5 py-0.5 rounded" title="ID PIMS">
-                                PIMS: {farm.id_pims}
-                              </span>
-                            )}
+                          <div className="font-semibold text-foreground text-sm">
+                            {farm.nome}
                           </div>
                           {(farm.municipio || farm.uf) && (
                             <div className="text-xs text-muted-foreground mt-0.5">
@@ -393,6 +469,16 @@ function FazendasPage() {
                         {/* Coluna Ações */}
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setViewingFarm(farm)}
+                              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                              title="Visualizar Fazenda"
+                            >
+                              <Eye className="size-3.5 text-primary" />
+                            </Button>
+
                             {canEdit("fazendas") && (
                               <Button
                                 variant="ghost"
@@ -401,8 +487,7 @@ function FazendasPage() {
                                 className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
                                 title="Editar Fazenda"
                               >
-                                <Edit2 className="size-3.5 mr-1" />
-                                Editar
+                                <Edit2 className="size-3.5" />
                               </Button>
                             )}
                             {canDelete("fazendas") && (
@@ -413,8 +498,7 @@ function FazendasPage() {
                                 className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
                                 title="Excluir Fazenda"
                               >
-                                <Trash2 className="size-3.5 mr-1" />
-                                Excluir
+                                <Trash2 className="size-3.5" />
                               </Button>
                             )}
                           </div>
@@ -425,6 +509,7 @@ function FazendasPage() {
                 </tbody>
               </table>
             </div>
+          </>
           )}
         </CardContent>
       </Card>
@@ -482,16 +567,16 @@ function FazendasPage() {
               />
             </div>
 
-            {/* ID PIMS */}
+            {/* ID Externo */}
             <div className="space-y-1.5">
               <Label htmlFor="form-id-pims" className="text-xs font-semibold">
-                ID PIMS <span className="text-muted-foreground font-normal">(não obrigatório)</span>
+                ID Externo <span className="text-muted-foreground font-normal">(não obrigatório)</span>
               </Label>
               <Input
                 id="form-id-pims"
                 maxLength={50}
-                value={formIdPims}
-                onChange={(e) => setFormIdPims(e.target.value)}
+                value={formIdExterno}
+                onChange={(e) => setFormIdExterno(e.target.value)}
                 placeholder="Ex: PIMS-SG-01"
                 className="h-9 text-sm"
               />
@@ -521,6 +606,153 @@ function FazendasPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL: Visualização de Fazenda (Somente Leitura) */}
+      <Dialog open={Boolean(viewingFarm)} onOpenChange={(open) => !open && setViewingFarm(null)}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
+                <Building2 className="size-4" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold">
+                  Detalhes da Fazenda
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Informações cadastrais completas da unidade em modo de visualização.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {viewingFarm && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-lg border border-border/80 bg-muted/20">
+                <div className="col-span-2 space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Nome da Fazenda
+                  </span>
+                  <p className="font-bold text-foreground text-sm flex items-center gap-1.5">
+                    <Building2 className="size-4 text-primary" />
+                    {viewingFarm.nome}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Código Filial
+                  </span>
+                  <div>
+                    <Badge variant="outline" className="font-mono font-bold text-xs bg-primary/5 text-primary border-primary/20 px-2.5 py-0.5">
+                      {viewingFarm.filial || viewingFarm.codigo || "—"}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID Externo
+                  </span>
+                  <div>
+                    {viewingFarm.id_externo ? (
+                      <Badge variant="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border">
+                        {viewingFarm.id_externo}
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Sem vínculo com PIMS</span>
+                    )}
+                  </div>
+                </div>
+
+                {(viewingFarm.municipio || viewingFarm.uf) && (
+                  <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      Localização / Município
+                    </span>
+                    <p className="font-medium text-foreground text-sm">
+                      {viewingFarm.municipio} {viewingFarm.uf ? `— ${viewingFarm.uf}` : ""}
+                    </p>
+                  </div>
+                )}
+
+                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    ID do Sistema (Cockpit)
+                  </span>
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground bg-background p-2 rounded border border-border/60">
+                    <span className="truncate flex-1">{viewingFarm.id}</span>
+                    <button
+                      onClick={() => handleCopyId(viewingFarm.id)}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Copiar ID"
+                    >
+                      {copiedId === viewingFarm.id ? (
+                        <Check className="size-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewingFarm(null)}
+              className="cursor-pointer"
+            >
+              Fechar
+            </Button>
+            {canEdit("fazendas") && viewingFarm && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  const target = viewingFarm;
+                  setViewingFarm(null);
+                  handleOpenEdit(target);
+                }}
+                className="cursor-pointer font-semibold gap-1.5"
+              >
+                <Edit2 className="size-3.5" />
+                Editar Fazenda
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL: Sincronização de Fazendas */}
+      <SincronizacaoModal
+        open={isSyncModalOpen}
+        onOpenChange={setIsSyncModalOpen}
+        entidade="fazendas"
+        titulo="Sincronização de Fazendas"
+        descricao="Consulte e selecione as unidades agrícolas e filiais retornadas pela API para importar no sistema."
+        colunas={[
+          {
+            header: "Nome da Fazenda",
+            accessor: (it: any) => <span className="font-semibold text-foreground">{it["nome"]}</span>,
+          },
+          {
+            header: "Código da Filial",
+            accessor: (it: any) => <code className="font-mono text-xs">{it["filial"]}</code>,
+            width: "140px",
+          },
+          {
+            header: "ID Externo",
+            accessor: (it: any) => (
+              <code className="font-mono text-xs text-muted-foreground">{it["id_externo"] || "—"}</code>
+            ),
+            width: "160px",
+          },
+        ]}
+        onSuccess={loadFarms}
+      />
 
       {/* Modal de Confirmação de Exclusão */}
       <AlertDialog open={!!farmToDelete} onOpenChange={(open) => !open && setFarmToDelete(null)}>

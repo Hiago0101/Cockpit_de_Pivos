@@ -348,3 +348,91 @@ class AuthAndRBACTestCase(TestCase):
         # Confirma existência de log de LOGIN_SUCESSO
         login_log = AuditLog.objects.filter(acao="LOGIN_SUCESSO", usuario=self.admin_user).first()
         self.assertIsNotNone(login_log)
+        self.assertIn("ip", login_log.detalhes)
+        self.assertIn("dispositivo", login_log.detalhes)
+
+    def test_audit_log_records_denied_login_and_logout(self):
+        """Verifica se tentativas negadas de login e logouts ficam registrados no Log de Acesso."""
+        # Tentativa com senha incorreta
+        self.client.post(
+            "/api/v1/core/auth/login/",
+            {"username": "admin_rbac", "password": "WrongPassword!"},
+            HTTP_USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
+        )
+        denied_log = AuditLog.objects.filter(acao="LOGIN_NEGADO_CREDENCIAIS").first()
+        self.assertIsNotNone(denied_log)
+        self.assertEqual(denied_log.detalhes.get("status_acesso"), "NEGADO")
+        self.assertIn("Chrome", denied_log.detalhes.get("dispositivo", ""))
+
+        # Logout
+        auth_client = APIClient()
+        auth_client.credentials(HTTP_AUTHORIZATION=f"Token {self.gestor_token.key}")
+        auth_client.post("/api/v1/core/auth/logout/")
+        logout_log = AuditLog.objects.filter(acao="LOGOUT", usuario=self.gestor_user).first()
+        self.assertIsNotNone(logout_log)
+
+        # Consulta via API com filtro categoria=ACESSO
+        admin_client = APIClient()
+        admin_client.credentials(HTTP_AUTHORIZATION=f"Token {self.admin_token.key}")
+        resp = admin_client.get("/api/v1/core/audit-logs/?categoria=ACESSO")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        results = data.get("results", data) if isinstance(data, dict) else data
+        self.assertTrue(all(item["categoria"] == "ACESSO" for item in results))
+
+    def test_audit_log_records_entity_create_update_delete_diff(self):
+        """Verifica se criação, edição e exclusão gravam o comparativo De -> Para (alteracoes)."""
+        admin_client = APIClient()
+        admin_client.credentials(HTTP_AUTHORIZATION=f"Token {self.admin_token.key}")
+
+        # 1. Criação de Fazenda via API
+        create_res = admin_client.post(
+            "/api/v1/pivots/fazendas/",
+            {
+                "nome": "Fazenda Auditoria",
+                "codigo": "FAZ-AUD",
+                "filial": "010101",
+                "municipio": "Cristalina",
+                "uf": "GO",
+                "area_total_ha": 500.0,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
+        fazenda_id = create_res.json()["id"]
+
+        create_log = AuditLog.objects.filter(
+            tabela="Fazenda", acao="CREATE", entidade_id=str(fazenda_id)
+        ).first()
+        self.assertIsNotNone(create_log)
+        self.assertTrue(len(create_log.detalhes.get("alteracoes", [])) > 0)
+
+        # 2. Edição de Fazenda via API (muda nome e filial)
+        patch_res = admin_client.patch(
+            f"/api/v1/pivots/fazendas/{fazenda_id}/",
+            {"nome": "Fazenda Auditoria Atualizada", "filial": "020202"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+
+        update_log = AuditLog.objects.filter(
+            tabela="Fazenda", acao="UPDATE", entidade_id=str(fazenda_id)
+        ).first()
+        self.assertIsNotNone(update_log)
+        alteracoes = update_log.detalhes.get("alteracoes", [])
+        campos_alterados = {item["campo"]: item for item in alteracoes}
+        self.assertIn("nome", campos_alterados)
+        self.assertEqual(campos_alterados["nome"]["de"], "FAZENDA AUDITORIA")
+        self.assertEqual(campos_alterados["nome"]["para"], "FAZENDA AUDITORIA ATUALIZADA")
+        self.assertIn("filial", campos_alterados)
+        self.assertEqual(campos_alterados["filial"]["de"], "010101")
+        self.assertEqual(campos_alterados["filial"]["para"], "020202")
+
+        # 3. Consulta via endpoint /api/v1/core/audit-logs/?categoria=ALTERACAO&tabela=fazenda
+        list_resp = admin_client.get("/api/v1/core/audit-logs/?categoria=ALTERACAO&tabela=fazenda")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        list_data = list_resp.json()
+        items = list_data.get("results", list_data) if isinstance(list_data, dict) else list_data
+        self.assertGreaterEqual(len(items), 2)
+        self.assertEqual(items[0]["tabela_display"], "Fazendas")
+

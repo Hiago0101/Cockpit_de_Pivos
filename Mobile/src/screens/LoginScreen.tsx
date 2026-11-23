@@ -1,7 +1,8 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -10,18 +11,22 @@ import {
   ScrollView,
   Image,
   Modal,
-  SafeAreaView,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Leaf,
   AlertCircle,
   ArrowRight,
-  Shield,
   Lock,
   X,
+  Mail,
+  Server,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react-native";
 import { WebView } from "react-native-webview";
-import { mobileApi } from "../services/api";
+import { mobileApi, getApiUrl, setApiUrl } from "../services/api";
 
 const AZURE_CLIENT_ID = "a09b13cd-3aa7-467f-8972-3deb74ce4d03";
 const AZURE_TENANT_ID = "9252a619-b1c5-4386-8a85-db9248d55a49";
@@ -56,10 +61,24 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<string | null>(null);
 
+  // Login Direto por E-mail Corporativo (Contingência de rede e homologação)
+  const [directEmail, setDirectEmail] = useState("");
+  const [showEmailLogin, setShowEmailLogin] = useState(false);
+
+  // Configuração de IP / Servidor Local
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [customServerUrl, setCustomServerUrl] = useState(getApiUrl());
+  const [serverStatus, setServerStatus] = useState<string | null>(null);
+  const [isTestingServer, setIsTestingServer] = useState(false);
+
   // Controle da WebView de Login Direto Microsoft 365
   const [showWebView, setShowWebView] = useState(false);
   const [webViewKey, setWebViewKey] = useState(1);
   const hasHandledAuthRef = useRef(false);
+
+  useEffect(() => {
+    setCustomServerUrl(getApiUrl());
+  }, []);
 
   // URL de autorização da Microsoft idêntica à do navegador web (Entra ID)
   const authUrl =
@@ -159,20 +178,78 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       });
       onLoginSuccess(data.user);
     } catch (err: any) {
-      const message = err?.message || "Erro ao validar sessão corporativa no servidor.";
-      setErrorMessage(message);
-
-      if (message.includes("não possui pré-cadastro") || message.includes("USER_NOT_REGISTERED")) {
-        setErrorDetails(
-          "O auto-cadastro é restrito no Grupo Farroupilha. Solicite ao administrador a liberação da sua conta."
-        );
-      } else if (message.includes("Active Directory") || message.includes("bloqueado")) {
-        setErrorDetails(
-          "Sua conta corporativa está bloqueada no Active Directory. Contate o TI corporativo."
-        );
-      }
+      handleAuthError(err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /**
+   * Login direto por e-mail corporativo (contingência e ambientes com proxy/firewall)
+   */
+  const handleEmailLogin = async () => {
+    const cleanEmail = directEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      setErrorMessage("Por favor, informe seu e-mail corporativo.");
+      return;
+    }
+    if (!cleanEmail.includes("@") || !cleanEmail.includes(".")) {
+      setErrorMessage("Formato de e-mail corporativo inválido.");
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage(null);
+    setErrorDetails(null);
+
+    try {
+      const data = await mobileApi.loginAzure({ email: cleanEmail });
+      onLoginSuccess(data.user);
+    } catch (err: any) {
+      handleAuthError(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAuthError = (err: any) => {
+    const message = err?.message || "Erro ao validar sessão corporativa no servidor.";
+    setErrorMessage(message);
+
+    if (message.includes("não possui pré-cadastro") || message.includes("USER_NOT_REGISTERED")) {
+      setErrorDetails(
+        "O auto-cadastro é restrito no Grupo Farroupilha. Solicite ao administrador a liberação da sua conta."
+      );
+    } else if (message.includes("Active Directory") || message.includes("bloqueado")) {
+      setErrorDetails(
+        "Sua conta corporativa está bloqueada no Active Directory. Contate o TI corporativo."
+      );
+    } else if (message.includes("inacessível") || message.includes("conectar")) {
+      setErrorDetails(
+        "Verifique se o celular está na mesma rede Wi-Fi da fazenda/escritório e se o IP do servidor está correto."
+      );
+      setShowServerConfig(true);
+    }
+  };
+
+  /**
+   * Testa a conectividade com o backend Django
+   */
+  const handleTestServerConnection = async () => {
+    setIsTestingServer(true);
+    setServerStatus(null);
+    try {
+      await setApiUrl(customServerUrl);
+      const health = await mobileApi.checkHealth();
+      if (health?.status === "healthy" || health?.status === "ok") {
+        setServerStatus("✓ Conexão OK! Servidor respondendo normalmente.");
+      } else {
+        setServerStatus("Aviso: Servidor respondeu, mas status diferente de healthy.");
+      }
+    } catch (e: any) {
+      setServerStatus(`Falha: ${e.message || "Servidor inacessível no IP indicado"}`);
+    } finally {
+      setIsTestingServer(false);
     }
   };
 
@@ -217,18 +294,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
           </View>
         </View>
 
-        {/* Card Principal — Perfeitamente Centralizado e Proporcional */}
+        {/* Card Principal */}
         <View style={styles.formCard}>
           {/* Seção Superior do Card */}
           <View style={styles.cardHeaderSection}>
-            <View style={styles.securityBadge}>
-              <Shield size={14} color="#16a34a" />
-              <Text style={styles.securityBadgeText}>Ambiente Corporativo Seguro</Text>
-            </View>
-
             <Text style={styles.cardTitle}>Bem-vindo de volta</Text>
             <Text style={styles.cardSubtitle}>
-              Autentique-se com seu e-mail e senha institucional Microsoft 365 para sincronizar pivôs e apontamentos.
+              Autentique-se com sua conta corporativa Microsoft 365 para sincronizar pivôs e apontamentos.
             </Text>
           </View>
 
@@ -247,14 +319,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               </View>
             )}
 
-            {/* Botão Oficial Microsoft 365 — Abre a tela oficial de e-mail e senha */}
+            {/* Botão Oficial Microsoft 365 */}
             <TouchableOpacity
               style={[styles.msButton, isLoading && styles.buttonDisabled]}
               onPress={handleStartLogin}
               disabled={isLoading}
               activeOpacity={0.88}
             >
-              {isLoading ? (
+              {isLoading && !showEmailLogin ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator color="#0f172a" size="small" />
                   <Text style={styles.loadingText}>Validando credencial 365...</Text>
@@ -279,6 +351,144 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                 Autenticação direta com seu e-mail e senha Microsoft
               </Text>
             </View>
+
+            {/* Divisor Ou */}
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>ou contingência</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            {/* Alternativa: Login direto por e-mail corporativo */}
+            {!showEmailLogin ? (
+              <TouchableOpacity
+                style={styles.alternateOptionBtn}
+                onPress={() => setShowEmailLogin(true)}
+              >
+                <Mail size={16} color="#16a34a" />
+                <Text style={styles.alternateOptionText}>
+                  Entrar com e-mail corporativo pré-cadastrado
+                </Text>
+                <ChevronDown size={16} color="#16a34a" />
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.emailLoginBox}>
+                <View style={styles.emailBoxHeader}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Mail size={16} color="#16a34a" />
+                    <Text style={styles.emailBoxTitle}>E-mail Corporativo</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setShowEmailLogin(false)}>
+                    <ChevronUp size={18} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.emailBoxDesc}>
+                  Informe seu e-mail institucional (@grupofarroupilha.com) liberado no sistema:
+                </Text>
+
+                <View style={styles.emailInputWrapper}>
+                  <Mail size={16} color="#94a3b8" style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={styles.emailInput}
+                    placeholder="ex: hiago.borges@grupofarroupilha.com"
+                    placeholderTextColor="#94a3b8"
+                    value={directEmail}
+                    onChangeText={setDirectEmail}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    autoCorrect={false}
+                  />
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.emailSubmitButton, isLoading && styles.buttonDisabled]}
+                  onPress={handleEmailLogin}
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Text style={styles.emailSubmitText}>Acessar Cockpit de Pivôs</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Alternar Configuração de Servidor / IP */}
+            <TouchableOpacity
+              style={styles.serverToggle}
+              onPress={() => setShowServerConfig(!showServerConfig)}
+            >
+              <Server size={14} color="#64748b" />
+              <Text style={styles.serverToggleText}>
+                {showServerConfig ? "Ocultar configuração de rede" : "Configuração de rede e IP da API"}
+              </Text>
+              {showServerConfig ? (
+                <ChevronUp size={14} color="#64748b" />
+              ) : (
+                <ChevronDown size={14} color="#64748b" />
+              )}
+            </TouchableOpacity>
+
+            {/* Painel de Configuração de IP */}
+            {showServerConfig && (
+              <View style={styles.serverConfigBox}>
+                <Text style={styles.serverConfigLabel}>
+                  Endereço da API Django na rede local:
+                </Text>
+                <TextInput
+                  style={styles.serverInput}
+                  value={customServerUrl}
+                  onChangeText={setCustomServerUrl}
+                  placeholder="http://10.10.0.100:8000/api/v1"
+                  placeholderTextColor="#94a3b8"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                <View style={styles.serverButtonsRow}>
+                  <TouchableOpacity
+                    style={styles.presetButton}
+                    onPress={() => setCustomServerUrl("http://10.10.0.100:8000/api/v1")}
+                  >
+                    <Text style={styles.presetButtonText}>Wi-Fi (10.10.0.100)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.presetButton}
+                    onPress={() => setCustomServerUrl("http://10.0.2.2:8000/api/v1")}
+                  >
+                    <Text style={styles.presetButtonText}>Emulador (10.0.2.2)</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.testServerButton, isTestingServer && styles.buttonDisabled]}
+                  onPress={handleTestServerConnection}
+                  disabled={isTestingServer}
+                >
+                  {isTestingServer ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <CheckCircle2 size={14} color="#ffffff" />
+                      <Text style={styles.testServerButtonText}>Testar Conectividade</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                {serverStatus && (
+                  <Text
+                    style={[
+                      styles.serverStatusText,
+                      serverStatus.startsWith("✓") ? styles.statusSuccess : styles.statusError,
+                    ]}
+                  >
+                    {serverStatus}
+                  </Text>
+                )}
+              </View>
+            )}
           </View>
 
           {/* Rodapé Institucional */}
@@ -346,6 +556,36 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             injectedJavaScript={INJECTED_INTERCEPT_SCRIPT}
             onMessage={(event) => {
               handleInterceptUrl(event.nativeEvent.data);
+            }}
+            onError={(syntheticEvent) => {
+              const { nativeEvent } = syntheticEvent;
+              console.warn("WebView SSL/Network Error:", nativeEvent);
+              hasHandledAuthRef.current = true;
+              setShowWebView(false);
+              setErrorMessage("Falha ao abrir a página de login da Microsoft.");
+              if (
+                nativeEvent.description?.toLowerCase().includes("ssl") ||
+                nativeEvent.code === -3 ||
+                nativeEvent.code === 3
+              ) {
+                setErrorDetails(
+                  "A rede Wi-Fi corporativa (Proxy/Firewall) interceptou o certificado SSL da Microsoft. Utilize o login direto por e-mail corporativo abaixo."
+                );
+              } else {
+                setErrorDetails(nativeEvent.description || "Erro de conexão ao portal da Microsoft.");
+              }
+              setShowEmailLogin(true);
+            }}
+            onHttpError={(syntheticEvent) => {
+              const { nativeEvent } = syntheticEvent;
+              if (nativeEvent.statusCode >= 400) {
+                console.warn("WebView HTTP Error:", nativeEvent);
+                hasHandledAuthRef.current = true;
+                setShowWebView(false);
+                setErrorMessage("Erro HTTP ao acessar portal Microsoft.");
+                setErrorDetails(`Código HTTP: ${nativeEvent.statusCode}`);
+                setShowEmailLogin(true);
+              }
             }}
             userAgent={
               Platform.OS === "android"
@@ -576,6 +816,179 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: "#94a3b8",
     fontWeight: "500",
+  },
+  dividerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginVertical: 18,
+    gap: 10,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: "#e2e8f0",
+  },
+  dividerText: {
+    fontSize: 11,
+    color: "#94a3b8",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    fontWeight: "600",
+  },
+  alternateOptionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#f0fdf4",
+    borderColor: "#bbf7d0",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+  },
+  alternateOptionText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#15803d",
+  },
+  emailLoginBox: {
+    backgroundColor: "#f8fafc",
+    borderColor: "#e2e8f0",
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
+  },
+  emailBoxHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  emailBoxTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0f172a",
+  },
+  emailBoxDesc: {
+    fontSize: 11.5,
+    color: "#64748b",
+    marginBottom: 12,
+    lineHeight: 16,
+  },
+  emailInputWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 46,
+    marginBottom: 12,
+  },
+  emailInput: {
+    flex: 1,
+    fontSize: 13,
+    color: "#0f172a",
+    height: 46,
+  },
+  emailSubmitButton: {
+    backgroundColor: "#16a34a",
+    height: 44,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    shadowColor: "#16a34a",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  emailSubmitText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  serverToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 20,
+    paddingVertical: 6,
+  },
+  serverToggleText: {
+    fontSize: 11.5,
+    color: "#64748b",
+    fontWeight: "600",
+  },
+  serverConfigBox: {
+    marginTop: 10,
+    padding: 14,
+    backgroundColor: "#f8fafc",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  serverConfigLabel: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#475569",
+    marginBottom: 6,
+  },
+  serverInput: {
+    height: 40,
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    fontSize: 12,
+    color: "#0f172a",
+    backgroundColor: "#ffffff",
+    marginBottom: 8,
+  },
+  serverButtonsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 8,
+  },
+  presetButton: {
+    flex: 1,
+    backgroundColor: "#e2e8f0",
+    paddingVertical: 8,
+    borderRadius: 6,
+    alignItems: "center",
+  },
+  presetButtonText: {
+    fontSize: 11,
+    color: "#334155",
+    fontWeight: "600",
+  },
+  testServerButton: {
+    backgroundColor: "#334155",
+    paddingVertical: 9,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+  },
+  testServerButtonText: {
+    fontSize: 11.5,
+    color: "#ffffff",
+    fontWeight: "700",
+  },
+  serverStatusText: {
+    fontSize: 11,
+    fontWeight: "600",
+    marginTop: 8,
+    textAlign: "center",
+  },
+  statusSuccess: {
+    color: "#16a34a",
+  },
+  statusError: {
+    color: "#dc2626",
   },
   cardFooterSection: {
     alignItems: "center",

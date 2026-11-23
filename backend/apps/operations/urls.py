@@ -2,7 +2,10 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     CulturaViewSet,
+    VariedadeViewSet,
     SafraViewSet,
+    CicloViewSet,
+    ParceiroViewSet,
     PlanoOperacionalViewSet,
     RegistroIrrigacaoViewSet,
     AlertaViewSet,
@@ -12,7 +15,10 @@ from .views import (
 
 router = DefaultRouter()
 router.register("culturas", CulturaViewSet, basename="cultura")
+router.register("variedades", VariedadeViewSet, basename="variedade")
 router.register("safras", SafraViewSet, basename="safra")
+router.register("ciclos", CicloViewSet, basename="ciclo")
+router.register("parceiros", ParceiroViewSet, basename="parceiro")
 router.register("planos", PlanoOperacionalViewSet, basename="plano")
 router.register("irrigacoes", RegistroIrrigacaoViewSet, basename="irrigacao")
 router.register("alertas", AlertaViewSet, basename="alerta")

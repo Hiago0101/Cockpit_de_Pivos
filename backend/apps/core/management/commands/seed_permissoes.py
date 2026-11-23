@@ -8,27 +8,28 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         self.stdout.write("Criando grupos de permissões e matrizes de acesso RBAC...")
 
-        modulos = [choice[0] for choice in ModuloSistema.choices]
+        modulos = [item["codigo"] for item in ModuloSistema.get_abas_sistema()]
 
-        # 1. Grupo Administrador Geral (Acesso irrestrito a tudo)
+        # 1. Grupo Administrador (Acesso irrestrito a todas as abas)
         admin_group, _ = GrupoPermissao.objects.get_or_create(
-            nome="Administrador Geral",
+            nome="Administrador",
             defaults={
-                "descricao": "Acesso irrestrito a todos os cadastros, operações e configurações do sistema.",
+                "descricao": "Acesso irrestrito a todas as abas e configurações do sistema.",
                 "is_admin_padrao": True,
                 "ativo": True,
             }
         )
         for m in modulos:
+            is_cad = (m != ModuloSistema.COCKPIT.value)
             PermissaoModulo.objects.update_or_create(
                 grupo=admin_group,
                 modulo=m,
                 defaults={
                     "pode_acessar_tela": True,
                     "pode_visualizar_completo": True,
-                    "pode_incluir": True,
-                    "pode_alterar": True,
-                    "pode_excluir": True,
+                    "pode_incluir": is_cad,
+                    "pode_alterar": is_cad,
+                    "pode_excluir": is_cad,
                 }
             )
 
@@ -36,14 +37,15 @@ class Command(BaseCommand):
         gestor_group, _ = GrupoPermissao.objects.get_or_create(
             nome="Gestor Agrícola",
             defaults={
-                "descricao": "Gestão agronômica, planejamento de safras, infraestrutura e supervisão de irrigação.",
+                "descricao": "Gestão agronômica, planejamento de safras e controle de pivôs.",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
         )
         for m in modulos:
-            # Gestor não tem acesso ao cadastro de usuários/grupos nem ao status técnico do sistema
-            if m in [ModuloSistema.USUARIOS_GRUPOS, ModuloSistema.SISTEMA]:
+            is_cad = (m != ModuloSistema.COCKPIT.value)
+            # Gestor não tem acesso ao cadastro de usuários/grupos
+            if m == ModuloSistema.USUARIOS_GRUPOS:
                 PermissaoModulo.objects.update_or_create(
                     grupo=gestor_group,
                     modulo=m,
@@ -62,8 +64,8 @@ class Command(BaseCommand):
                     defaults={
                         "pode_acessar_tela": True,
                         "pode_visualizar_completo": True,
-                        "pode_incluir": True,
-                        "pode_alterar": True,
+                        "pode_incluir": is_cad,
+                        "pode_alterar": is_cad,
                         "pode_excluir": False, # Exclusão restrita
                     }
                 )
@@ -72,19 +74,16 @@ class Command(BaseCommand):
         operador_group, _ = GrupoPermissao.objects.get_or_create(
             nome="Operador de Pivô",
             defaults={
-                "descricao": "Execução operacional direta, apontamentos de campo, comandos de pivô e alertas.",
+                "descricao": "Visualização operacional e acompanhamento de pivôs.",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
         )
         telas_operador = [
-            ModuloSistema.COCKPIT,
-            ModuloSistema.IRRIGACAO,
-            ModuloSistema.MAPA,
-            ModuloSistema.OPERACOES,
-            ModuloSistema.ALERTAS,
-            ModuloSistema.JANELAS,
-            ModuloSistema.CALENDARIO,
+            ModuloSistema.COCKPIT.value,
+            ModuloSistema.TALHOES.value,
+            ModuloSistema.PIVOS_TALHAO.value,
+            ModuloSistema.PLANEJAMENTO.value,
         ]
         for m in modulos:
             if m in telas_operador:
@@ -94,8 +93,8 @@ class Command(BaseCommand):
                     defaults={
                         "pode_acessar_tela": True,
                         "pode_visualizar_completo": True,
-                        "pode_incluir": m in [ModuloSistema.OPERACOES, ModuloSistema.IRRIGACAO, ModuloSistema.ALERTAS],
-                        "pode_alterar": m in [ModuloSistema.OPERACOES, ModuloSistema.IRRIGACAO],
+                        "pode_incluir": False,
+                        "pode_alterar": False,
                         "pode_excluir": False,
                     }
                 )
@@ -116,13 +115,13 @@ class Command(BaseCommand):
         auditor_group, _ = GrupoPermissao.objects.get_or_create(
             nome="Auditor / Consulta",
             defaults={
-                "descricao": "Auditoria de processos, visualização de lâminas, eficiência e relatórios sem permissão de escrita.",
+                "descricao": "Auditoria de processos e relatórios sem permissão de escrita.",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
         )
         for m in modulos:
-            pode_ver = m not in [ModuloSistema.USUARIOS_GRUPOS, ModuloSistema.SISTEMA]
+            pode_ver = m != ModuloSistema.USUARIOS_GRUPOS.value
             PermissaoModulo.objects.update_or_create(
                 grupo=auditor_group,
                 modulo=m,

@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Empresa, Fazenda, Talhao, Pivo
+from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao
 
 class EmpresaSerializer(serializers.ModelSerializer):
     fazendas_count = serializers.IntegerField(source="fazendas.count", read_only=True)
@@ -21,7 +21,7 @@ class FazendaSerializer(serializers.ModelSerializer):
             "nome",
             "codigo",
             "filial",
-            "id_pims",
+            "id_externo",
             "municipio",
             "uf",
             "latitude",
@@ -35,7 +35,7 @@ class FazendaSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             "codigo": {"required": False, "allow_blank": True},
             "filial": {"required": False, "allow_blank": True},
-            "id_pims": {"required": False, "allow_blank": True},
+            "id_externo": {"required": False, "allow_blank": True},
             "municipio": {"required": False, "allow_blank": True},
             "uf": {"required": False, "allow_blank": True},
         }
@@ -62,19 +62,19 @@ class FazendaSerializer(serializers.ModelSerializer):
                         "filial": f"A Filial '{filial}' já está cadastrada na fazenda '{conflito.nome}'."
                     })
 
-        # 2. Validação e unicidade do ID PIMS
-        id_pims = attrs.get("id_pims")
-        if id_pims is not None:
-            id_pims = str(id_pims).strip()
-            attrs["id_pims"] = id_pims
-            if id_pims:
-                qs_pims = Fazenda.objects.filter(id_pims__iexact=id_pims)
+        # 2. Validação e unicidade do ID Externo
+        id_externo = attrs.get("id_externo")
+        if id_externo is not None:
+            id_externo = str(id_externo).strip()
+            attrs["id_externo"] = id_externo
+            if id_externo:
+                qs_ext = Fazenda.objects.filter(id_externo__iexact=id_externo)
                 if instance:
-                    qs_pims = qs_pims.exclude(id=instance.id)
-                if qs_pims.exists():
-                    conflito = qs_pims.first()
+                    qs_ext = qs_ext.exclude(id=instance.id)
+                if qs_ext.exists():
+                    conflito = qs_ext.first()
                     raise serializers.ValidationError({
-                        "id_pims": f"O ID PIMS '{id_pims}' já está cadastrado na fazenda '{conflito.nome}'."
+                        "id_externo": f"O ID Externo '{id_externo}' já está cadastrado na fazenda '{conflito.nome}'."
                     })
 
         # 3. Forçar nome em maiúsculo
@@ -98,8 +98,14 @@ class TalhaoSerializer(serializers.ModelSerializer):
             "codigo",
             "nome",
             "descricao",
-            "id_pims",
+            "id_externo",
             "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
             "ativo",
             "criado_em",
             "atualizado_em",
@@ -107,8 +113,14 @@ class TalhaoSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             "nome": {"required": False, "allow_blank": True},
             "descricao": {"required": False, "allow_blank": True},
-            "id_pims": {"required": False, "allow_blank": True},
+            "id_externo": {"required": False, "allow_blank": True},
             "area_ha": {"required": False},
+            "kml_nome": {"required": False, "allow_blank": True},
+            "geojson_geometria": {"required": False, "allow_null": True},
+            "area_kml_ha": {"required": False, "allow_null": True},
+            "centroide_lat": {"required": False, "allow_null": True},
+            "centroide_lon": {"required": False, "allow_null": True},
+            "kml_conteudo": {"required": False, "allow_blank": True},
         }
 
     def validate(self, attrs):
@@ -150,10 +162,113 @@ class TalhaoSerializer(serializers.ModelSerializer):
         elif not self.instance:
             raise serializers.ValidationError({"descricao": "A descrição do talhão é obrigatória."})
 
-        # 4. ID PIMS (Opcional)
-        id_pims = attrs.get("id_pims")
-        if id_pims is not None:
-            attrs["id_pims"] = str(id_pims).strip()
+        # 4. ID Externo (Opcional)
+        id_externo = attrs.get("id_externo")
+        if id_externo is not None:
+            attrs["id_externo"] = str(id_externo).strip()
+
+        return attrs
+
+class PivoTalhaoSerializer(serializers.ModelSerializer):
+    fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
+    fazenda_filial = serializers.ReadOnlyField(source="fazenda.filial")
+    pivo_fisico_codigo = serializers.ReadOnlyField(source="pivo_fisico.codigo")
+    pivo_fisico_nome = serializers.ReadOnlyField(source="pivo_fisico.nome")
+    ciclo_descricao = serializers.ReadOnlyField(source="ciclo.descricao")
+
+    class Meta:
+        model = PivoTalhao
+        fields = [
+            "id",
+            "fazenda",
+            "fazenda_nome",
+            "fazenda_filial",
+            "pivo_fisico",
+            "pivo_fisico_codigo",
+            "pivo_fisico_nome",
+            "ciclo",
+            "ciclo_descricao",
+            "codigo",
+            "nome",
+            "descricao",
+            "id_externo",
+            "id_externo_fisico",
+            "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
+            "ativo",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "pivo_fisico": {"required": False, "allow_null": True},
+            "ciclo": {"required": False, "allow_null": True},
+            "nome": {"required": False, "allow_blank": True},
+            "descricao": {"required": False, "allow_blank": True},
+            "id_externo": {"required": False, "allow_blank": True},
+            "id_externo_fisico": {"required": False, "allow_blank": True},
+            "area_ha": {"required": False},
+            "kml_nome": {"required": False, "allow_blank": True},
+            "geojson_geometria": {"required": False, "allow_null": True},
+            "area_kml_ha": {"required": False, "allow_null": True},
+            "centroide_lat": {"required": False, "allow_null": True},
+            "centroide_lon": {"required": False, "allow_null": True},
+            "kml_conteudo": {"required": False, "allow_blank": True},
+        }
+
+    def validate(self, attrs):
+        fazenda = attrs.get("fazenda") or getattr(self.instance, "fazenda", None)
+        if not fazenda:
+            raise serializers.ValidationError({"fazenda": "A fazenda vinculada é obrigatória."})
+
+        ciclo = attrs.get("ciclo") if "ciclo" in attrs else getattr(self.instance, "ciclo", None)
+
+        codigo = attrs.get("codigo")
+        if codigo:
+            codigo = codigo.strip().upper()
+            attrs["codigo"] = codigo
+
+            qs = PivoTalhao.objects.filter(fazenda=fazenda, codigo=codigo, ciclo=ciclo)
+            if self.instance:
+                qs = qs.exclude(id=self.instance.id)
+            if qs.exists():
+                ciclo_str = f" no ciclo '{ciclo.descricao}'" if ciclo else ""
+                raise serializers.ValidationError({
+                    "codigo": f"Já existe um pivô talhão com o código '{codigo}' cadastrado nesta fazenda{ciclo_str}."
+                })
+        elif not self.instance:
+            raise serializers.ValidationError({"codigo": "O código do pivô talhão é obrigatório."})
+
+        descricao = attrs.get("descricao")
+        nome = attrs.get("nome")
+        if descricao:
+            descricao = descricao.strip()
+            attrs["descricao"] = descricao
+            if not nome:
+                attrs["nome"] = descricao[:100]
+        elif nome:
+            nome = nome.strip()
+            attrs["nome"] = nome
+            if not descricao:
+                attrs["descricao"] = nome
+        elif not self.instance:
+            raise serializers.ValidationError({"descricao": "A descrição do pivô talhão é obrigatória."})
+
+        pivo_fisico = attrs.get("pivo_fisico")
+        if pivo_fisico and pivo_fisico.fazenda_id != fazenda.id:
+            raise serializers.ValidationError({"pivo_fisico": "O pivô físico selecionado deve pertencer à mesma fazenda."})
+
+        id_externo = attrs.get("id_externo")
+        if id_externo is not None:
+            attrs["id_externo"] = str(id_externo).strip()
+
+        id_externo_fisico = attrs.get("id_externo_fisico")
+        if id_externo_fisico is not None:
+            attrs["id_externo_fisico"] = str(id_externo_fisico).strip()
 
         return attrs
 

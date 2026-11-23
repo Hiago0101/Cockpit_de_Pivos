@@ -7,14 +7,20 @@ from .views import (
     UserViewSet,
     AuditLogViewSet,
     GrupoPermissaoViewSet,
+    ConfiguracaoIntegracaoAPIViewSet,
+    ParametroSistemaViewSet,
     AzureLoginView,
     AzureLookupUserView,
     AzureConfigStatusView,
+    BuscarCandidatosIntegracaoView,
+    ImportarCandidatosIntegracaoView,
 )
 
 router = DefaultRouter()
 router.register("users", UserViewSet, basename="user")
 router.register("grupos-permissao", GrupoPermissaoViewSet, basename="grupo-permissao")
+router.register("integracoes-api", ConfiguracaoIntegracaoAPIViewSet, basename="integracao-api")
+router.register("parametros", ParametroSistemaViewSet, basename="parametro")
 router.register("audit-logs", AuditLogViewSet, basename="audit-log")
 
 urlpatterns = [
@@ -28,6 +34,10 @@ urlpatterns = [
     path("azure/lookup-user/", AzureLookupUserView.as_view(), name="azure-lookup-user"),
     path("azure/status/", AzureConfigStatusView.as_view(), name="azure-status"),
     
+    # Sincronização Seletiva e Candidatos de Integração Externa
+    path("integracoes-api/<str:entidade>/buscar-candidatos/", BuscarCandidatosIntegracaoView.as_view(), name="buscar-candidatos-integracao"),
+    path("integracoes-api/<str:entidade>/importar-selecionados/", ImportarCandidatosIntegracaoView.as_view(), name="importar-selecionados-integracao"),
+
     # Recursos REST
     path("", include(router.urls)),
 ]

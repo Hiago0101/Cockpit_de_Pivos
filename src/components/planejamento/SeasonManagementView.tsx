@@ -94,10 +94,10 @@ export function SeasonManagementView() {
     setSeasonToEdit(season);
     setFormData({
       nome: season.nome,
-      data_inicio: season.data_inicio,
-      data_fim: season.data_fim,
-      status: season.status,
-      ativa: season.ativa,
+      data_inicio: season.data_inicio || "",
+      data_fim: season.data_fim || "",
+      status: season.status || "EM_ANDAMENTO",
+      ativa: season.ativa ?? true,
       fazenda: season.fazenda || "",
       empresa: season.empresa || "",
       observacoes: season.observacoes || "",

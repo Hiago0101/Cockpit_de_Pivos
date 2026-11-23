@@ -1,28 +1,55 @@
 import uuid
 from django.db import models
 from django.contrib.auth.models import User
-from apps.pivots.models import Pivo, Fazenda, Talhao, Empresa
+from apps.pivots.models import Pivo, Fazenda, Talhao, Empresa, PivoTalhao
 
 class Cultura(models.Model):
     """Culturas agrícolas cadastradas no sistema.
     Campos estritos:
       - ID do Sistema (id - UUIDField)
-      - Fazenda / Filial (fazenda - ForeignKey Fazenda)
-      - Talhão (talhao - ForeignKey Talhao, opcional)
-      - Descrição completa da cultura (descricao - maiúsculo)
-      - ID do PIMS (id_pims, opcional, único quando informado)
+      - Descrição Abreviada (descricao_abreviada - DA_OCUPACAO no PIMS)
+      - Descrição Completa (descricao - DE_OCUPACAO no PIMS)
+      - ID Externo (id_externo - opcional, único quando informado)
+      - Fazenda / Filial (fazenda - opcional, não amarrado)
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    descricao_abreviada = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Descrição abreviada da cultura (DA_OCUPACAO no PIMS)"
+    )
+    descricao = models.CharField(
+        max_length=255,
+        blank=False,
+        default="",
+        help_text="Descrição completa da cultura (DE_OCUPACAO no PIMS)"
+    )
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador no PIMS (ID_OCUPACAO, opcional)"
+    )
+    cor = models.CharField(
+        max_length=20,
+        blank=True,
+        default="#10B981",
+        help_text="Cor hexadecimal da cultura para visualização no Gantt e Mapas"
+    )
+    imagem = models.TextField(
+        blank=True,
+        default="",
+        help_text="Imagem da cultura em formato Base64 ou URL"
+    )
     fazenda = models.ForeignKey(
         Fazenda,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="culturas",
-        help_text="Fazenda / Filial vinculada"
+        help_text="Fazenda / Filial vinculada (opcional)"
     )
-    descricao = models.CharField(max_length=255, blank=False, default="", help_text="Descrição completa da cultura")
-    id_pims = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no PIMS (opcional)")
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
 
@@ -32,9 +59,9 @@ class Cultura(models.Model):
         verbose_name_plural = "Culturas"
         constraints = [
             models.UniqueConstraint(
-                fields=["id_pims"],
-                name="unique_cultura_id_pims",
-                condition=~models.Q(id_pims=""),
+                fields=["id_externo"],
+                name="unique_cultura_id_externo",
+                condition=~models.Q(id_externo=""),
             ),
         ]
 
@@ -43,28 +70,89 @@ class Cultura(models.Model):
         """Propriedade para compatibilidade com código que acessa cultura.nome."""
         return self.descricao
 
+    @property
+    def da_ocupacao(self):
+        return self.descricao_abreviada
+
+    @property
+    def de_ocupacao(self):
+        return self.descricao
+
     def save(self, *args, **kwargs):
-        # 1. Forçar descrição em maiúsculo
+        # 1. Forçar descrição completa e abreviada em maiúsculo
         if self.descricao:
             self.descricao = self.descricao.strip().upper()
+        if self.descricao_abreviada:
+            self.descricao_abreviada = self.descricao_abreviada.strip().upper()
 
         # 2. Limpeza e validação de duplicidade do ID PIMS (quando informado)
-        if self.id_pims:
-            self.id_pims = self.id_pims.strip()
-            if self.id_pims:
-                qs_pims = Cultura.objects.filter(id_pims__iexact=self.id_pims)
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+            if self.id_externo:
+                qs_pims = Cultura.objects.filter(id_externo__iexact=self.id_externo)
                 if self.id:
                     qs_pims = qs_pims.exclude(id=self.id)
                 if qs_pims.exists():
                     conflito = qs_pims.first()
                     from django.core.exceptions import ValidationError
                     raise ValidationError({
-                        "id_pims": f"Já existe uma cultura com o ID PIMS '{self.id_pims}' ({conflito.descricao})."
+                        "id_externo": f"Já existe uma cultura com o ID Externo '{self.id_externo}' ({conflito.descricao})."
                     })
 
         super().save(*args, **kwargs)
 
     def __str__(self):
+        if self.descricao_abreviada and self.descricao != self.descricao_abreviada:
+            return f"{self.descricao_abreviada} - {self.descricao}"
+        return self.descricao
+
+class Variedade(models.Model):
+    """Variedade de cultura agrícola (ex: sementes/híbridos vinculados a uma Cultura/Ocupação)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador no PIMS (ID_VARIEDADE)"
+    )
+    descricao = models.CharField(
+        max_length=255,
+        default="",
+        help_text="Descrição da variedade (DE_VARIEDADE no PIMS)"
+    )
+    cultura = models.ForeignKey(
+        Cultura,
+        on_delete=models.CASCADE,
+        related_name="variedades",
+        help_text="Cultura agrícola vinculada (ID_OCUPACAO no PIMS)"
+    )
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["descricao"]
+        verbose_name = "Variedade"
+        verbose_name_plural = "Variedades"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["id_externo"],
+                name="unique_variedade_id_externo",
+                condition=~models.Q(id_externo=""),
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.descricao:
+            self.descricao = self.descricao.strip().upper()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        cultura_desc = self.cultura.descricao if self.cultura else ""
+        if cultura_desc:
+            return f"{self.descricao} ({cultura_desc})"
         return self.descricao
 
 class Safra(models.Model):
@@ -77,10 +165,12 @@ class Safra(models.Model):
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    nome = models.CharField(max_length=100)  # ex: Safra 2024/2025 - Verão
-    data_inicio = models.DateField()
-    data_fim = models.DateField()
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="EM_ANDAMENTO")
+    id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no PIMS (ID_SAFRA)")
+    nome = models.CharField(max_length=50, unique=True, help_text="Safra no padrão AA/AA (ex: 25/26 - DA_SAFRA)")
+    descricao = models.CharField(max_length=150, blank=True, default="", help_text="Descrição da safra no PIMS (DE_SAFRA)")
+    data_inicio = models.DateField(null=True, blank=True, help_text="Data de início (DT_INI_SAFRA)")
+    data_fim = models.DateField(null=True, blank=True, help_text="Data de término (DT_FIM_SAFRA)")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="EM_ANDAMENTO", blank=True)
     ativa = models.BooleanField(default=True)
     observacoes = models.TextField(blank=True, default="")
     fazenda = models.ForeignKey(Fazenda, on_delete=models.SET_NULL, null=True, blank=True, related_name="safras")
@@ -89,32 +179,130 @@ class Safra(models.Model):
     atualizado_em = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-data_inicio"]
+        ordering = ["-nome"]
         verbose_name = "Safra"
         verbose_name_plural = "Safras"
 
     def __str__(self):
         return self.nome
 
+class Ciclo(models.Model):
+    """Ciclo de produção agrícola."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    descricao = models.CharField(
+        max_length=255,
+        default="",
+        help_text="Descrição do ciclo"
+    )
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["descricao"]
+        verbose_name = "Ciclo"
+        verbose_name_plural = "Ciclos"
+
+    def save(self, *args, **kwargs):
+        if self.descricao:
+            self.descricao = self.descricao.strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.descricao or str(self.id)
+
+class Parceiro(models.Model):
+    """Parceiro agrícola (cliente/fornecedor) associado aos plantios e talhões."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    nome = models.CharField(max_length=255, help_text="Nome do parceiro (A1_NOME / A2_NOME)")
+    cpf_cnpj = models.CharField(max_length=30, blank=True, default="", help_text="CPF ou CNPJ do parceiro (A1_CGC / A2_CGC)")
+    id_externo = models.CharField(max_length=100, blank=True, default="", help_text="ID externo R_E_C_N_O_ no banco Oracle/Protheus")
+    cor = models.CharField(
+        max_length=20,
+        blank=True,
+        default="#3B82F6",
+        help_text="Cor hexadecimal do parceiro para visualização no Gantt e Mapas"
+    )
+    descricao = models.TextField(blank=True, default="", help_text="Descrição ou observações do parceiro")
+    logo = models.TextField(blank=True, null=True, default=None, help_text="Logo do parceiro em Base64 ou URL")
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["nome"]
+        verbose_name = "Parceiro"
+        verbose_name_plural = "Parceiros"
+
+    def save(self, *args, **kwargs):
+        if self.nome:
+            self.nome = self.nome.strip()
+        if self.cpf_cnpj:
+            self.cpf_cnpj = self.cpf_cnpj.strip()
+        if self.id_externo:
+            self.id_externo = str(self.id_externo).strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nome
+
 class PlanoOperacional(models.Model):
-    """Planejamento agrícola que associa safra, cultura, fazenda, talhão e pivô."""
+    """Planejamento agrícola que associa ciclo, safra, cultura, fazenda, talhão e pivô."""
     STATUS_CHOICES = [
         ("RASCUNHO", "Rascunho"),
         ("PLANEJADO", "Planejado"),
+        ("FINALIZADO", "Plantado"),
         ("EM_ANDAMENTO", "Em Andamento"),
         ("CONCLUIDO", "Concluído"),
         ("CANCELADO", "Cancelado"),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    safra = models.ForeignKey(Safra, on_delete=models.PROTECT, related_name="planos")
-    cultura = models.ForeignKey(Cultura, on_delete=models.PROTECT, related_name="planos")
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador único no sistema externo / PIMS (ID_ORDEM / ID_PLANO)"
+    )
+    codigo_talhao_externo = models.CharField(
+        max_length=80,
+        blank=True,
+        default="",
+        help_text="Código do talhão/pivô de origem externa (ex: CD_UPNIVEL3) quando sem talhão físico vinculado"
+    )
+    ciclo = models.ForeignKey(
+        Ciclo,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="planos",
+        help_text="Ciclo Agrícola"
+    )
+    safra = models.ForeignKey(Safra, on_delete=models.PROTECT, null=True, blank=True, related_name="planos")
+    cultura = models.ForeignKey(Cultura, on_delete=models.PROTECT, null=True, blank=True, related_name="planos")
+    variedade = models.ForeignKey(
+        Variedade,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="planos",
+        help_text="Variedade da cultura associada"
+    )
+    parceiro = models.ForeignKey(
+        Parceiro,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="planos",
+        help_text="Parceiro agrícola associado ao plantio"
+    )
     fazenda = models.ForeignKey(Fazenda, on_delete=models.PROTECT, null=True, blank=True, related_name="planos_agricolas")
-    talhao = models.ForeignKey(Talhao, on_delete=models.SET_NULL, null=True, blank=True, related_name="planos")
+    talhao = models.ForeignKey(Talhao, on_delete=models.SET_NULL, null=True, blank=True, related_name="planos", help_text="Pivô Físico associado")
+    pivo_talhao = models.ForeignKey(PivoTalhao, on_delete=models.SET_NULL, null=True, blank=True, related_name="planos", help_text="Pivô Talhão (subdivisão agronômica) selecionado como unidade de cultivo")
     pivo = models.ForeignKey(Pivo, on_delete=models.SET_NULL, null=True, blank=True, related_name="planos")
     
     data_plantio = models.DateField(help_text="Data prevista do plantio")
-    data_colheita_prevista = models.DateField(help_text="Data prevista da colheita")
+    data_colheita_prevista = models.DateField(null=True, blank=True, help_text="Data prevista da colheita")
     data_plantio_real = models.DateField(null=True, blank=True, help_text="Data efetiva do plantio")
     data_colheita_real = models.DateField(null=True, blank=True, help_text="Data efetiva da colheita")
     area_planejada_ha = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
@@ -134,7 +322,19 @@ class PlanoOperacional(models.Model):
         verbose_name_plural = "Planos Operacionais"
 
     def save(self, *args, **kwargs):
-        if not self.fazenda:
+        if self.pivo_talhao:
+            if not self.fazenda:
+                self.fazenda = self.pivo_talhao.fazenda
+            if not self.talhao and self.pivo_talhao.pivo_fisico:
+                self.talhao = self.pivo_talhao.pivo_fisico
+            if not self.pivo and self.pivo_talhao.pivo_fisico:
+                pivo_match = Pivo.objects.filter(
+                    fazenda=self.pivo_talhao.fazenda,
+                    talhao=self.pivo_talhao.pivo_fisico
+                ).first()
+                if pivo_match:
+                    self.pivo = pivo_match
+        elif not self.fazenda:
             if self.pivo:
                 self.fazenda = self.pivo.fazenda
             elif self.talhao:
@@ -142,8 +342,18 @@ class PlanoOperacional(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        alvo = self.pivo.codigo if self.pivo else (self.talhao.codigo if self.talhao else (self.fazenda.nome if self.fazenda else "Área"))
-        return f"{alvo} - {self.cultura.nome} ({self.safra.nome})"
+        alvo = (
+            self.pivo_talhao.codigo if self.pivo_talhao
+            else (self.pivo.codigo if self.pivo
+            else (self.talhao.codigo if self.talhao
+            else (self.fazenda.nome if self.fazenda else "Área")))
+        )
+        cultura_desc = self.cultura.nome if self.cultura else "Sem cultura"
+        safra_desc = (
+            self.safra.nome if self.safra
+            else (self.ciclo.descricao if self.ciclo else "Sem safra")
+        )
+        return f"{alvo} - {cultura_desc} ({safra_desc})"
 
 class RegistroIrrigacao(models.Model):
     """Registro histórico de evento de irrigação com proteção por client_op_id."""

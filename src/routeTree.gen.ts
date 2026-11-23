@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertasRouteImport } from './routes/alertas'
 import { Route as CalendarioRouteImport } from './routes/calendario'
+import { Route as CiclosRouteImport } from './routes/ciclos'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CulturasRouteImport } from './routes/culturas'
 import { Route as FazendasRouteImport } from './routes/fazendas'
@@ -21,10 +22,13 @@ import { Route as JanelasDeOportunidadeRouteImport } from './routes/janelas-de-o
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapaRouteImport } from './routes/mapa'
 import { Route as OperacoesRouteImport } from './routes/operacoes'
+import { Route as ParceirosRouteImport } from './routes/parceiros'
+import { Route as PivosTalhaoRouteImport } from './routes/pivos-talhao'
 import { Route as PlanejamentoRouteImport } from './routes/planejamento'
 import { Route as SafrasRouteImport } from './routes/safras'
 import { Route as SistemaRouteImport } from './routes/sistema'
 import { Route as TalhoesRouteImport } from './routes/talhoes'
+import { Route as VariedadesRouteImport } from './routes/variedades'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -39,6 +43,11 @@ const AlertasRoute = AlertasRouteImport.update({
 const CalendarioRoute = CalendarioRouteImport.update({
   id: '/calendario',
   path: '/calendario',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CiclosRoute = CiclosRouteImport.update({
+  id: '/ciclos',
+  path: '/ciclos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -86,6 +95,16 @@ const OperacoesRoute = OperacoesRouteImport.update({
   path: '/operacoes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ParceirosRoute = ParceirosRouteImport.update({
+  id: '/parceiros',
+  path: '/parceiros',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PivosTalhaoRoute = PivosTalhaoRouteImport.update({
+  id: '/pivos-talhao',
+  path: '/pivos-talhao',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlanejamentoRoute = PlanejamentoRouteImport.update({
   id: '/planejamento',
   path: '/planejamento',
@@ -106,11 +125,17 @@ const TalhoesRoute = TalhoesRouteImport.update({
   path: '/talhoes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VariedadesRoute = VariedadesRouteImport.update({
+  id: '/variedades',
+  path: '/variedades',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/alertas': typeof AlertasRoute
   '/calendario': typeof CalendarioRoute
+  '/ciclos': typeof CiclosRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
@@ -120,15 +145,19 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRoute
   '/operacoes': typeof OperacoesRoute
+  '/parceiros': typeof ParceirosRoute
+  '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
+  '/variedades': typeof VariedadesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/alertas': typeof AlertasRoute
   '/calendario': typeof CalendarioRoute
+  '/ciclos': typeof CiclosRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
@@ -138,16 +167,20 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRoute
   '/operacoes': typeof OperacoesRoute
+  '/parceiros': typeof ParceirosRoute
+  '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
+  '/variedades': typeof VariedadesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/alertas': typeof AlertasRoute
   '/calendario': typeof CalendarioRoute
+  '/ciclos': typeof CiclosRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
@@ -157,10 +190,13 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRoute
   '/operacoes': typeof OperacoesRoute
+  '/parceiros': typeof ParceirosRoute
+  '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
+  '/variedades': typeof VariedadesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -168,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alertas'
     | '/calendario'
+    | '/ciclos'
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
@@ -177,15 +214,19 @@ export interface FileRouteTypes {
     | '/login'
     | '/mapa'
     | '/operacoes'
+    | '/parceiros'
+    | '/pivos-talhao'
     | '/planejamento'
     | '/safras'
     | '/sistema'
     | '/talhoes'
+    | '/variedades'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/alertas'
     | '/calendario'
+    | '/ciclos'
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
@@ -195,15 +236,19 @@ export interface FileRouteTypes {
     | '/login'
     | '/mapa'
     | '/operacoes'
+    | '/parceiros'
+    | '/pivos-talhao'
     | '/planejamento'
     | '/safras'
     | '/sistema'
     | '/talhoes'
+    | '/variedades'
   id:
     | '__root__'
     | '/'
     | '/alertas'
     | '/calendario'
+    | '/ciclos'
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
@@ -213,16 +258,20 @@ export interface FileRouteTypes {
     | '/login'
     | '/mapa'
     | '/operacoes'
+    | '/parceiros'
+    | '/pivos-talhao'
     | '/planejamento'
     | '/safras'
     | '/sistema'
     | '/talhoes'
+    | '/variedades'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlertasRoute: typeof AlertasRoute
   CalendarioRoute: typeof CalendarioRoute
+  CiclosRoute: typeof CiclosRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   CulturasRoute: typeof CulturasRoute
   FazendasRoute: typeof FazendasRoute
@@ -232,10 +281,13 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   MapaRoute: typeof MapaRoute
   OperacoesRoute: typeof OperacoesRoute
+  ParceirosRoute: typeof ParceirosRoute
+  PivosTalhaoRoute: typeof PivosTalhaoRoute
   PlanejamentoRoute: typeof PlanejamentoRoute
   SafrasRoute: typeof SafrasRoute
   SistemaRoute: typeof SistemaRoute
   TalhoesRoute: typeof TalhoesRoute
+  VariedadesRoute: typeof VariedadesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -259,6 +311,13 @@ declare module '@tanstack/react-router' {
       path: '/calendario'
       fullPath: '/calendario'
       preLoaderRoute: typeof CalendarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ciclos': {
+      id: '/ciclos'
+      path: '/ciclos'
+      fullPath: '/ciclos'
+      preLoaderRoute: typeof CiclosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -324,6 +383,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OperacoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/parceiros': {
+      id: '/parceiros'
+      path: '/parceiros'
+      fullPath: '/parceiros'
+      preLoaderRoute: typeof ParceirosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pivos-talhao': {
+      id: '/pivos-talhao'
+      path: '/pivos-talhao'
+      fullPath: '/pivos-talhao'
+      preLoaderRoute: typeof PivosTalhaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/planejamento': {
       id: '/planejamento'
       path: '/planejamento'
@@ -352,6 +425,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TalhoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/variedades': {
+      id: '/variedades'
+      path: '/variedades'
+      fullPath: '/variedades'
+      preLoaderRoute: typeof VariedadesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -359,6 +439,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlertasRoute: AlertasRoute,
   CalendarioRoute: CalendarioRoute,
+  CiclosRoute: CiclosRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   CulturasRoute: CulturasRoute,
   FazendasRoute: FazendasRoute,
@@ -368,10 +449,13 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   MapaRoute: MapaRoute,
   OperacoesRoute: OperacoesRoute,
+  ParceirosRoute: ParceirosRoute,
+  PivosTalhaoRoute: PivosTalhaoRoute,
   PlanejamentoRoute: PlanejamentoRoute,
   SafrasRoute: SafrasRoute,
   SistemaRoute: SistemaRoute,
   TalhoesRoute: TalhoesRoute,
+  VariedadesRoute: VariedadesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
