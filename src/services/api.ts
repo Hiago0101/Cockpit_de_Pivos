@@ -1953,10 +1953,10 @@ export const api = {
 
   // Parâmetros Operacionais do Sistema
   getParametros: async (): Promise<ParametroSistema[]> => {
-    return (await request("/parametros/")) as ParametroSistema[];
+    return (await request("/core/parametros/")) as ParametroSistema[];
   },
   updateParametro: async (id: string, data: Partial<ParametroSistema>): Promise<ParametroSistema> => {
-    return (await request(`/parametros/${id}/`, {
+    return (await request(`/core/parametros/${id}/`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -1964,7 +1964,7 @@ export const api = {
   },
   getParametroPorChave: async (chave: string): Promise<ParametroSistema | null> => {
     try {
-      const list = (await request("/parametros/")) as ParametroSistema[];
+      const list = (await request("/core/parametros/")) as ParametroSistema[];
       return list.find((p) => p.chave === chave) || null;
     } catch {
       return null;

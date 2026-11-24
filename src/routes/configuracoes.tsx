@@ -2796,7 +2796,10 @@ function ConfiguracoesPage() {
 
                               {altList.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                  {altList.slice(0, 4).map((chg, idx) => (
+                                  {altList.slice(0, 4).map((chg, idx) => {
+                                    const deText = formatAuditValue(chg.de);
+                                    const paraText = formatAuditValue(chg.para);
+                                    return (
                                     <div
                                       key={`${chg.campo}-${idx}`}
                                       className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px]"
@@ -2804,19 +2807,20 @@ function ConfiguracoesPage() {
                                       <span className="font-semibold text-foreground">
                                         {chg.rotulo || chg.campo}:
                                       </span>
-                                      {!isCreate && chg.de && chg.de !== "—" && (
+                                      {!isCreate && !isDelete && deText !== "—" && (
                                         <>
-                                          <span className="line-through text-rose-600/80 dark:text-rose-400/80 max-w-[140px] truncate">
-                                            {chg.de}
+                                          <span className="line-through text-rose-600/80 dark:text-rose-400/80 max-w-[140px] truncate" title={deText}>
+                                            {deText}
                                           </span>
                                           <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
                                         </>
                                       )}
-                                      <span className="font-medium text-emerald-700 dark:text-emerald-400 max-w-[180px] truncate">
-                                        {isDelete ? chg.de : chg.para}
+                                      <span className="font-medium text-emerald-700 dark:text-emerald-400 max-w-[180px] truncate" title={isDelete ? deText : paraText}>
+                                        {isDelete ? deText : paraText}
                                       </span>
                                     </div>
-                                  ))}
+                                    );
+                                  })}
                                   {altList.length > 4 && (
                                     <span className="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                                       +{altList.length - 4} campo(s)
