@@ -34,7 +34,7 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="cultura",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("id_externo", ""), _negated=True),
+                condition=models.Q(("id_externo__gt", "")),
                 fields=("id_externo",),
                 name="unique_cultura_id_externo",
             ),
@@ -42,7 +42,7 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="variedade",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("id_externo", ""), _negated=True),
+                condition=models.Q(("id_externo__gt", "")),
                 fields=("id_externo",),
                 name="unique_variedade_id_externo",
             ),

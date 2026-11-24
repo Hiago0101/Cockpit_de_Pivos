@@ -12,6 +12,6 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddConstraint(
             model_name='cultura',
-            constraint=models.UniqueConstraint(condition=models.Q(('id_pims', ''), _negated=True), fields=('id_pims',), name='unique_cultura_id_pims'),
+            constraint=models.UniqueConstraint(condition=models.Q(('id_pims__gt', '')), fields=('id_pims',), name='unique_cultura_id_pims'),
         ),
     ]

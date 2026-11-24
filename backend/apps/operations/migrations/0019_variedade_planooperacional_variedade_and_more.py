@@ -36,6 +36,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='variedade',
-            constraint=models.UniqueConstraint(condition=models.Q(('id_pims', ''), _negated=True), fields=('id_pims',), name='unique_variedade_id_pims'),
+            constraint=models.UniqueConstraint(condition=models.Q(('id_pims__gt', '')), fields=('id_pims',), name='unique_variedade_id_pims'),
         ),
     ]
