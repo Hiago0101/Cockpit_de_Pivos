@@ -27,9 +27,17 @@ class Migration(migrations.Migration):
             name='fazenda',
             field=models.ForeignKey(blank=True, help_text='Fazenda / Filial vinculada (opcional)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='culturas', to='pivots.fazenda'),
         ),
+        migrations.RemoveConstraint(
+            model_name='cultura',
+            name='unique_cultura_id_pims',
+        ),
         migrations.AlterField(
             model_name='cultura',
             name='id_pims',
             field=models.CharField(blank=True, default='', help_text='Identificador no PIMS (ID_OCUPACAO, opcional)', max_length=100),
+        ),
+        migrations.AddConstraint(
+            model_name='cultura',
+            constraint=models.UniqueConstraint(condition=models.Q(('id_pims__gt', '')), fields=('id_pims',), name='unique_cultura_id_pims'),
         ),
     ]
