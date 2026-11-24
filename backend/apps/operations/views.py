@@ -63,6 +63,11 @@ class CulturaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
+        user = self.request.user
+        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+            profile = getattr(user, "profile", None)
+            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                qs = qs.filter(Q(fazenda__in=profile.fazendas.all()) | Q(fazenda__isnull=True))
         fazenda = self.request.query_params.get("fazenda")
         if fazenda:
             qs = qs.filter(fazenda_id=fazenda)
@@ -640,21 +645,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         from django.db.models import Max
         from django.db.models.functions import Coalesce
 
-        base_unfiltered = self.get_queryset().exclude(status="CANCELADO")
         qs = self.filter_queryset(self.get_queryset())
-
-        # Metadados leves de filtros disponíveis (todas as fazendas/safras/culturas com plano ativo)
-        filtros_disponiveis = {
-            "fazenda_ids": [
-                str(x) for x in base_unfiltered.exclude(fazenda_id__isnull=True).values_list("fazenda_id", flat=True).distinct()
-            ],
-            "safra_ids": [
-                str(x) for x in base_unfiltered.exclude(safra_id__isnull=True).values_list("safra_id", flat=True).distinct()
-            ],
-            "cultura_ids": [
-                str(x) for x in base_unfiltered.exclude(cultura_id__isnull=True).values_list("cultura_id", flat=True).distinct()
-            ],
-        }
 
         # Última data de colheita ativa no recorte filtrado (para autoposicionamento quando a janela inicial estiver vazia)
         agg = qs.exclude(status="CANCELADO").aggregate(
@@ -665,22 +656,74 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         ultimo_fim = str(max(max_dates)) if max_dates else None
 
         ano = request.query_params.get("ano")
-        if ano and ano.isdigit():
-            ano_num = int(ano)
-            qs = qs.filter(Q(data_plantio__year=ano_num) | Q(data_colheita_prevista__year=ano_num))
-
-        # Filtro por janela de período visível no Gantt (sobreposição com [periodo_inicio, periodo_fim])
         periodo_inicio = (request.query_params.get("periodo_inicio") or "").strip()
         periodo_fim = (request.query_params.get("periodo_fim") or "").strip()
-        if periodo_inicio or periodo_fim:
-            qs = qs.annotate(
-                _eff_start=Coalesce("data_plantio_real", "data_plantio"),
-                _eff_end=Coalesce("data_colheita_real", "data_colheita_prevista"),
-            )
-            if periodo_fim:
-                qs = qs.filter(_eff_start__lte=periodo_fim)
-            if periodo_inicio:
-                qs = qs.filter(Q(_eff_end__gte=periodo_inicio) | Q(_eff_end__isnull=True))
+
+        def apply_period_filter(queryset):
+            q = queryset
+            if ano and ano.isdigit():
+                ano_num = int(ano)
+                q = q.filter(Q(data_plantio__year=ano_num) | Q(data_colheita_prevista__year=ano_num))
+            if periodo_inicio or periodo_fim:
+                q = q.annotate(
+                    _eff_start=Coalesce("data_plantio_real", "data_plantio"),
+                    _eff_end=Coalesce("data_colheita_real", "data_colheita_prevista"),
+                )
+                if periodo_fim:
+                    q = q.filter(_eff_start__lte=periodo_fim)
+                if periodo_inicio:
+                    q = q.filter(Q(_eff_end__gte=periodo_inicio) | Q(_eff_end__isnull=True))
+            return q
+
+        # Base restrita ao RBAC do usuário e ao período visível (para filtros contextuais)
+        period_base = PlanoOperacional.objects.exclude(status="CANCELADO")
+        user = request.user
+        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+            profile = getattr(user, "profile", None)
+            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                period_base = period_base.filter(fazenda__in=profile.fazendas.all())
+        period_base = apply_period_filter(period_base)
+
+        def parse_ids(param_name):
+            raw = request.query_params.get(param_name) or ""
+            return [i.strip() for i in raw.split(",") if i.strip()]
+
+        fazenda_ids_param = parse_ids("fazenda")
+        safra_ids_param = parse_ids("safra")
+        cultura_ids_param = parse_ids("cultura")
+
+        # Opções disponíveis apenas dentro do período selecionado (e compatíveis com os demais filtros ativos)
+        qs_for_fazendas = period_base
+        if safra_ids_param:
+            qs_for_fazendas = qs_for_fazendas.filter(safra_id__in=safra_ids_param)
+        if cultura_ids_param:
+            qs_for_fazendas = qs_for_fazendas.filter(cultura_id__in=cultura_ids_param)
+
+        qs_for_safras = period_base
+        if fazenda_ids_param:
+            qs_for_safras = qs_for_safras.filter(fazenda_id__in=fazenda_ids_param)
+        if cultura_ids_param:
+            qs_for_safras = qs_for_safras.filter(cultura_id__in=cultura_ids_param)
+
+        qs_for_culturas = period_base
+        if fazenda_ids_param:
+            qs_for_culturas = qs_for_culturas.filter(fazenda_id__in=fazenda_ids_param)
+        if safra_ids_param:
+            qs_for_culturas = qs_for_culturas.filter(safra_id__in=safra_ids_param)
+
+        filtros_disponiveis = {
+            "fazenda_ids": [
+                str(x) for x in qs_for_fazendas.exclude(fazenda_id__isnull=True).values_list("fazenda_id", flat=True).distinct()
+            ],
+            "safra_ids": [
+                str(x) for x in qs_for_safras.exclude(safra_id__isnull=True).values_list("safra_id", flat=True).distinct()
+            ],
+            "cultura_ids": [
+                str(x) for x in qs_for_culturas.exclude(cultura_id__isnull=True).values_list("cultura_id", flat=True).distinct()
+            ],
+        }
+
+        qs = apply_period_filter(qs)
 
         qs = qs.select_related(
             "safra",
@@ -949,6 +992,15 @@ class RegistroIrrigacaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     permission_classes = [IsFieldOperatorOrAbove]
     audit_tabela_nome = "RegistroIrrigacao"
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+            profile = getattr(user, "profile", None)
+            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                qs = qs.filter(pivo__fazenda__in=profile.fazendas.all())
+        return qs
+
     def create(self, request, *args, **kwargs):
         client_op_id = request.data.get("client_op_id")
         if client_op_id:
@@ -964,6 +1016,15 @@ class AlertaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     serializer_class = AlertaSerializer
     permission_classes = [IsFieldOperatorOrAbove]
     audit_tabela_nome = "Alerta"
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+            profile = getattr(user, "profile", None)
+            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                qs = qs.filter(pivo__fazenda__in=profile.fazendas.all())
+        return qs
 
     @action(detail=True, methods=["post"], url_path="reconhecer")
     def reconhecer(self, request, pk=None):

@@ -88,17 +88,22 @@ DB_ENGINE_CHOICE = os.getenv("DB_ENGINE", "sqlite").lower()
 
 if DB_ENGINE_CHOICE == "mssql":
     # Utiliza conexão nativa estrita com Microsoft SQL Server sem fallback silencioso
+    db_user = os.getenv("DB_USER", "").strip()
+    db_password = os.getenv("DB_PASSWORD", "")
+    extra_params = [f"TrustServerCertificate={os.getenv('DB_TRUST_SERVER_CERTIFICATE', 'yes')}"]
+    if not db_user:
+        extra_params.append("Trusted_Connection=yes")
     DATABASES = {
         "default": {
             "ENGINE": "mssql",
-            "NAME": os.getenv("DB_NAME", "CockpitPivosDB"),
-            "USER": os.getenv("DB_USER", "sa_cockpit"),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
+            "NAME": os.getenv("DB_NAME", "cockpit_agricola_farroupilha"),
+            "USER": db_user,
+            "PASSWORD": db_password,
+            "HOST": os.getenv("DB_HOST", "10.10.0.21"),
             "PORT": os.getenv("DB_PORT", "1433"),
             "OPTIONS": {
-                "driver": os.getenv("DB_ODBC_DRIVER", "ODBC Driver 18 for SQL Server"),
-                "extra_params": f"TrustServerCertificate={os.getenv('DB_TRUST_SERVER_CERTIFICATE', 'yes')}",
+                "driver": os.getenv("DB_ODBC_DRIVER", "ODBC Driver 17 for SQL Server"),
+                "extra_params": ";".join(extra_params),
             },
         }
     }
