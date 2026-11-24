@@ -121,9 +121,26 @@ export function SincronizacaoModal({
         sobrescrever_existentes: overwriteExisting,
       });
 
-      toast.success(
-        `Importação concluída: ${res.total_criados} criado(s), ${res.total_atualizados} atualizado(s), ${res.total_ignorados} inalterado(s).`
-      );
+      const errosList = Array.isArray((res as any).erros) ? (res as any).erros : [];
+      if (errosList.length > 0 && res.total_criados === 0 && res.total_atualizados === 0) {
+        const firstErr = errosList[0];
+        const errMsg =
+          typeof firstErr === "string"
+            ? firstErr
+            : firstErr?.erro || firstErr?.detail || JSON.stringify(firstErr);
+        toast.error(`Falha ao importar (${errosList.length} erro(s)): ${errMsg}`);
+      } else if (errosList.length > 0) {
+        const firstErr = errosList[0];
+        const errMsg =
+          typeof firstErr === "string" ? firstErr : firstErr?.erro || "";
+        toast.warning(
+          `Importação parcial: ${res.total_criados} criado(s), ${res.total_atualizados} atualizado(s), ${errosList.length} erro(s)${errMsg ? ` — ${errMsg}` : ""}.`
+        );
+      } else {
+        toast.success(
+          `Importação concluída: ${res.total_criados} criado(s), ${res.total_atualizados} atualizado(s), ${res.total_ignorados} inalterado(s).`
+        );
+      }
       onOpenChange(false);
       setSelectedKeys(new Set());
       if (onSuccess) onSuccess();
