@@ -776,7 +776,7 @@ function ParceirosPage() {
               />
             </div>
 
-            {/* CPF/CNPJ e ID Externo (R_E_C_N_O_) */}
+            {/* CPF/CNPJ e ID Externo */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
               <div className="space-y-1 min-w-0">
                 <Label className="text-[11px] font-semibold text-muted-foreground">
@@ -791,7 +791,7 @@ function ParceirosPage() {
               </div>
               <div className="space-y-1 min-w-0">
                 <Label className="text-[11px] font-semibold text-muted-foreground">
-                  ID Externo (R_E_C_N_O_)
+                  ID Externo (Opcional)
                 </Label>
                 <Input
                   placeholder="Ex: 12345"

@@ -82,9 +82,6 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-1.5">
         <SidebarMenu className="gap-0.5">{renderItems(secondaryNavigation)}</SidebarMenu>
-        <p className="px-2.5 pb-1 pt-0.5 text-[10px] text-sidebar-foreground/35 group-data-[collapsible=icon]:hidden">
-          Interface inicial · v0.1
-        </p>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

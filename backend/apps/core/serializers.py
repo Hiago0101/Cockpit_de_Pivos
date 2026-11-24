@@ -101,6 +101,7 @@ class GrupoPermissaoSimpleSerializer(serializers.ModelSerializer):
 class UserProfileSerializer(serializers.ModelSerializer):
     role_display = serializers.CharField(source="get_role_display", read_only=True)
     fazendas_ids = serializers.PrimaryKeyRelatedField(many=True, read_only=True, source="fazendas")
+    fazendas = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     grupo = GrupoPermissaoSimpleSerializer(read_only=True)
 
     class Meta:
@@ -118,6 +119,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "departamento",
             "ativo",
             "fazendas_ids",
+            "fazendas",
         ]
 
 class UserSerializer(serializers.ModelSerializer):
@@ -345,8 +347,7 @@ class UserUpdateSerializer(serializers.Serializer):
             role = validated_data["role"]
             profile.role = role
             profile.grupo = get_default_group_for_role(role)
-            if role == "ADMIN":
-                instance.is_staff = True
+            instance.is_staff = (role == "ADMIN")
 
         if "cargo" in validated_data:
             profile.cargo = validated_data["cargo"]

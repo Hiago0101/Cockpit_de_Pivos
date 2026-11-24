@@ -21,6 +21,8 @@ import {
   Handshake,
   History,
   RotateCcw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
 
@@ -193,6 +195,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const effectiveRefDate = referenceDate || todayIso;
   const isTimeTravelActive = Boolean(referenceDate && referenceDate !== todayIso);
 
+  const mapCardRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -214,6 +217,55 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const [pivotsTalhao, setPivotsTalhao] = useState<PivotTalhao[]>([]);
   const [fields, setFields] = useState<Field[]>([]);
   const [loadingPlans, setLoadingPlans] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = mapCardRef.current;
+    if (!el) return;
+
+    try {
+      if (!document.fullscreenElement) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+          setIsFullscreen(true);
+        } else {
+          setIsFullscreen((prev) => !prev);
+        }
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      // Fallback CSS em tela cheia caso a API nativa seja bloqueada
+      setIsFullscreen((prev) => !prev);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFsChange);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    const t1 = window.setTimeout(() => mapRef.current?.invalidateSize(), 120);
+    const t2 = window.setTimeout(() => mapRef.current?.invalidateSize(), 350);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isFullscreen]);
 
   // Carrega planejamentos e cadastros existentes de Pivôs Talhão e Culturas
   useEffect(() => {
@@ -1415,7 +1467,14 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   return (
     <div className="w-full space-y-4">
       {/* Card Principal do Mapa */}
-      <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition-all duration-300">
+      <div
+        ref={mapCardRef}
+        className={
+          isFullscreen
+            ? "fixed inset-0 z-[9999] flex flex-col bg-card overflow-hidden"
+            : "rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition-all duration-300"
+        }
+      >
         {/* Cabeçalho do Mapa com Controles */}
         <div className="p-4 sm:p-5 border-b border-border bg-card/60 backdrop-blur-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1567,12 +1626,31 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         </div>
 
         {/* Área do Mapa Leaflet */}
-        <div className="relative w-full">
+        <div className={isFullscreen ? "relative w-full flex-1 min-h-0" : "relative w-full"}>
           <div
             ref={containerRef}
-            className="w-full h-[540px] lg:h-[580px] bg-muted/20"
-            style={{ minHeight: "440px" }}
+            className={
+              isFullscreen
+                ? "w-full h-full bg-muted/20"
+                : "w-full h-[540px] lg:h-[580px] bg-muted/20"
+            }
+            style={isFullscreen ? undefined : { minHeight: "440px" }}
           />
+
+          {/* Botão flutuante somente ícone (Tela Cheia) dentro do mapa */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "Sair da tela cheia" : "Abrir mapa em tela cheia"}
+            title={isFullscreen ? "Sair da tela cheia (ESC)" : "Tela cheia"}
+            className="absolute top-[84px] left-[10px] z-[500] grid size-[34px] place-items-center rounded-md border-2 border-black/20 bg-white text-slate-700 shadow-sm hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer dark:bg-card dark:text-foreground dark:border-border dark:hover:bg-muted"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="size-4" />
+            ) : (
+              <Maximize2 className="size-4" />
+            )}
+          </button>
 
           {/* Overlay de carregamento */}
           {loadingPlans && (

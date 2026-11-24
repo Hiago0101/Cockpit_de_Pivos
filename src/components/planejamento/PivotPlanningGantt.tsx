@@ -228,6 +228,7 @@ export function PivotPlanningGantt({
   const [internalRefDate, setInternalRefDate] = useState<string>(() => referenceDate || todayIso);
   const effectiveRefDate = referenceDate || internalRefDate;
   const isTimeTravelActive = Boolean(effectiveRefDate && effectiveRefDate !== todayIso);
+  const isFutureDate = Boolean(effectiveRefDate && effectiveRefDate > todayIso);
 
   // Conversão ISO (YYYY-MM-DD) para BR (DD/MM/AAAA)
   const isoToBR = (iso: string) => {
@@ -369,31 +370,31 @@ export function PivotPlanningGantt({
     return { farmIds, seasonIds, cropIds };
   }, [availableFilters, calendarData.events]);
 
-  // Opções para os filtros exibindo SOMENTE o que possui planejamento cadastrado
+  // Opções para os filtros exibindo SOMENTE o que possui planejamento no período/recorte atual
   const farmOptions = useMemo(
     () =>
       farms
-        .filter((f) => plannedSets.farmIds.has(String(f.id)))
+        .filter((f) => plannedSets.farmIds.has(String(f.id)) || selectedFarms.includes(f.id))
         .map((f) => ({ id: f.id, label: f.nome })),
-    [farms, plannedSets.farmIds]
+    [farms, plannedSets.farmIds, selectedFarms]
   );
   const seasonOptions = useMemo(
     () =>
       seasons
-        .filter((s) => plannedSets.seasonIds.has(String(s.id)))
+        .filter((s) => plannedSets.seasonIds.has(String(s.id)) || selectedSeasons.includes(s.id))
         .map((s) => ({
           id: s.id,
           label: s.nome,
           badge: s.ativa ? "Ativa" : undefined,
         })),
-    [seasons, plannedSets.seasonIds]
+    [seasons, plannedSets.seasonIds, selectedSeasons]
   );
   const cropOptions = useMemo(
     () =>
       crops
-        .filter((c) => plannedSets.cropIds.has(String(c.id)))
+        .filter((c) => plannedSets.cropIds.has(String(c.id)) || selectedCrops.includes(c.id))
         .map((c) => ({ id: c.id, label: c.descricao })),
-    [crops, plannedSets.cropIds]
+    [crops, plannedSets.cropIds, selectedCrops]
   );
 
   // Janela de datas ISO atualmente posicionada no Gantt (carga sob demanda por período)
@@ -656,39 +657,14 @@ export function PivotPlanningGantt({
       ptByKey.get(k)!.push(pt);
     }
 
-    // Detecta pivôs físicos que possuem TANTO eventos sem subdivisão (pivô cheio) QUANTO eventos em subdivisões (-A, -B)
-    // para encaixar tudo na mesma linha do pivô físico sem criar uma 3ª linha separada.
-    const physHasFull = new Set<string>();
-    const physHasSub = new Set<string>();
+    // Constrói as unidades a partir dos eventos reais de planejamento (mantendo talhão físico e subdivisões separados)
     for (const evt of calendarData.events || []) {
-      const rawCod = (evt.pivo_talhao_codigo || evt.pivo_codigo || evt.talhao_codigo || "").trim().toUpperCase();
-      const baseCod = (evt.pivo_fisico_codigo || (rawCod.includes("-") ? rawCod.split("-")[0] : rawCod) || "").trim().toUpperCase();
-      if (!baseCod) continue;
-      const pk = getCanonicalUnitKey(evt.fazenda_id, baseCod);
-      if (rawCod === baseCod) physHasFull.add(pk);
-      else physHasSub.add(pk);
-    }
-    const hybridPhysicalKeys = new Set<string>();
-    for (const pk of physHasFull) {
-      if (physHasSub.has(pk)) hybridPhysicalKeys.add(pk);
-    }
-
-    // Constrói as unidades a partir dos eventos reais de planejamento (consolidadas por código na fazenda)
-    for (const evt of calendarData.events || []) {
-      const rawCodigo =
+      const codigo =
         evt.pivo_talhao_codigo ||
         evt.pivo_codigo ||
         evt.talhao_codigo ||
         "Área";
       const fazendaId = evt.fazenda_id || "";
-      const inferredBase = (
-        evt.pivo_fisico_codigo ||
-        (rawCodigo.includes("-") ? rawCodigo.split("-")[0] : rawCodigo) ||
-        ""
-      ).trim().toUpperCase();
-      const physKey = getCanonicalUnitKey(fazendaId, inferredBase);
-      const isHybrid = hybridPhysicalKeys.has(physKey);
-      const codigo = isHybrid ? inferredBase : rawCodigo;
       const key = getCanonicalUnitKey(fazendaId, codigo);
       const pts = ptByKey.get(key) || [];
       const firstPt = pts[0];
@@ -727,7 +703,11 @@ export function PivotPlanningGantt({
         inferredBasePivotCode;
 
       if (!unitMap.has(key)) {
-        const isSubTalhaoUnit = !isHybrid && Boolean(evt.pivo_talhao_id || pts.length > 0);
+        const cleanCodigoUpper = codigo.trim().toUpperCase();
+        const cleanParentUpper = (parentPivoFisicoCodigo || "").trim().toUpperCase();
+        const isSubTalhaoUnit = Boolean(
+          cleanParentUpper && cleanCodigoUpper !== cleanParentUpper
+        );
         const physFieldObj = fields.find(
           (f) =>
             f.fazenda === fazendaId &&
@@ -828,30 +808,22 @@ export function PivotPlanningGantt({
     const eventsByPhysicalPivot = new Map<string, PlanCalendarEvent[]>();
 
     for (const evt of calendarData.events || []) {
-      const rawCodigo =
+      const codigo =
         evt.pivo_talhao_codigo ||
         evt.pivo_codigo ||
         evt.talhao_codigo ||
         "Área";
       const basePivotCode = (
         evt.pivo_fisico_codigo ||
-        (rawCodigo.includes("-") ? rawCodigo.split("-")[0] : rawCodigo) ||
+        (codigo.includes("-") ? codigo.split("-")[0] : codigo) ||
         ""
       ).trim().toUpperCase();
       const physKey = getCanonicalUnitKey(evt.fazenda_id, basePivotCode);
-      const isHybridUnit = planningUnits.some(
-        (u) => u.id === physKey && u.tipo === "PIVO"
-      );
-      const codigo = isHybridUnit ? basePivotCode : rawCodigo;
       const unitKey = getCanonicalUnitKey(evt.fazenda_id, codigo);
       if (!directEventsByUnit.has(unitKey)) {
         directEventsByUnit.set(unitKey, []);
       }
-      directEventsByUnit.get(unitKey)!.push(
-        isHybridUnit && rawCodigo.trim().toUpperCase() !== basePivotCode
-          ? ({ ...evt, _subTalhaoTag: rawCodigo.trim().toUpperCase() } as any)
-          : evt
-      );
+      directEventsByUnit.get(unitKey)!.push(evt);
 
       if (!eventsByPhysicalPivot.has(physKey)) {
         eventsByPhysicalPivot.set(physKey, []);
@@ -1176,7 +1148,7 @@ export function PivotPlanningGantt({
               </Button>
 
               <div className="flex items-center gap-1.5 px-2 border-x border-border/60">
-                <History className={`size-3.5 ${isTimeTravelActive ? "text-amber-500" : "text-primary"} shrink-0`} />
+                <History className={`size-3.5 ${isFutureDate ? "text-amber-500" : "text-primary"} shrink-0`} />
                 <input
                   type="text"
                   value={manualDateText}
@@ -1349,7 +1321,29 @@ export function PivotPlanningGantt({
             <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
           </div>
         ) : (
-          <div className="overflow-auto max-h-[72vh] rounded-xl select-none w-full">
+          <>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-border/60 bg-muted/20 text-[11px] text-muted-foreground rounded-t-xl">
+            <div className="flex items-center gap-3.5">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="font-medium text-foreground/85">Talhão Físico</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-sky-500 shrink-0" />
+                <span className="font-medium text-foreground/85">Talhão (Subdivisão)</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-foreground">
+                {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
+              </span>
+              <span>·</span>
+              <span className="font-semibold text-foreground">
+                {planningUnits.length} {planningUnits.length === 1 ? "talhão" : "talhões"}
+              </span>
+            </div>
+          </div>
+          <div className="overflow-auto max-h-[72vh] rounded-b-xl select-none w-full">
             <div className="w-full min-w-[980px]">
               {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
               <div className="flex border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
@@ -1373,7 +1367,7 @@ export function PivotPlanningGantt({
                         onClick={() => handleMonthClick(col)}
                         className={`flex-1 p-2.5 text-center font-bold text-[11px] border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
                           isMonthActive
-                            ? isTimeTravelActive
+                            ? isFutureDate
                               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
                               : "bg-primary/15 text-primary border-b-2 border-b-primary font-extrabold shadow-2xs"
                             : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
@@ -1385,9 +1379,15 @@ export function PivotPlanningGantt({
                           {isMonthActive && (
                             <span
                               className={`size-1.5 rounded-full ${
-                                isTimeTravelActive ? "bg-amber-500" : "bg-primary"
+                                isFutureDate ? "bg-amber-500" : "bg-primary"
                               }`}
-                              title="Mês Atual / Simulado Ativo"
+                              title={
+                                isFutureDate
+                                  ? "Mês Simulado Ativo"
+                                  : isTimeTravelActive
+                                  ? "Mês Histórico Selecionado"
+                                  : "Mês Atual"
+                              }
                             />
                           )}
                         </div>
@@ -1403,13 +1403,15 @@ export function PivotPlanningGantt({
                     >
                       <span
                         className={`px-1.5 py-0.5 rounded-b text-[9px] font-extrabold shadow-sm whitespace-nowrap ${
-                          isTimeTravelActive
+                          isFutureDate
                             ? "bg-amber-500 text-amber-950"
                             : "bg-primary text-primary-foreground"
                         }`}
                       >
-                        {isTimeTravelActive
+                        {isFutureDate
                           ? `Simulado: ${effectiveRefDate.split("-").reverse().slice(0, 2).join("/")}`
+                          : isTimeTravelActive
+                          ? effectiveRefDate.split("-").reverse().slice(0, 2).join("/")
                           : "Hoje"}
                       </span>
                     </div>
@@ -1431,7 +1433,7 @@ export function PivotPlanningGantt({
                         </span>
                       )}
                       <span className="text-[10px] text-muted-foreground ml-auto font-normal">
-                        {group.units.length} unidade(s)
+                        {group.units.length} {group.units.length === 1 ? "talhão" : "talhões"}
                       </span>
                     </div>
 
@@ -1458,24 +1460,42 @@ export function PivotPlanningGantt({
                           className="flex hover:bg-muted/20 transition-colors group relative"
                         >
                           {/* Coluna Esquerda da Unidade */}
-                          <div className="w-60 shrink-0 p-3 border-r border-border flex flex-col justify-center bg-card group-hover:bg-muted/10">
+                          <div
+                            className={`w-60 shrink-0 p-3 border-r border-border flex flex-col justify-center bg-card group-hover:bg-muted/10 ${
+                              unit.tipo === "TALHAO" &&
+                              unit.pivo_fisico_codigo &&
+                              unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase()
+                                ? "pl-5"
+                                : ""
+                            }`}
+                          >
                             <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
                               <span
-                                className={`size-2 rounded-full ${
+                                className={`size-2 rounded-full shrink-0 ${
                                   unit.tipo === "PIVO" ? "bg-emerald-500" : "bg-sky-500"
                                 }`}
+                                title={unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão (Subdivisão)"}
                               />
                               <span className="truncate" title={unit.nome || unit.codigo}>
                                 {unit.nome || unit.codigo}
                               </span>
                               <span className="text-[10px] text-muted-foreground font-normal ml-auto shrink-0">
-                                {unit.tipo === "PIVO" ? "Pivô" : "Talhão"}
+                                {unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão"}
                               </span>
                             </div>
                             <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5 gap-2">
-                              {unit.codigo &&
-                              unit.nome &&
-                              unit.codigo.trim().toLowerCase() !== unit.nome.trim().toLowerCase() ? (
+                              {unit.tipo === "TALHAO" &&
+                              unit.pivo_fisico_codigo &&
+                              unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase() ? (
+                                <span
+                                  className="truncate text-[10px] text-muted-foreground"
+                                  title={`Divisão do Talhão Físico ${unit.pivo_fisico_codigo}`}
+                                >
+                                  ↳ Divisão <strong className="font-semibold text-foreground/80">{unit.pivo_fisico_codigo}</strong>
+                                </span>
+                              ) : unit.codigo &&
+                                unit.nome &&
+                                unit.codigo.trim().toLowerCase() !== unit.nome.trim().toLowerCase() ? (
                                 <span className="truncate max-w-[130px] text-[10px] font-mono text-muted-foreground" title={unit.codigo}>
                                   Cód: {unit.codigo}
                                 </span>
@@ -1486,29 +1506,6 @@ export function PivotPlanningGantt({
                                 {areaLabel}
                               </span>
                             </div>
-                            {(() => {
-                              const subTags = Array.from(
-                                new Set(
-                                  unitEvents
-                                    .map((e) => (e as any)._subTalhaoTag as string | undefined)
-                                    .filter((t): t is string => Boolean(t))
-                                    .map((t) => t.replace(/^PIVO\s+/i, ""))
-                                )
-                              ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-                              if (subTags.length === 0) return null;
-                              return (
-                                <div className="flex items-center gap-1 flex-wrap mt-1">
-                                  {subTags.map((tag) => (
-                                    <span
-                                      key={tag}
-                                      className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25"
-                                    >
-                                      {tag}
-                                    </span>
-                                  ))}
-                                </div>
-                              );
-                            })()}
                           </div>
 
                           {/* Pista do Gantt (Linha do Tempo) */}
@@ -1531,7 +1528,7 @@ export function PivotPlanningGantt({
                               <div
                                 style={{ left: `${referenceLineLeftPercent}%` }}
                                 className={`pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 -translate-x-1/2 ${
-                                  isTimeTravelActive
+                                  isFutureDate
                                     ? "bg-amber-500/80 shadow-[0_0_6px_rgba(245,158,11,0.6)]"
                                     : "bg-primary/70"
                                 }`}
@@ -1920,6 +1917,7 @@ export function PivotPlanningGantt({
               </div>
             </div>
           </div>
+          </>
         )}
       </div>
       </TooltipProvider>

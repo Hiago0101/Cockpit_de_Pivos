@@ -626,7 +626,11 @@ function ConfiguracoesPage() {
     setFormEmpresa(user.profile?.empresa_nome || "Grupo Farroupilha");
     setFormTelefone(user.profile?.telefone || "");
     setFormAtivo(user.is_active && (user.profile?.ativo ?? true));
-    setFormSelectedFarms(user.profile?.fazendas || []);
+    const savedFarms =
+      (user.profile as any)?.fazendas_ids ??
+      user.profile?.fazendas ??
+      [];
+    setFormSelectedFarms(Array.isArray(savedFarms) ? savedFarms.map(String) : []);
     setFormAdOid(user.profile?.ad_oid || "");
     setAzureSearchResult(null);
     setUserModalError(null);
@@ -1865,8 +1869,10 @@ function ConfiguracoesPage() {
                                     <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                                       Todas as Fazendas
                                     </span>
-                                  ) : u.profile?.fazendas?.length ? (
-                                    <span>{u.profile.fazendas.length} fazenda(s)</span>
+                                  ) : ((u.profile as any)?.fazendas_ids?.length || u.profile?.fazendas?.length) ? (
+                                    <span>
+                                      {((u.profile as any)?.fazendas_ids?.length || u.profile?.fazendas?.length)} fazenda(s)
+                                    </span>
                                   ) : (
                                     <span className="text-muted-foreground/60">Nenhuma atribuída</span>
                                   )}
@@ -3292,7 +3298,7 @@ function ConfiguracoesPage() {
               </div>
             </div>
 
-            {farms.length > 0 && (
+            {!isGrupoAdmin && farms.length > 0 && (
               <div className="space-y-2.5 border-t border-border pt-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -3337,13 +3343,6 @@ function ConfiguracoesPage() {
                     )}
                   </div>
                 </div>
-
-                {isGrupoAdmin && (
-                  <div className="flex items-center gap-2 rounded-md bg-primary/10 border border-primary/20 px-3 py-1.5 text-[11px] text-primary">
-                    <ShieldCheck className="size-3.5 shrink-0" />
-                    <span>Administradores possuem permissão de acesso a todas as fazendas do sistema por padrão.</span>
-                  </div>
-                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto rounded-lg border border-border bg-muted/20 p-2.5">
                   {farms.map((farm) => {

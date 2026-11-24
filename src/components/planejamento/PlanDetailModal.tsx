@@ -88,13 +88,11 @@ export function PlanDetailModal({
   const cropImage = plan.cultura_imagem || localCrop?.imagem;
   const cropColor = plan.cultura_cor || localCrop?.cor || "#10b981";
 
-  // Identificação do Talhão
+  // Identificação limpa do Talhão (evita repetir cultura/variedade/ciclo da descrição longa)
   const talhaoCodigo = plan.pivo_talhao_codigo || plan.talhao_codigo;
   const talhaoDescricao = plan.pivo_talhao_nome || plan.talhao_nome;
   const talhaoDisplay =
-    talhaoCodigo && talhaoDescricao && talhaoCodigo !== talhaoDescricao
-      ? `${talhaoCodigo} · ${talhaoDescricao}`
-      : talhaoDescricao || talhaoCodigo || (plan.pivo_codigo ? `Pivô ${plan.pivo_codigo}` : "");
+    talhaoCodigo || talhaoDescricao || (plan.pivo_codigo ? `Pivô ${plan.pivo_codigo}` : "—");
 
   // Cálculo de progresso de ciclo em dias
   const plantDate = new Date(plan.data_plantio);
@@ -114,32 +112,20 @@ export function PlanDetailModal({
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto p-0 gap-0">
         {/* Banner Visual com parte da Imagem da Cultura */}
         {cropImage && (
-          <div className="relative w-full h-28 sm:h-32 overflow-hidden bg-muted border-b border-border/40">
+          <div className="relative w-full h-24 sm:h-28 overflow-hidden bg-muted border-b border-border/40">
             <img
               src={cropImage}
               alt={plan.cultura_nome}
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-            <div className="absolute bottom-2.5 left-5 right-5 flex items-center justify-between pointer-events-none">
-              <span
-                className="text-[11px] font-bold px-2 py-0.5 rounded backdrop-blur-md border shadow-xs"
-                style={{
-                  backgroundColor: `${cropColor}25`,
-                  borderColor: `${cropColor}60`,
-                  color: cropColor,
-                }}
-              >
-                {plan.cultura_nome}
-              </span>
-            </div>
           </div>
         )}
 
         <div className="p-6 space-y-4">
-          <DialogHeader className="border-b border-border pb-3">
+          <DialogHeader className="space-y-3 pb-1">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 {cropImage ? (
                   <div
                     className="size-12 rounded-xl overflow-hidden border-2 shadow-sm shrink-0 bg-background"
@@ -163,8 +149,8 @@ export function PlanDetailModal({
                     <Sprout className="size-6" />
                   </div>
                 )}
-                <div>
-                  <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
+                <div className="min-w-0">
+                  <DialogTitle className="text-lg font-bold text-foreground flex flex-wrap items-center gap-2">
                     <span>{plan.cultura_nome}</span>
                     {relatedPlans && relatedPlans.length > 1 ? (
                       <Badge variant="outline" className="text-xs font-semibold bg-primary/10 text-primary border-primary/20">
@@ -178,22 +164,48 @@ export function PlanDetailModal({
                       )
                     )}
                   </DialogTitle>
-                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                    {plan.ciclo_descricao && (
-                      <span className="font-semibold text-foreground">
-                        Ciclo: {plan.ciclo_descricao} ·{" "}
-                      </span>
-                    )}
-                    Safra {plan.safra_nome} · {plan.fazenda_nome || "Fazenda Geral"}
-                    {talhaoDisplay && (
-                      <span className="font-semibold text-foreground">
-                        {" "}· Talhão: {talhaoDisplay}
-                      </span>
-                    )}
+                  <DialogDescription className="sr-only">
+                    Detalhes do planejamento de {plan.cultura_nome} na safra {plan.safra_nome}
                   </DialogDescription>
                 </div>
               </div>
               <StatusBadge status={plan.status} className="text-xs px-2.5 py-1 shrink-0" />
+            </div>
+
+            {/* Grade estruturada de identificação (leitura rápida sem texto corrido) */}
+            <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 rounded-xl border border-border bg-muted/30 p-3 text-left">
+              <div className="col-span-2 sm:col-span-5 min-w-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                  Fazenda
+                </span>
+                <span className="text-xs font-bold text-foreground block leading-snug break-words mt-0.5">
+                  {plan.fazenda_nome || "Fazenda Geral"}
+                </span>
+              </div>
+              <div className="sm:col-span-3 min-w-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                  Talhão
+                </span>
+                <span className="text-xs font-bold text-foreground block leading-snug break-words mt-0.5">
+                  {talhaoDisplay}
+                </span>
+              </div>
+              <div className="sm:col-span-2 min-w-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                  Safra
+                </span>
+                <span className="text-xs font-bold text-foreground block mt-0.5">
+                  {plan.safra_nome || "—"}
+                </span>
+              </div>
+              <div className="sm:col-span-2 min-w-0">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                  Ciclo
+                </span>
+                <span className="text-xs font-bold text-foreground block mt-0.5">
+                  {plan.ciclo_descricao || "—"}
+                </span>
+              </div>
             </div>
           </DialogHeader>
 
