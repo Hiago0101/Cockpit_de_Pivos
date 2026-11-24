@@ -889,6 +889,39 @@ def executar_busca_candidatos(entidade: str, filtro: str = "", limit: int = 300)
     }
 
 
+def _normalizar_data_integracao(valor: Any) -> Optional[str]:
+    """Normaliza datas vindas de APIs externas (ISO-8601 com hora/Z, DD/MM/YYYY, YYYY-MM-DD) para YYYY-MM-DD."""
+    if valor is None:
+        return None
+    s = str(valor).strip()
+    if not s:
+        return None
+    # Corta componente de hora em ISO-8601 (ex: "2019-10-01T00:00:00.000Z" ou "2019-10-01 00:00:00")
+    if "T" in s:
+        s = s.split("T", 1)[0].strip()
+    elif " " in s:
+        s = s.split(" ", 1)[0].strip()
+    d_clean = s[:10].replace("/", "-")
+    parts = d_clean.split("-")
+    if len(parts) == 3:
+        if len(parts[0]) == 4:
+            return f"{parts[0]}-{parts[1].zfill(2)}-{parts[2].zfill(2)}"
+        elif len(parts[2]) == 4:
+            return f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
+        elif len(parts[2]) == 2:
+            return f"20{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
+    return d_clean
+
+
+def _normalizar_float_integracao(valor: Any) -> float:
+    if valor in (None, ""):
+        return 0.0
+    try:
+        return float(str(valor).replace(",", "."))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def executar_importacao_itens(
     entidade: str,
     itens: List[Dict[str, Any]],
@@ -1295,40 +1328,45 @@ def executar_importacao_itens(
                 nome = str(item.get("nome") or "").strip()
                 descricao = str(item.get("descricao") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
-                data_inicio = item.get("data_inicio") or None
-                data_fim = item.get("data_fim") or None
+                data_inicio = _normalizar_data_integracao(item.get("data_inicio"))
+                data_fim = _normalizar_data_integracao(item.get("data_fim"))
 
                 if not nome:
                     continue
 
-                try:
-                    obj = None
-                    if id_ext:
-                        obj = Safra.objects.filter(id_externo=id_ext).first()
-                    if not obj and nome:
-                        obj = Safra.objects.filter(nome=nome).first()
+                nome_safe = nome[:50]
+                desc_safe = descricao[:150]
+                id_ext_safe = id_ext[:50]
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.nome = nome
-                            if descricao: obj.descricao = descricao
-                            if id_ext: obj.id_externo = id_ext
-                            if data_inicio: obj.data_inicio = data_inicio
-                            if data_fim: obj.data_fim = data_fim
-                            obj.save()
-                            total_atualizados += 1
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Safra.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and nome_safe:
+                            obj = Safra.objects.filter(nome=nome_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.nome = nome_safe
+                                if desc_safe: obj.descricao = desc_safe
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                if data_inicio: obj.data_inicio = data_inicio
+                                if data_fim: obj.data_fim = data_fim
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Safra.objects.create(
-                            nome=nome,
-                            descricao=descricao,
-                            id_externo=id_ext,
-                            data_inicio=data_inicio,
-                            data_fim=data_fim,
-                            ativa=True,
-                        )
-                        total_criados += 1
+                            Safra.objects.create(
+                                nome=nome_safe,
+                                descricao=desc_safe,
+                                id_externo=id_ext_safe,
+                                data_inicio=data_inicio,
+                                data_fim=data_fim,
+                                ativa=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
         elif entidade == "planejamento":
@@ -1666,32 +1704,36 @@ def executar_importacao_itens(
                 if not descricao:
                     continue
 
-                try:
-                    obj = None
-                    if id_ext:
-                        obj = Cultura.objects.filter(id_externo=id_ext).first()
-                    if not obj and descricao:
-                        obj = Cultura.objects.filter(descricao__iexact=descricao).first()
-                    if not obj and descricao_abrev:
-                        obj = Cultura.objects.filter(descricao_abreviada__iexact=descricao_abrev).first()
+                desc_safe = descricao[:255]
+                abrev_safe = descricao_abrev[:100]
+                id_ext_safe = id_ext[:100]
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.descricao = descricao
-                            if descricao_abrev: obj.descricao_abreviada = descricao_abrev
-                            if id_ext: obj.id_externo = id_ext
-                            obj.save()
-                            total_atualizados += 1
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Cultura.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and desc_safe:
+                            obj = Cultura.objects.filter(descricao__iexact=desc_safe).first()
+                        if not obj and abrev_safe:
+                            obj = Cultura.objects.filter(descricao_abreviada__iexact=abrev_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.descricao = desc_safe
+                                if abrev_safe: obj.descricao_abreviada = abrev_safe
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Cultura.objects.create(
-                            descricao=descricao,
-                            descricao_abreviada=descricao_abrev,
-                            id_externo=id_ext,
-                            ativa=True,
-                        )
-                        total_criados += 1
+                            Cultura.objects.create(
+                                descricao=desc_safe,
+                                descricao_abreviada=abrev_safe,
+                                id_externo=id_ext_safe,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": descricao, "erro": str(e)})
 
@@ -1709,34 +1751,42 @@ def executar_importacao_itens(
 
                 cultura = None
                 if cultura_id_ext:
-                    cultura = Cultura.objects.filter(id_externo=cultura_id_ext).first()
+                    cultura = Cultura.objects.filter(id_externo=cultura_id_ext[:100]).first()
                 if not cultura:
                     cultura = cultura_padrao
 
-                try:
-                    obj = None
-                    if id_ext:
-                        obj = Variedade.objects.filter(id_externo=id_ext).first()
-                    if not obj and cultura:
-                        obj = Variedade.objects.filter(descricao__iexact=descricao, cultura=cultura).first()
+                if not cultura:
+                    erros.append({"item": descricao, "erro": "Nenhuma cultura cadastrada para vincular esta variedade. Importe as Culturas primeiro."})
+                    continue
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.descricao = descricao
-                            if cultura: obj.cultura = cultura
-                            if id_ext: obj.id_externo = id_ext
-                            obj.save()
-                            total_atualizados += 1
+                desc_safe = descricao[:255]
+                id_ext_safe = id_ext[:100]
+
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Variedade.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and cultura:
+                            obj = Variedade.objects.filter(descricao__iexact=desc_safe, cultura=cultura).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.descricao = desc_safe
+                                if cultura: obj.cultura = cultura
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Variedade.objects.create(
-                            descricao=descricao,
-                            cultura=cultura,
-                            id_externo=id_ext,
-                            ativo=True,
-                        )
-                        total_criados += 1
+                            Variedade.objects.create(
+                                descricao=desc_safe,
+                                cultura=cultura,
+                                id_externo=id_ext_safe,
+                                ativo=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": descricao, "erro": str(e)})
 
@@ -1749,47 +1799,59 @@ def executar_importacao_itens(
                 descricao = str(item.get("descricao") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
-                area_ha = float(item.get("area_ha") or 0.0) if item.get("area_ha") else 0.0
+                area_ha = _normalizar_float_integracao(item.get("area_ha"))
 
                 if not codigo and not descricao:
                     continue
-                cod_final = codigo or descricao
+                cod_final = (codigo or descricao)[:50]
+                desc_final = (descricao or cod_final)[:255]
+                nome_final = (descricao or cod_final)[:100]
+                id_ext_safe = (id_ext or cod_final)[:50]
 
                 fazenda = None
                 if fazenda_id_ext:
-                    fazenda = Fazenda.objects.filter(id_externo=fazenda_id_ext).first() or Fazenda.objects.filter(filial=fazenda_id_ext).first()
+                    fazenda = (
+                        Fazenda.objects.filter(id_externo=fazenda_id_ext[:50]).first()
+                        or Fazenda.objects.filter(filial=fazenda_id_ext[:6]).first()
+                    )
                 if not fazenda:
                     fazenda = fazenda_padrao
 
-                try:
-                    obj = None
-                    if id_ext:
-                        obj = Talhao.objects.filter(id_externo=id_ext).first()
-                    if not obj and fazenda:
-                        obj = Talhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
+                if not fazenda:
+                    erros.append({"item": cod_final, "erro": "Nenhuma fazenda encontrada para vincular este talhão físico. Importe as Fazendas primeiro."})
+                    continue
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.codigo = cod_final
-                            obj.descricao = descricao or cod_final
-                            if area_ha: obj.area_ha = area_ha
-                            if fazenda: obj.fazenda = fazenda
-                            if id_ext: obj.id_externo = id_ext
-                            obj.save()
-                            total_atualizados += 1
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Talhao.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and fazenda:
+                            obj = Talhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.codigo = cod_final
+                                obj.nome = nome_final
+                                obj.descricao = desc_final
+                                if area_ha: obj.area_ha = area_ha
+                                if fazenda: obj.fazenda = fazenda
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Talhao.objects.create(
-                            fazenda=fazenda,
-                            codigo=cod_final,
-                            nome=descricao or cod_final,
-                            descricao=descricao or cod_final,
-                            area_ha=area_ha,
-                            id_externo=id_ext or cod_final,
-                            ativo=True,
-                        )
-                        total_criados += 1
+                            Talhao.objects.create(
+                                fazenda=fazenda,
+                                codigo=cod_final,
+                                nome=nome_final,
+                                descricao=desc_final,
+                                area_ha=area_ha,
+                                id_externo=id_ext_safe,
+                                ativo=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": cod_final, "erro": str(e)})
 
@@ -1803,54 +1865,68 @@ def executar_importacao_itens(
                 id_ext = str(item.get("id_externo") or "").strip()
                 id_ext_fisico = str(item.get("id_externo_fisico") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
-                area_ha = float(item.get("area_ha") or 0.0) if item.get("area_ha") else 0.0
+                area_ha = _normalizar_float_integracao(item.get("area_ha"))
 
                 if not codigo and not descricao:
                     continue
-                cod_final = codigo or descricao
+                cod_final = (codigo or descricao)[:50]
+                desc_final = (descricao or cod_final)[:255]
+                nome_final = (descricao or cod_final)[:100]
+                id_ext_safe = (id_ext or cod_final)[:50]
+                id_ext_fis_safe = id_ext_fisico[:50]
 
                 fazenda = None
                 if fazenda_id_ext:
-                    fazenda = Fazenda.objects.filter(id_externo=fazenda_id_ext).first() or Fazenda.objects.filter(filial=fazenda_id_ext).first()
+                    fazenda = (
+                        Fazenda.objects.filter(id_externo=fazenda_id_ext[:50]).first()
+                        or Fazenda.objects.filter(filial=fazenda_id_ext[:6]).first()
+                    )
                 if not fazenda:
                     fazenda = fazenda_padrao
 
-                talhao_fisico = None
-                if id_ext_fisico:
-                    talhao_fisico = Talhao.objects.filter(id_externo=id_ext_fisico).first()
+                if not fazenda:
+                    erros.append({"item": cod_final, "erro": "Nenhuma fazenda encontrada para vincular este talhão. Importe as Fazendas primeiro."})
+                    continue
+
+                pivo_fisico = None
+                if id_ext_fis_safe:
+                    pivo_fisico = Talhao.objects.filter(id_externo=id_ext_fis_safe).first()
 
                 try:
-                    obj = None
-                    if id_ext:
-                        obj = PivoTalhao.objects.filter(id_externo=id_ext).first()
-                    if not obj and fazenda:
-                        obj = PivoTalhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = PivoTalhao.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and fazenda:
+                            obj = PivoTalhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.codigo = cod_final
-                            obj.descricao = descricao or cod_final
-                            if area_ha: obj.area_ha = area_ha
-                            if fazenda: obj.fazenda = fazenda
-                            if talhao_fisico: obj.talhao_fisico = talhao_fisico
-                            if id_ext: obj.id_externo = id_ext
-                            if id_ext_fisico: obj.id_externo_fisico = id_ext_fisico
-                            obj.save()
-                            total_atualizados += 1
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.codigo = cod_final
+                                obj.nome = nome_final
+                                obj.descricao = desc_final
+                                if area_ha: obj.area_ha = area_ha
+                                if fazenda: obj.fazenda = fazenda
+                                if pivo_fisico: obj.pivo_fisico = pivo_fisico
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                if id_ext_fis_safe: obj.id_externo_fisico = id_ext_fis_safe
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        PivoTalhao.objects.create(
-                            fazenda=fazenda,
-                            talhao_fisico=talhao_fisico,
-                            codigo=cod_final,
-                            descricao=descricao or cod_final,
-                            area_ha=area_ha,
-                            id_externo=id_ext or cod_final,
-                            id_externo_fisico=id_ext_fisico,
-                            ativo=True,
-                        )
-                        total_criados += 1
+                            PivoTalhao.objects.create(
+                                fazenda=fazenda,
+                                pivo_fisico=pivo_fisico,
+                                codigo=cod_final,
+                                nome=nome_final,
+                                descricao=desc_final,
+                                area_ha=area_ha,
+                                id_externo=id_ext_safe,
+                                id_externo_fisico=id_ext_fis_safe,
+                                ativo=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": cod_final, "erro": str(e)})
 
@@ -1865,32 +1941,37 @@ def executar_importacao_itens(
                 if not nome:
                     continue
 
-                try:
-                    obj = None
-                    if id_ext:
-                        obj = Parceiro.objects.filter(id_externo=id_ext).first()
-                    if not obj and cpf_cnpj:
-                        obj = Parceiro.objects.filter(cpf_cnpj=cpf_cnpj).first()
+                nome_safe = nome[:255]
+                cpf_safe = cpf_cnpj[:30]
+                id_ext_safe = id_ext[:100]
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.nome = nome
-                            if cpf_cnpj: obj.cpf_cnpj = cpf_cnpj
-                            if id_ext: obj.id_externo = id_ext
-                            if descricao: obj.descricao = descricao
-                            obj.save()
-                            total_atualizados += 1
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Parceiro.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj and cpf_safe:
+                            obj = Parceiro.objects.filter(cpf_cnpj=cpf_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.nome = nome_safe
+                                if cpf_safe: obj.cpf_cnpj = cpf_safe
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                if descricao: obj.descricao = descricao
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Parceiro.objects.create(
-                            nome=nome,
-                            cpf_cnpj=cpf_cnpj,
-                            id_externo=id_ext,
-                            descricao=descricao,
-                            ativo=True,
-                        )
-                        total_criados += 1
+                            Parceiro.objects.create(
+                                nome=nome_safe,
+                                cpf_cnpj=cpf_safe,
+                                id_externo=id_ext_safe,
+                                descricao=descricao,
+                                ativo=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
 
@@ -2219,25 +2300,25 @@ def executar_importacao_itens(
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
 
-        # Registro de Auditoria
-        try:
-            user_inst = usuario if (usuario and usuario.is_authenticated) else None
-            AuditLog.objects.create(
-                tabela=f"sincronizacao_{entidade}",
-                entidade_id=entidade,
-                acao="SINCRONIZACAO_SELETIVA_API",
-                detalhes={
-                    "entidade": entidade,
-                    "total_recebidos": len(itens),
-                    "total_criados": total_criados,
-                    "total_atualizados": total_atualizados,
-                    "total_ignorados": total_ignorados,
-                    "sobrescrever_existentes": sobrescrever_existentes,
-                },
-                usuario=user_inst,
-            )
-        except Exception:
-            pass
+    # Registro de Auditoria (fora da transação principal para nunca fazer rollback dos dados importados)
+    try:
+        user_inst = usuario if (usuario and usuario.is_authenticated) else None
+        AuditLog.objects.create(
+            tabela=f"sincronizacao_{entidade}"[:100],
+            entidade_id=str(entidade)[:64],
+            acao="SYNC_API",
+            detalhes={
+                "entidade": entidade,
+                "total_recebidos": len(itens),
+                "total_criados": total_criados,
+                "total_atualizados": total_atualizados,
+                "total_ignorados": total_ignorados,
+                "sobrescrever_existentes": sobrescrever_existentes,
+            },
+            usuario=user_inst,
+        )
+    except Exception:
+        pass
 
     return {
         "sucesso": True,
