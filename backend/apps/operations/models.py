@@ -61,7 +61,7 @@ class Cultura(models.Model):
             models.UniqueConstraint(
                 fields=["id_externo"],
                 name="unique_cultura_id_externo",
-                condition=~models.Q(id_externo=""),
+                condition=models.Q(id_externo__gt=""),
             ),
         ]
 
@@ -138,7 +138,7 @@ class Variedade(models.Model):
             models.UniqueConstraint(
                 fields=["id_externo"],
                 name="unique_variedade_id_externo",
-                condition=~models.Q(id_externo=""),
+                condition=models.Q(id_externo__gt=""),
             ),
         ]
 

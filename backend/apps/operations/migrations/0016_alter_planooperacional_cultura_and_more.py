@@ -53,6 +53,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='periodoproducao',
-            constraint=models.UniqueConstraint(condition=models.Q(('id_pims', ''), _negated=True), fields=('id_pims',), name='unique_periodo_producao_id_pims'),
+            constraint=models.UniqueConstraint(condition=models.Q(('id_pims__gt', '')), fields=('id_pims',), name='unique_periodo_producao_id_pims'),
         ),
     ]
