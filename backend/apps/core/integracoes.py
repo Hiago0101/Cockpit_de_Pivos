@@ -932,31 +932,36 @@ def executar_importacao_itens(
                     continue
 
                 try:
-                    obj = None
-                    if id_ext:
-                        obj = Fazenda.objects.filter(id_externo=id_ext).first()
-                    if not obj and filial:
-                        obj = Fazenda.objects.filter(filial=filial).first()
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext:
+                            obj = Fazenda.objects.filter(id_externo=id_ext[:50]).first()
+                        if not obj and filial:
+                            obj = Fazenda.objects.filter(filial=filial[:6]).first()
 
-                    if obj:
-                        if sobrescrever_existentes:
-                            obj.nome = nome
-                            if filial: obj.filial = filial
-                            if id_ext: obj.id_externo = id_ext
-                            obj.save()
-                            total_atualizados += 1
+                        filial_safe = (filial or (id_ext if len(id_ext) <= 6 else ""))[:6]
+                        codigo_safe = (filial or id_ext)[:50]
+                        id_ext_safe = (id_ext or filial)[:50]
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                obj.nome = nome[:150]
+                                if filial_safe: obj.filial = filial_safe
+                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                obj.save()
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
                         else:
-                            total_ignorados += 1
-                    else:
-                        Fazenda.objects.create(
-                            empresa=empresa_padrao,
-                            nome=nome,
-                            filial=filial or id_ext,
-                            id_externo=id_ext or filial,
-                            codigo=filial or id_ext,
-                            ativo=True,
-                        )
-                        total_criados += 1
+                            Fazenda.objects.create(
+                                empresa=empresa_padrao,
+                                nome=nome[:150],
+                                filial=filial_safe,
+                                id_externo=id_ext_safe,
+                                codigo=codigo_safe,
+                                ativo=True,
+                            )
+                            total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
         elif entidade == "planejamento":

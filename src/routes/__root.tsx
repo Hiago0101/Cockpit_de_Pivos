@@ -10,7 +10,7 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -137,13 +137,19 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const isLogin = useRouterState({ select: (state) => state.location.pathname === "/login" });
   const router = useRouter();
-
-  // Verificação síncrona se está autenticado no cliente
-  const isClient = typeof window !== "undefined";
-  const isAuthenticated = isClient ? Boolean(getAuthToken()) && localStorage.getItem("cockpit_authenticated") === "true" : false;
+  const [hasMounted, setHasMounted] = useState(false);
 
   useEffect(() => {
-    if (!isClient) return;
+    setHasMounted(true);
+  }, []);
+
+  // Evita hydration mismatch (React #418) entre SSR e cliente mantendo render inicial idêntico até montar
+  const isAuthenticated = hasMounted
+    ? Boolean(getAuthToken()) && localStorage.getItem("cockpit_authenticated") === "true"
+    : false;
+
+  useEffect(() => {
+    if (!hasMounted) return;
 
     const token = getAuthToken();
     const isAuth = localStorage.getItem("cockpit_authenticated") === "true";
@@ -157,7 +163,7 @@ function RootComponent() {
         router.navigate({ to: "/login", replace: true });
       });
     }
-  }, [isLogin, isClient, router]);
+  }, [isLogin, hasMounted, router]);
 
   // Se não estiver na rota de login e não estiver autenticado, NÃO renderiza nada do sistema
   if (!isLogin && !isAuthenticated) {
