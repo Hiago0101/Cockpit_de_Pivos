@@ -58,6 +58,12 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+try:
+    import whitenoise  # noqa: F401
+    MIDDLEWARE.insert(2, "whitenoise.middleware.WhiteNoiseMiddleware")
+except ImportError:
+    pass
+
 ROOT_URLCONF = "cockpit_backend.urls"
 
 TEMPLATES = [
@@ -161,7 +167,21 @@ SPECTACULAR_SETTINGS = {
 }
 
 # -----------------------------------------------------------------------------
-# CORS SETTINGS
+# CORS, CSRF & PROXY REVERSO (HTTPS / NAT)
 # -----------------------------------------------------------------------------
-CORS_ALLOW_ALL_ORIGINS = True
+_cors_env = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if DEBUG and not _cors_env:
+    CORS_ALLOW_ALL_ORIGINS = True
+else:
+    CORS_ALLOW_ALL_ORIGINS = False
+    CORS_ALLOWED_ORIGINS = _cors_env
+
 CORS_ALLOW_CREDENTIALS = True
+
+_csrf_env = [o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+CSRF_TRUSTED_ORIGINS = _csrf_env or _cors_env
+
+# Reconhecimento de HTTPS e porta externa atrás de Nginx / NAT
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+USE_X_FORWARDED_PORT = True
