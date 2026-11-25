@@ -491,7 +491,6 @@ function FazendasPage() {
                   <tr>
                     <th className="px-6 py-3.5">Filial</th>
                     <th className="px-6 py-3.5">Nome Fazenda</th>
-                    <th className="px-6 py-3.5">Usuários Vinculados</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -516,26 +515,6 @@ function FazendasPage() {
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {farm.municipio} {farm.uf ? `— ${farm.uf}` : ""}
                             </div>
-                          )}
-                        </td>
-
-                        {/* Coluna Usuários Vinculados */}
-                        <td className="px-6 py-4">
-                          {farm.usuarios_autorizados && farm.usuarios_autorizados.length > 0 ? (
-                            <div className="flex flex-wrap items-center gap-1">
-                              {farm.usuarios_autorizados.slice(0, 2).map((u) => (
-                                <Badge key={u.id} variant="secondary" className="text-[11px] font-medium px-2 py-0.5" title={u.email}>
-                                  {u.nome}
-                                </Badge>
-                              ))}
-                              {farm.usuarios_autorizados.length > 2 && (
-                                <Badge variant="outline" className="text-[10px] font-semibold px-1.5 py-0.5">
-                                  +{farm.usuarios_autorizados.length - 2}
-                                </Badge>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </td>
 
