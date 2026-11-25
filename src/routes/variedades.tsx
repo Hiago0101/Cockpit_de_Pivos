@@ -236,10 +236,12 @@ function VariedadesPage() {
     }
   };
 
-  const cropOptions = useMemo(
-    () => crops.map((c) => ({ id: c.id, label: c.descricao })),
-    [crops]
-  );
+  const cropOptions = useMemo(() => {
+    const existingCropIds = new Set(variedades.map((v) => v.cultura).filter(Boolean));
+    return crops
+      .filter((c) => existingCropIds.has(c.id) || selectedCropFilters.includes(c.id))
+      .map((c) => ({ id: c.id, label: c.descricao }));
+  }, [crops, variedades, selectedCropFilters]);
 
   // Filtragem
   const filteredVariedades = useMemo(() => {

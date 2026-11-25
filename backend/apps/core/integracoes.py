@@ -1002,6 +1002,7 @@ def executar_importacao_itens(
             from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
 
             fazenda_padrao = Fazenda.objects.first()
+            pivos_talhao_tocados = set()
 
             for item in itens:
                 id_ext = str(item.get("id_externo") or "").strip()
@@ -1292,6 +1293,8 @@ def executar_importacao_itens(
                             obj.permite_sobreposicao = True
                             obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
                             obj.save()
+                            if pivo_talhao and area_ha > 0:
+                                pivos_talhao_tocados.add(pivo_talhao.id)
                             total_atualizados += 1
                         else:
                             total_ignorados += 1
@@ -1318,9 +1321,25 @@ def executar_importacao_itens(
                             permite_sobreposicao=True,
                             justificativa_sobreposicao="Importado via Integração API / PIMS",
                         )
+                        if pivo_talhao and area_ha > 0:
+                            pivos_talhao_tocados.add(pivo_talhao.id)
                         total_criados += 1
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
+
+            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            for pt_id in pivos_talhao_tocados:
+                try:
+                    with transaction.atomic():
+                        plano_mais_recente = (
+                            PlanoOperacional.objects.filter(pivo_talhao_id=pt_id, area_planejada_ha__gt=0)
+                            .order_by("-data_plantio", "-criado_em")
+                            .first()
+                        )
+                        if plano_mais_recente:
+                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                except Exception:
+                    pass
 
         elif entidade == "safras":
             from apps.operations.models import Safra
@@ -1374,6 +1393,7 @@ def executar_importacao_itens(
             from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
 
             fazenda_padrao = Fazenda.objects.first()
+            pivos_talhao_tocados = set()
 
             for item in itens:
                 id_ext = str(item.get("id_externo") or "").strip()
@@ -1664,6 +1684,8 @@ def executar_importacao_itens(
                             obj.permite_sobreposicao = True
                             obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
                             obj.save()
+                            if pivo_talhao and area_ha > 0:
+                                pivos_talhao_tocados.add(pivo_talhao.id)
                             total_atualizados += 1
                         else:
                             total_ignorados += 1
@@ -1690,9 +1712,25 @@ def executar_importacao_itens(
                             permite_sobreposicao=True,
                             justificativa_sobreposicao="Importado via Integração API / PIMS",
                         )
+                        if pivo_talhao and area_ha > 0:
+                            pivos_talhao_tocados.add(pivo_talhao.id)
                         total_criados += 1
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
+
+            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            for pt_id in pivos_talhao_tocados:
+                try:
+                    with transaction.atomic():
+                        plano_mais_recente = (
+                            PlanoOperacional.objects.filter(pivo_talhao_id=pt_id, area_planejada_ha__gt=0)
+                            .order_by("-data_plantio", "-criado_em")
+                            .first()
+                        )
+                        if plano_mais_recente:
+                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                except Exception:
+                    pass
 
         elif entidade == "culturas":
             from apps.operations.models import Cultura
@@ -1980,6 +2018,7 @@ def executar_importacao_itens(
             from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
 
             fazenda_padrao = Fazenda.objects.first()
+            pivos_talhao_tocados = set()
 
             for item in itens:
                 id_ext = str(item.get("id_externo") or "").strip()
@@ -2270,6 +2309,8 @@ def executar_importacao_itens(
                             obj.permite_sobreposicao = True
                             obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
                             obj.save()
+                            if pivo_talhao and area_ha > 0:
+                                pivos_talhao_tocados.add(pivo_talhao.id)
                             total_atualizados += 1
                         else:
                             total_ignorados += 1
@@ -2296,9 +2337,25 @@ def executar_importacao_itens(
                             permite_sobreposicao=True,
                             justificativa_sobreposicao="Importado via Integração API / PIMS",
                         )
+                        if pivo_talhao and area_ha > 0:
+                            pivos_talhao_tocados.add(pivo_talhao.id)
                         total_criados += 1
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
+
+            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            for pt_id in pivos_talhao_tocados:
+                try:
+                    with transaction.atomic():
+                        plano_mais_recente = (
+                            PlanoOperacional.objects.filter(pivo_talhao_id=pt_id, area_planejada_ha__gt=0)
+                            .order_by("-data_plantio", "-criado_em")
+                            .first()
+                        )
+                        if plano_mais_recente:
+                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                except Exception:
+                    pass
 
     # Registro de Auditoria (fora da transação principal para nunca fazer rollback dos dados importados)
     try:

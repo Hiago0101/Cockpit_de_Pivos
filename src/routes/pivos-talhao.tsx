@@ -654,31 +654,89 @@ function PivosTalhaoPage() {
     ? physicalPivots.filter((p) => p.fazenda === formFazendaId)
     : physicalPivots;
 
-  // Talhões físicos disponíveis para o filtro de tabela
-  const filterPhysicalPivots =
-    selectedFarmFilters.length > 0
-      ? physicalPivots.filter((p) => selectedFarmFilters.includes(p.fazenda))
-      : physicalPivots;
+  // Opções de filtro dinâmicas (facetadas): mostram apenas opções com dados existentes nos talhões cadastrados
+  const farmOptions = useMemo(() => {
+    const relevantItems = items.filter((it) => {
+      if (selectedPivotFilters.length > 0 && (!it.pivo_fisico || !selectedPivotFilters.includes(it.pivo_fisico))) {
+        return false;
+      }
+      if (selectedCicloFilters.length > 0 && (!it.ciclo || !selectedCicloFilters.includes(it.ciclo))) {
+        return false;
+      }
+      return true;
+    });
+    const existingFarmIds = new Set(relevantItems.map((it) => it.fazenda).filter(Boolean));
+    return farms
+      .filter((f) => existingFarmIds.has(f.id) || selectedFarmFilters.includes(f.id))
+      .map((f) => ({
+        id: f.id,
+        label: f.nome,
+      }));
+  }, [farms, items, selectedFarmFilters, selectedPivotFilters, selectedCicloFilters]);
 
-  const farmOptions = farms.map((f) => ({
-    id: f.id,
-    label: f.nome,
-  }));
+  const physicalPivotOptions = useMemo(() => {
+    const relevantItems = items.filter((it) => {
+      if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(it.fazenda)) {
+        return false;
+      }
+      if (selectedCicloFilters.length > 0 && (!it.ciclo || !selectedCicloFilters.includes(it.ciclo))) {
+        return false;
+      }
+      return true;
+    });
+    const existingPivotIds = new Set(
+      relevantItems.map((it) => it.pivo_fisico).filter((id): id is string => Boolean(id))
+    );
+    const farmNameById = new Map(farms.map((f) => [f.id, f.nome]));
+    const showFarmInLabel = selectedFarmFilters.length !== 1;
 
-  const physicalPivotOptions = filterPhysicalPivots.map((p) => ({
-    id: p.id,
-    label: p.codigo + (p.descricao && p.descricao !== p.codigo ? ` (${p.descricao})` : ""),
-  }));
+    return physicalPivots
+      .filter((p) => existingPivotIds.has(p.id) || selectedPivotFilters.includes(p.id))
+      .sort((a, b) => {
+        const cmpCode = (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", { numeric: true });
+        if (cmpCode !== 0) return cmpCode;
+        const fA = a.fazenda_nome || farmNameById.get(a.fazenda) || "";
+        const fB = b.fazenda_nome || farmNameById.get(b.fazenda) || "";
+        return fA.localeCompare(fB, "pt-BR");
+      })
+      .map((p) => {
+        const farmName = p.fazenda_nome || farmNameById.get(p.fazenda) || "";
+        const label =
+          showFarmInLabel && farmName
+            ? `${p.codigo} — ${farmName}`
+            : p.codigo + (p.descricao && p.descricao !== p.codigo ? ` (${p.descricao})` : "");
+        return {
+          id: p.id,
+          label,
+        };
+      });
+  }, [physicalPivots, items, farms, selectedFarmFilters, selectedPivotFilters, selectedCicloFilters]);
 
   const formPhysicalPivotOptions = formPhysicalPivots.map((p) => ({
     id: p.id,
     label: p.codigo + (p.descricao && p.descricao !== p.codigo ? ` (${p.descricao})` : ""),
   }));
 
-  const cicloOptions = ciclos.map((c) => ({
-    id: c.id,
-    label: c.descricao,
-  }));
+  const cicloOptions = useMemo(() => {
+    const relevantItems = items.filter((it) => {
+      if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(it.fazenda)) {
+        return false;
+      }
+      if (selectedPivotFilters.length > 0 && (!it.pivo_fisico || !selectedPivotFilters.includes(it.pivo_fisico))) {
+        return false;
+      }
+      return true;
+    });
+    const existingCicloIds = new Set(
+      relevantItems.map((it) => it.ciclo).filter((id): id is string => Boolean(id))
+    );
+    return ciclos
+      .filter((c) => existingCicloIds.has(c.id) || selectedCicloFilters.includes(c.id))
+      .map((c) => ({
+        id: c.id,
+        label: c.descricao,
+      }));
+  }, [ciclos, items, selectedFarmFilters, selectedPivotFilters, selectedCicloFilters]);
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
