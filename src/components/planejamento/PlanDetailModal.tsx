@@ -299,6 +299,14 @@ export function PlanDetailModal({
                 {Number(plan.area_planejada_ha).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                 <span className="text-xs font-normal text-muted-foreground ml-1">ha</span>
               </p>
+              {plan.talhao_fisico_area_ha != null && Number(plan.talhao_fisico_area_ha) > 0 && (
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Total{plan.talhao_fisico_codigo ? ` (${plan.talhao_fisico_codigo})` : ""}:{" "}
+                  <span className="font-semibold text-foreground">
+                    {Number(plan.talhao_fisico_area_ha).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ha
+                  </span>
+                </p>
+              )}
             </div>
 
             <div className="rounded-xl border border-border bg-card p-3 shadow-sm">

@@ -1457,11 +1457,11 @@ export function PivotPlanningGantt({
                         <div
                           key={unit.id}
                           style={{ minHeight: `${rowMinHeight}px` }}
-                          className="flex hover:bg-muted/20 transition-colors group relative"
+                          className="flex hover:bg-primary/[0.04] transition-colors group relative before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-primary/35 before:opacity-0 hover:before:opacity-100 before:z-20 before:transition-opacity after:content-[''] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-primary/35 after:opacity-0 hover:after:opacity-100 after:z-20 after:transition-opacity"
                         >
                           {/* Coluna Esquerda da Unidade */}
                           <div
-                            className={`w-60 shrink-0 p-3 border-r border-border flex flex-col justify-center bg-card group-hover:bg-muted/10 ${
+                            className={`w-60 shrink-0 p-3 border-r border-border border-l-2 border-l-transparent group-hover:border-l-primary/60 flex flex-col justify-center bg-card group-hover:bg-primary/[0.06] transition-colors ${
                               unit.tipo === "TALHAO" &&
                               unit.pivo_fisico_codigo &&
                               unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase()

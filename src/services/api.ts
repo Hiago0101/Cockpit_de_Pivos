@@ -193,6 +193,8 @@ export interface CropPlan {
   talhao_codigo?: string;
   talhao_nome?: string;
   talhao_area_ha?: number;
+  talhao_fisico_codigo?: string | null;
+  talhao_fisico_area_ha?: number | null;
   pivo_talhao?: string | null;
   pivo_talhao_codigo?: string;
   pivo_talhao_nome?: string;
