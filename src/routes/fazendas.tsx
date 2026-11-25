@@ -18,6 +18,7 @@ import {
   Database,
   Server,
   FileCode,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
-import { api, type Farm, type Field, type SyncPimsResponse } from "@/services/api";
+import { api, type Farm, type Field, type SyncPimsResponse, type UserData } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export const Route = createFileRoute("/fazendas")({
@@ -82,6 +83,9 @@ function FazendasPage() {
   const [formNome, setFormNome] = useState("");
   const [formFilial, setFormFilial] = useState("");
   const [formIdExterno, setFormIdExterno] = useState("");
+  const [formUsuariosIds, setFormUsuariosIds] = useState<string[]>([]);
+  const [userSearchTerm, setUserSearchTerm] = useState("");
+  const [allUsers, setAllUsers] = useState<UserData[]>([]);
 
   // Modal de Sincronização com PIMS
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -120,8 +124,12 @@ function FazendasPage() {
   const loadFarms = async () => {
     setIsLoading(true);
     try {
-      const data = await api.getFarms();
+      const [data, usersData] = await Promise.all([
+        api.getFarms(),
+        api.getUsers().catch(() => []),
+      ]);
       setFarms(data);
+      setAllUsers(usersData);
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível carregar as fazendas.");
     } finally {
@@ -133,11 +141,50 @@ function FazendasPage() {
     loadFarms();
   }, []);
 
+  const nonAdminUsers = allUsers
+    .filter((u) => {
+      const isAdmin =
+        u.is_superuser ||
+        u.is_staff ||
+        u.profile?.role === "ADMIN" ||
+        u.profile?.grupo?.is_admin_padrao ||
+        (u.profile?.grupo?.nome || "").toLowerCase().includes("admin");
+      return !isAdmin;
+    })
+    .map((u) => {
+      const nome = (u.nome_completo || `${u.first_name || ""} ${u.last_name || ""}`.trim() || u.username).trim();
+      return {
+        id: String(u.id),
+        nome,
+        email: u.email || "",
+        grupo: u.profile?.grupo?.nome || u.profile?.role_display || "",
+      };
+    })
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+  const filteredModalUsers = nonAdminUsers.filter((u) => {
+    const q = userSearchTerm.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.nome.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.grupo.toLowerCase().includes(q)
+    );
+  });
+
+  const toggleFormUsuario = (userId: string) => {
+    setFormUsuariosIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  };
+
   const handleOpenCreate = () => {
     setEditingFarm(null);
     setFormNome("");
     setFormFilial("");
     setFormIdExterno("");
+    setFormUsuariosIds([]);
+    setUserSearchTerm("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -147,6 +194,8 @@ function FazendasPage() {
     setFormNome((farm.nome || "").toUpperCase());
     setFormFilial(farm.filial || farm.codigo || "");
     setFormIdExterno(farm.id_externo || "");
+    setFormUsuariosIds((farm.usuarios_ids || []).map(String));
+    setUserSearchTerm("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -212,6 +261,9 @@ function FazendasPage() {
         filial: cleanFilial,
         id_externo: cleanIdExterno,
         codigo: cleanFilial,
+        ...(allUsers.length > 0
+          ? { usuarios_ids: formUsuariosIds.map((id) => Number(id)).filter((n) => !Number.isNaN(n)) }
+          : {}),
       };
 
       if (editingFarm) {
@@ -439,6 +491,7 @@ function FazendasPage() {
                   <tr>
                     <th className="px-6 py-3.5">Filial</th>
                     <th className="px-6 py-3.5">Nome Fazenda</th>
+                    <th className="px-6 py-3.5">Usuários Vinculados</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
@@ -463,6 +516,26 @@ function FazendasPage() {
                             <div className="text-xs text-muted-foreground mt-0.5">
                               {farm.municipio} {farm.uf ? `— ${farm.uf}` : ""}
                             </div>
+                          )}
+                        </td>
+
+                        {/* Coluna Usuários Vinculados */}
+                        <td className="px-6 py-4">
+                          {farm.usuarios_autorizados && farm.usuarios_autorizados.length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {farm.usuarios_autorizados.slice(0, 2).map((u) => (
+                                <Badge key={u.id} variant="secondary" className="text-[11px] font-medium px-2 py-0.5" title={u.email}>
+                                  {u.nome}
+                                </Badge>
+                              ))}
+                              {farm.usuarios_autorizados.length > 2 && (
+                                <Badge variant="outline" className="text-[10px] font-semibold px-1.5 py-0.5">
+                                  +{farm.usuarios_autorizados.length - 2}
+                                </Badge>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
                           )}
                         </td>
 
@@ -516,13 +589,14 @@ function FazendasPage() {
 
       {/* Modal / Dialog de Cadastro e Edição */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <Building2 className="size-5 text-primary" />
               {editingFarm ? `Editar Fazenda: ${editingFarm.nome}` : "Cadastrar Nova Fazenda"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Preencha os dados da unidade agrícola. O ID é gerado automaticamente pelo sistema.
+              Preencha os dados da unidade agrícola e gerencie os usuários autorizados nesta filial.
             </DialogDescription>
           </DialogHeader>
 
@@ -534,53 +608,163 @@ function FazendasPage() {
           )}
 
           <form onSubmit={handleSaveFarm} className="space-y-4">
-            {/* Nome da Fazenda */}
-            <div className="space-y-1.5">
-              <Label htmlFor="form-nome" className="text-xs font-semibold">
-                Nome Fazenda <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="form-nome"
-                required
-                value={formNome}
-                onChange={(e) => setFormNome(e.target.value.toUpperCase())}
-                placeholder="Ex: FAZENDA FARROUPILHA I"
-                className="h-9 text-sm uppercase"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Nome da Fazenda */}
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label htmlFor="form-nome" className="text-xs font-semibold">
+                  Nome Fazenda <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="form-nome"
+                  required
+                  value={formNome}
+                  onChange={(e) => setFormNome(e.target.value.toUpperCase())}
+                  placeholder="Ex: FAZENDA FARROUPILHA I"
+                  className="h-9 text-sm uppercase"
+                />
+              </div>
+
+              {/* Filial */}
+              <div className="space-y-1.5">
+                <Label htmlFor="form-filial" className="text-xs font-semibold">
+                  Filial <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="form-filial"
+                  required
+                  maxLength={6}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={formFilial}
+                  onChange={(e) => setFormFilial(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="000000"
+                  className="h-9 text-sm font-mono tracking-wider"
+                />
+              </div>
+
+              {/* ID Externo */}
+              <div className="space-y-1.5">
+                <Label htmlFor="form-id-pims" className="text-xs font-semibold">
+                  ID Externo <span className="text-muted-foreground font-normal">(não obrigatório)</span>
+                </Label>
+                <Input
+                  id="form-id-pims"
+                  maxLength={50}
+                  value={formIdExterno}
+                  onChange={(e) => setFormIdExterno(e.target.value)}
+                  placeholder="Ex: PIMS-SG-01"
+                  className="h-9 text-sm"
+                />
+              </div>
             </div>
 
-            {/* Filial */}
-            <div className="space-y-1.5">
-              <Label htmlFor="form-filial" className="text-xs font-semibold">
-                Filial <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="form-filial"
-                required
-                maxLength={6}
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={formFilial}
-                onChange={(e) => setFormFilial(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="000000"
-                className="h-9 text-sm font-mono tracking-wider"
-              />
-            </div>
+            {/* Usuários Vinculados à Filial (mesma tabela de permissão Usuário x Filial) */}
+            {allUsers.length > 0 && (
+              <div className="space-y-2.5 pt-3 border-t border-border/70">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Users className="size-4 text-primary" />
+                      Usuários com Acesso a esta Filial
+                    </Label>
+                    <Badge variant="secondary" className="text-[11px] font-semibold">
+                      {formUsuariosIds.length} selecionado(s)
+                    </Badge>
+                  </div>
+                  {nonAdminUsers.length > 0 && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setFormUsuariosIds(nonAdminUsers.map((u) => u.id))}
+                        className="text-primary hover:underline font-medium cursor-pointer"
+                      >
+                        Selecionar todos
+                      </button>
+                      <span className="text-muted-foreground">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setFormUsuariosIds([])}
+                        className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-            {/* ID Externo */}
-            <div className="space-y-1.5">
-              <Label htmlFor="form-id-pims" className="text-xs font-semibold">
-                ID Externo <span className="text-muted-foreground font-normal">(não obrigatório)</span>
-              </Label>
-              <Input
-                id="form-id-pims"
-                maxLength={50}
-                value={formIdExterno}
-                onChange={(e) => setFormIdExterno(e.target.value)}
-                placeholder="Ex: PIMS-SG-01"
-                className="h-9 text-sm"
-              />
-            </div>
+                {nonAdminUsers.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
+                    Todos os usuários cadastrados são Administradores (já possuem acesso total a todas as filiais).
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                      <Input
+                        type="text"
+                        value={userSearchTerm}
+                        onChange={(e) => setUserSearchTerm(e.target.value)}
+                        placeholder="Buscar usuário por nome, e-mail ou grupo..."
+                        className="pl-8 h-8 text-xs"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1 rounded-lg border border-border/60 bg-muted/15 p-2.5">
+                      {filteredModalUsers.length === 0 ? (
+                        <div className="sm:col-span-2 py-6 text-center text-xs text-muted-foreground">
+                          Nenhum usuário encontrado para &quot;{userSearchTerm}&quot;.
+                        </div>
+                      ) : (
+                        filteredModalUsers.map((u) => {
+                          const isChecked = formUsuariosIds.includes(u.id);
+                          return (
+                            <label
+                              key={u.id}
+                              className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-all select-none ${
+                                isChecked
+                                  ? "border-primary/60 bg-primary/8 shadow-2xs"
+                                  : "border-border/70 bg-card hover:bg-muted/40"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleFormUsuario(u.id)}
+                                className="mt-0.5 size-4 rounded border-input accent-primary cursor-pointer shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-xs font-semibold text-foreground truncate" title={u.nome}>
+                                    {u.nome}
+                                  </span>
+                                  {u.grupo && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal"
+                                    >
+                                      {u.grupo}
+                                    </Badge>
+                                  )}
+                                </div>
+                                {u.email && (
+                                  <p className="text-[11px] text-muted-foreground truncate mt-0.5" title={u.email}>
+                                    {u.email}
+                                  </p>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+
+                <p className="text-[11px] text-muted-foreground">
+                  Alterações aqui atualizam automaticamente a permissão em <strong>Usuários &amp; Acessos</strong>. Administradores já possuem acesso total a todas as filiais.
+                </p>
+              </div>
+            )}
 
             <DialogFooter className="gap-2 pt-2">
               <Button
@@ -675,6 +859,31 @@ function FazendasPage() {
                     </p>
                   </div>
                 )}
+
+                <div className="col-span-2 space-y-1.5 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <Users className="size-3.5 text-primary" />
+                    Usuários Vinculados à Filial
+                  </span>
+                  {viewingFarm.usuarios_autorizados && viewingFarm.usuarios_autorizados.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {viewingFarm.usuarios_autorizados.map((u) => (
+                        <Badge
+                          key={u.id}
+                          variant="secondary"
+                          className="text-[11px] font-medium px-2 py-0.5"
+                          title={u.email}
+                        >
+                          {u.nome}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground italic text-xs">
+                      Nenhum usuário específico vinculado (administradores têm acesso total).
+                    </span>
+                  )}
+                </div>
 
                 <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">

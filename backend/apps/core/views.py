@@ -838,7 +838,7 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
     Gerenciamento de Configurações de Integração via API e Mapeamento de Payload (De/Para).
     Permite amarrar os campos do payload de recebimento externo com os campos de gravação do sistema.
     """
-    queryset = ConfiguracaoIntegracaoAPI.objects.all().order_by("entidade")
+    queryset = ConfiguracaoIntegracaoAPI.objects.exclude(entidade="parceiros").order_by("entidade")
     serializer_class = ConfiguracaoIntegracaoAPISerializer
     permission_classes = [IsAuthenticated]
     audit_tabela_nome = "ConfiguracaoIntegracaoAPI"
