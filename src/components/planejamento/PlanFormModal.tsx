@@ -45,6 +45,7 @@ import {
   Layers,
   CircleDot,
   CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 
@@ -93,23 +94,29 @@ export function PlanFormModal({
     observacoes: "",
   });
 
+  const [isLoadingCatalogs, setIsLoadingCatalogs] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
   // Carrega catálogos de apoio
   useEffect(() => {
-    if (isOpen) {
-      Promise.all([
-        api.getCrops().catch(() => []),
-        api.getSeasons({ ativa: true }).catch(() => []),
-        api.getCiclos({ ativo: true }).catch(() => []),
-        api.getFarms().catch(() => []),
-        api.getPivotsTalhao().catch(() => []),
-        api.getPivots().catch(() => []),
-        api.getVariedades({ ativo: true }).catch(() => []),
-        api.getPartners({ ativo: true }).catch(() => []),
-      ]).then(([cData, sData, cicData, fData, ptData, pData, vData, partData]) => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setIsLoadingCatalogs(true);
+
+    Promise.all([
+      api.getCrops().catch(() => []),
+      api.getSeasons({ ativa: true }).catch(() => []),
+      api.getCiclos({ ativo: true }).catch(() => []),
+      api.getFarms().catch(() => []),
+      api.getPivotsTalhao().catch(() => []),
+      api.getPivots().catch(() => []),
+      api.getVariedades({ ativo: true }).catch(() => []),
+      api.getPartners({ ativo: true }).catch(() => []),
+    ])
+      .then(([cData, sData, cicData, fData, ptData, pData, vData, partData]) => {
+        if (cancelled) return;
         setCrops(cData);
         setSeasons(sData);
         setCiclos(cicData);
@@ -118,8 +125,14 @@ export function PlanFormModal({
         setPivots(pData);
         setVariedades(vData);
         setPartners(partData);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingCatalogs(false);
       });
-    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   // Inicializa dados para criação ou edição
@@ -364,6 +377,19 @@ export function PlanFormModal({
           </DialogDescription>
         </DialogHeader>
 
+        {isLoadingCatalogs ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
+            <Loader2 className="size-8 animate-spin text-primary" />
+            <div className="text-center space-y-0.5">
+              <p className="text-sm font-semibold text-foreground">
+                Carregando dados do planejamento...
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Buscando safras, culturas, variedades, fazendas e talhões.
+              </p>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-5 py-2">
           {/* Alerta de erro geral */}
           {error && (
@@ -828,6 +854,7 @@ export function PlanFormModal({
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );
