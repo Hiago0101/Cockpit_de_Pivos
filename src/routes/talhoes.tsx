@@ -523,10 +523,12 @@ function TalhoesPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const farmOptions = useMemo(
-    () => farms.map((f) => ({ id: f.id, label: f.nome })),
-    [farms]
-  );
+  const farmOptions = useMemo(() => {
+    const existingFarmIds = new Set(fields.map((f) => f.fazenda).filter(Boolean));
+    return farms
+      .filter((f) => existingFarmIds.has(f.id) || selectedFarmFilters.includes(f.id))
+      .map((f) => ({ id: f.id, label: f.nome }));
+  }, [farms, fields, selectedFarmFilters]);
 
   // Filtragem por fazenda e por termo de busca
   const filteredFields = fields.filter((f) => {
