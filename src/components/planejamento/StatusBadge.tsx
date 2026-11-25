@@ -50,6 +50,16 @@ export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
           Plantado
         </Badge>
       );
+    case "COLHIDO":
+      return (
+        <Badge
+          variant="outline"
+          className={`border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium gap-1 px-2 py-0.5 ${className}`}
+        >
+          <CheckCircle2 className="size-3" />
+          Colhido
+        </Badge>
+      );
     case "CONCLUIDO":
       return (
         <Badge
