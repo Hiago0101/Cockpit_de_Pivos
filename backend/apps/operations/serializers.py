@@ -298,6 +298,8 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
     talhao_codigo = serializers.SerializerMethodField()
     talhao_nome = serializers.SerializerMethodField()
     talhao_area_ha = serializers.SerializerMethodField()
+    talhao_fisico_codigo = serializers.SerializerMethodField()
+    talhao_fisico_area_ha = serializers.SerializerMethodField()
     pivo_codigo = serializers.ReadOnlyField(source="pivo.codigo")
     pivo_nome = serializers.ReadOnlyField(source="pivo.nome")
     pivo_area_irrigada_ha = serializers.ReadOnlyField(source="pivo.area_irrigada_ha")
@@ -337,6 +339,8 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
             "talhao_codigo",
             "talhao_nome",
             "talhao_area_ha",
+            "talhao_fisico_codigo",
+            "talhao_fisico_area_ha",
             "pivo",
             "pivo_codigo",
             "pivo_nome",
@@ -423,6 +427,19 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
         if obj.pivo_talhao and obj.pivo_talhao.area_ha:
             return float(obj.pivo_talhao.area_ha)
         return float(obj.talhao.area_ha) if (obj.talhao and obj.talhao.area_ha) else None
+
+    @extend_schema_field(serializers.CharField)
+    def get_talhao_fisico_codigo(self, obj):
+        tf = obj.talhao or (obj.pivo_talhao.pivo_fisico if obj.pivo_talhao else None)
+        return tf.codigo if tf else None
+
+    @extend_schema_field(serializers.FloatField)
+    def get_talhao_fisico_area_ha(self, obj):
+        tf = obj.talhao or (obj.pivo_talhao.pivo_fisico if obj.pivo_talhao else None)
+        if not tf:
+            return None
+        area = tf.area_ha or tf.area_kml_ha
+        return float(area) if area else None
 
     @extend_schema_field(serializers.CharField)
     def get_pivo_talhao_nome(self, obj):
@@ -526,23 +543,7 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
                 "talhao": "O pivô e o talhão associados devem pertencer à mesma fazenda."
             })
 
-        # 5. Validação de teto de área disponível (Pivô Talhão, Talhão e Pivô verificados independentemente)
-        if area_ha is not None:
-            area_num = Decimal(str(area_ha))
-            # Margem de tolerância para arredondamentos topográficos / GIS / KML (1.0 ha)
-            tolerancia = Decimal("1.0")
-            if pivo_talhao and pivo_talhao.area_ha and area_num > (pivo_talhao.area_ha + tolerancia):
-                raise serializers.ValidationError({
-                    "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área cadastrada do pivô talhão {pivo_talhao.codigo} ({pivo_talhao.area_ha} ha)."
-                })
-            elif talhao and talhao.area_ha and area_num > (talhao.area_ha + tolerancia):
-                raise serializers.ValidationError({
-                    "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área cadastrada do talhão {talhao.codigo} ({talhao.area_ha} ha)."
-                })
-            if pivo and pivo.area_irrigada_ha and area_num > (pivo.area_irrigada_ha + tolerancia):
-                raise serializers.ValidationError({
-                    "area_planejada_ha": f"A área planejada ({area_num} ha) excede a área de projeto irrigada pelo pivô {pivo.codigo} ({pivo.area_irrigada_ha} ha)."
-                })
+        # 5. Área planejada pode variar entre safras no PIMS (o alerta visual permanece no frontend sem bloquear o salvamento)
 
         # 6. Validação de transição de status usando serviço compartilhado
         user = self.context.get("request").user if self.context.get("request") else None
