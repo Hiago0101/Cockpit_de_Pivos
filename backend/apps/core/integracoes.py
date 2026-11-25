@@ -1149,13 +1149,9 @@ def executar_importacao_itens(
                                 },
                             )
 
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria vinculado ao Talhão Físico (sem KML próprio, usando o do físico no mapa)
+                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
                     if not pivo_talhao and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            num_p, suf_p = m_pivo_cod.group(1), m_pivo_cod.group(2)
-                            pt_codigo = f"PIVO {int(num_p)}-{suf_p}" if suf_p else f"PIVO {int(num_p)}"
-                        else:
-                            pt_codigo = raw_cod_pivo[:50]
+                        pt_codigo = raw_cod_pivo[:50]
 
                         pivo_talhao = (
                             PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()
@@ -1540,13 +1536,9 @@ def executar_importacao_itens(
                                 },
                             )
 
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria vinculado ao Talhão Físico (sem KML próprio, usando o do físico no mapa)
+                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
                     if not pivo_talhao and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            num_p, suf_p = m_pivo_cod.group(1), m_pivo_cod.group(2)
-                            pt_codigo = f"PIVO {int(num_p)}-{suf_p}" if suf_p else f"PIVO {int(num_p)}"
-                        else:
-                            pt_codigo = raw_cod_pivo[:50]
+                        pt_codigo = raw_cod_pivo[:50]
 
                         pivo_talhao = (
                             PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()
@@ -1918,6 +1910,9 @@ def executar_importacao_itens(
                     fazenda = (
                         Fazenda.objects.filter(id_externo=fazenda_id_ext[:50]).first()
                         or Fazenda.objects.filter(filial=fazenda_id_ext[:6]).first()
+                        or (Fazenda.objects.filter(filial=f"010{fazenda_id_ext}").first() if fazenda_id_ext.isdigit() and len(fazenda_id_ext) == 3 else None)
+                        or Fazenda.objects.filter(codigo=fazenda_id_ext[:50]).first()
+                        or Fazenda.objects.filter(nome__iexact=fazenda_id_ext[:150]).first()
                     )
                 if not fazenda:
                     fazenda = fazenda_padrao
@@ -1929,6 +1924,21 @@ def executar_importacao_itens(
                 pivo_fisico = None
                 if id_ext_fis_safe:
                     pivo_fisico = Talhao.objects.filter(id_externo=id_ext_fis_safe).first()
+                if not pivo_fisico and fazenda and cod_final:
+                    import re
+                    cod_up = cod_final.strip().upper()
+                    fis_cands = [cod_up]
+                    m_pf = re.match(r"^P0*(\d+)([A-Z]*)$", cod_up)
+                    if m_pf:
+                        num_pf = str(int(m_pf.group(1)))
+                        fis_cands.extend([f"PIVO {num_pf}", f"PIVÔ {num_pf}", f"P{num_pf}", num_pf])
+                    for cand in dict.fromkeys(fis_cands):
+                        pivo_fisico = (
+                            Talhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()
+                            or Talhao.objects.filter(id_externo=cand, fazenda=fazenda).first()
+                        )
+                        if pivo_fisico:
+                            break
 
                 try:
                     with transaction.atomic():
@@ -2165,13 +2175,9 @@ def executar_importacao_itens(
                                 },
                             )
 
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria vinculado ao Talhão Físico (sem KML próprio, usando o do físico no mapa)
+                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
                     if not pivo_talhao and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            num_p, suf_p = m_pivo_cod.group(1), m_pivo_cod.group(2)
-                            pt_codigo = f"PIVO {int(num_p)}-{suf_p}" if suf_p else f"PIVO {int(num_p)}"
-                        else:
-                            pt_codigo = raw_cod_pivo[:50]
+                        pt_codigo = raw_cod_pivo[:50]
 
                         pivo_talhao = (
                             PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()

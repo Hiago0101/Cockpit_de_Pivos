@@ -695,6 +695,7 @@ export function PlanningAlertsView() {
                       <SelectItem value="RASCUNHO">Rascunho</SelectItem>
                       <SelectItem value="PLANEJADO">Planejado</SelectItem>
                       <SelectItem value="FINALIZADO">Plantado</SelectItem>
+                      <SelectItem value="COLHIDO">Colhido</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

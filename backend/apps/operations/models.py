@@ -252,6 +252,7 @@ class PlanoOperacional(models.Model):
         ("RASCUNHO", "Rascunho"),
         ("PLANEJADO", "Planejado"),
         ("FINALIZADO", "Plantado"),
+        ("COLHIDO", "Colhido"),
         ("EM_ANDAMENTO", "Em Andamento"),
         ("CONCLUIDO", "Concluído"),
         ("CANCELADO", "Cancelado"),

@@ -513,12 +513,13 @@ export function PlanningIndicators() {
             Total: {ind?.total_planos || 0} planos
           </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {(
             [
               { key: "RASCUNHO", barColor: "bg-slate-500" },
               { key: "PLANEJADO", barColor: "bg-blue-500" },
               { key: "FINALIZADO", barColor: "bg-emerald-500" },
+              { key: "COLHIDO", barColor: "bg-amber-500" },
             ] as const
           ).map(({ key, barColor }) => {
             const count = ind?.planos_por_status?.[key] || 0;

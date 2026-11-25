@@ -584,7 +584,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         tem_historico = instance.irrigações.exists() if hasattr(instance, "irrigações") else False
         estado_anterior = capturar_estado_instancia(instance)
         entidade_nome = obter_identificador_entidade(instance)
-        if tem_historico or instance.status in ["EM_ANDAMENTO", "CONCLUIDO", "FINALIZADO"]:
+        if tem_historico or instance.status in ["EM_ANDAMENTO", "CONCLUIDO", "FINALIZADO", "COLHIDO"]:
             old_status = instance.status
             instance.status = "CANCELADO"
             instance.save()
@@ -748,7 +748,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         qs = self.filter_queryset(self.get_queryset())
         total_planos = qs.count()
 
-        statuses = ["RASCUNHO", "PLANEJADO", "FINALIZADO", "EM_ANDAMENTO", "CONCLUIDO", "CANCELADO"]
+        statuses = ["RASCUNHO", "PLANEJADO", "FINALIZADO", "COLHIDO", "EM_ANDAMENTO", "CONCLUIDO", "CANCELADO"]
         planos_por_status = {s: qs.filter(status=s).count() for s in statuses}
         area_por_status = {
             s: round(float(sum(p.area_planejada_ha for p in qs.filter(status=s))), 2)
@@ -905,7 +905,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 cnt_rascunho_plantio += 1
 
             ref_colheita = p.data_colheita_real or p.data_colheita_prevista
-            if p.status not in ("FINALIZADO", "CONCLUIDO") and ref_colheita is not None and ref_colheita < hoje:
+            if p.status not in ("FINALIZADO", "COLHIDO", "CONCLUIDO") and ref_colheita is not None and ref_colheita < hoje:
                 alertas.append("NAO_FINALIZADO")
                 cnt_nao_finalizado += 1
 

@@ -168,7 +168,7 @@ export interface Variedade {
   atualizado_em?: string;
 }
 
-export type CropPlanStatus = "RASCUNHO" | "PLANEJADO" | "FINALIZADO" | "EM_ANDAMENTO" | "CONCLUIDO" | "CANCELADO";
+export type CropPlanStatus = "RASCUNHO" | "PLANEJADO" | "FINALIZADO" | "COLHIDO" | "EM_ANDAMENTO" | "CONCLUIDO" | "CANCELADO";
 
 export interface CropPlan {
   id: string;
