@@ -335,58 +335,6 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "cultura_id_externo": "12",
         },
     },
-    "parceiros": {
-        "entidade": "parceiros",
-        "nome": "Parceiros",
-        "descricao": "Integração de clientes, fornecedores e parceiros agrícolas.",
-        "campos_sistema": [
-            {
-                "campo": "id_externo",
-                "rotulo": "ID Externo",
-                "obrigatorio": False,
-                "descricao": "Identificador único no ERP / sistema externo (ex: R_E_C_N_O_)",
-                "exemplo": "98412",
-            },
-            {
-                "campo": "nome",
-                "rotulo": "Nome do Parceiro",
-                "obrigatorio": True,
-                "descricao": "Nome ou razão social do parceiro",
-                "exemplo": "AGROPECUARIA SANTA LUZIA LTDA",
-            },
-            {
-                "campo": "cpf_cnpj",
-                "rotulo": "CPF / CNPJ",
-                "obrigatorio": False,
-                "descricao": "Documento CPF ou CNPJ do parceiro",
-                "exemplo": "12345678000199",
-            },
-            {
-                "campo": "descricao",
-                "rotulo": "Descrição / Observações",
-                "obrigatorio": False,
-                "descricao": "Observações complementares opcionais",
-                "exemplo": "",
-            },
-        ],
-        "mapeamento_padrao": {
-            "id_externo": "RECNO",
-            "nome": "NOME",
-            "cpf_cnpj": "CGC",
-            "descricao": "observacoes",
-        },
-        "exemplo_payload_recebimento": {
-            "RECNO": "98412",
-            "NOME": "AGROPECUARIA SANTA LUZIA LTDA",
-            "CGC": "12345678000199",
-        },
-        "exemplo_payload_gravacao": {
-            "id_externo": "98412",
-            "nome": "AGROPECUARIA SANTA LUZIA LTDA",
-            "cpf_cnpj": "12345678000199",
-            "descricao": "",
-        },
-    },
     "planejamento": {
         "entidade": "planejamento",
         "nome": "Planejamento Agrícola",

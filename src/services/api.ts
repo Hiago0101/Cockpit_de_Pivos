@@ -38,6 +38,8 @@ export interface Farm {
   area_total_ha?: number;
   ativo?: boolean;
   pivos_count?: number;
+  usuarios_ids?: number[];
+  usuarios_autorizados?: Array<{ id: number; nome: string; email: string }>;
   criado_em?: string;
   atualizado_em?: string;
 }
@@ -394,6 +396,12 @@ export interface PlanningIndicators {
     area_ha: number;
     planos_count: number;
   }>;
+  filtros_disponiveis?: {
+    fazendas: string[];
+    safras: string[];
+    culturas: string[];
+    parceiros: string[];
+  };
   area_por_cultura: Array<{
     cultura_id: string;
     cultura_nome: string;

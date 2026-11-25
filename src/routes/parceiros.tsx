@@ -362,17 +362,6 @@ function ParceirosPage() {
           <div className="flex items-center flex-wrap gap-2">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleOpenOracleModal}
-              className="h-9 font-semibold gap-1.5 cursor-pointer shadow-xs border-primary/30 text-primary hover:bg-primary/10"
-              title="Sincronização de Parceiros"
-            >
-              <RefreshCw className="size-4" />
-              Sincronização
-            </Button>
-            <Button
-              type="button"
               size="sm"
               onClick={handleOpenCreate}
               className="h-9 font-semibold gap-1.5 cursor-pointer shadow-xs"

@@ -230,7 +230,6 @@ export function PlanningIndicators() {
   const [farms, setFarms] = useState<Farm[]>([]);
   const [crops, setCrops] = useState<Crop[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
-  const [allPlans, setAllPlans] = useState<CropPlan[]>([]);
 
   // Filtros com suporte a multi-seleção e nomes limpos
   const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
@@ -246,66 +245,57 @@ export function PlanningIndicators() {
       api.getFarms().catch(() => []),
       api.getCrops().catch(() => []),
       api.getPartners().catch(() => []),
-      api.getPlans().catch(() => ({ results: [] })),
-    ]).then(([sData, fData, cData, partData, pData]) => {
+    ]).then(([sData, fData, cData, partData]) => {
       setSeasons(sData);
       setFarms(fData);
       setCrops(cData);
       setPartners(partData);
-      if (pData && "results" in pData && Array.isArray(pData.results)) {
-        setAllPlans(pData.results.filter((p) => p.status !== "CANCELADO"));
-      }
     });
   }, []);
 
-  // Conjuntos de IDs que possuem planejamento
+  // Conjuntos de IDs que possuem planejamento (retornados direto do backend sem limite de paginação)
   const plannedSets = useMemo(() => {
-    const farmIds = new Set<string>();
-    const seasonIds = new Set<string>();
-    const cropIds = new Set<string>();
-    const partnerIds = new Set<string>();
-    for (const p of allPlans) {
-      if (p.fazenda) farmIds.add(String(p.fazenda));
-      if (p.safra) seasonIds.add(String(p.safra));
-      if (p.cultura) cropIds.add(String(p.cultura));
-      if (p.parceiro) partnerIds.add(String(p.parceiro));
-      if ((p as any).parceiro_id) partnerIds.add(String((p as any).parceiro_id));
-    }
-    return { farmIds, seasonIds, cropIds, partnerIds };
-  }, [allPlans]);
+    const fd = indicators?.filtros_disponiveis;
+    return {
+      farmIds: new Set<string>((fd?.fazendas || []).map(String)),
+      seasonIds: new Set<string>((fd?.safras || []).map(String)),
+      cropIds: new Set<string>((fd?.culturas || []).map(String)),
+      partnerIds: new Set<string>((fd?.parceiros || []).map(String)),
+    };
+  }, [indicators?.filtros_disponiveis]);
 
   // Opções para os filtros exibindo apenas o que possui planejamento
   const farmOptions = useMemo(
     () =>
       farms
-        .filter((f) => plannedSets.farmIds.has(String(f.id)))
+        .filter((f) => plannedSets.farmIds.has(String(f.id)) || selectedFarms.includes(String(f.id)))
         .map((f) => ({ id: f.id, label: f.nome })),
-    [farms, plannedSets.farmIds]
+    [farms, plannedSets.farmIds, selectedFarms]
   );
   const seasonOptions = useMemo(
     () =>
       seasons
-        .filter((s) => plannedSets.seasonIds.has(String(s.id)))
+        .filter((s) => plannedSets.seasonIds.has(String(s.id)) || selectedSeasons.includes(String(s.id)))
         .map((s) => ({
           id: s.id,
           label: s.nome,
           badge: s.ativa ? "Ativa" : undefined,
         })),
-    [seasons, plannedSets.seasonIds]
+    [seasons, plannedSets.seasonIds, selectedSeasons]
   );
   const cropOptions = useMemo(
     () =>
       crops
-        .filter((c) => plannedSets.cropIds.has(String(c.id)))
+        .filter((c) => plannedSets.cropIds.has(String(c.id)) || selectedCrops.includes(String(c.id)))
         .map((c) => ({ id: c.id, label: c.descricao })),
-    [crops, plannedSets.cropIds]
+    [crops, plannedSets.cropIds, selectedCrops]
   );
   const partnerOptions = useMemo(
     () =>
       partners
-        .filter((p) => plannedSets.partnerIds.has(String(p.id)))
+        .filter((p) => plannedSets.partnerIds.has(String(p.id)) || selectedPartners.includes(String(p.id)))
         .map((p) => ({ id: p.id, label: p.nome })),
-    [partners, plannedSets.partnerIds]
+    [partners, plannedSets.partnerIds, selectedPartners]
   );
 
   const loadIndicators = useCallback(async () => {

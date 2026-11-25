@@ -848,6 +848,15 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         area_com_parceiro_ha = round(sum(p["area_ha"] for p in area_por_parceiro), 2)
         planos_com_parceiro_count = sum(p["planos_count"] for p in area_por_parceiro)
 
+        # IDs distintos de filtros com planejamento ativo (sem limite de paginação)
+        base_ativos_qs = self.get_queryset().exclude(status="CANCELADO")
+        filtros_disponiveis = {
+            "fazendas": [str(x) for x in base_ativos_qs.exclude(fazenda_id__isnull=True).values_list("fazenda_id", flat=True).distinct()],
+            "safras": [str(x) for x in base_ativos_qs.exclude(safra_id__isnull=True).values_list("safra_id", flat=True).distinct()],
+            "culturas": [str(x) for x in base_ativos_qs.exclude(cultura_id__isnull=True).values_list("cultura_id", flat=True).distinct()],
+            "parceiros": [str(x) for x in base_ativos_qs.exclude(parceiro_id__isnull=True).values_list("parceiro_id", flat=True).distinct()],
+        }
+
         return Response({
             "timestamp": timezone.now().isoformat(),
             "total_planos": total_planos,
@@ -862,6 +871,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "total_parceiros_com_planejamento": len(area_por_parceiro),
             "area_por_parceiro": area_por_parceiro,
             "proximos_plantios": proximos_plantios,
+            "filtros_disponiveis": filtros_disponiveis,
         })
 
     @action(detail=False, methods=["get"], url_path="alertas-datas", permission_classes=[IsAuthenticated])

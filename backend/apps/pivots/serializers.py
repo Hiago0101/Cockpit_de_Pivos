@@ -11,7 +11,14 @@ class EmpresaSerializer(serializers.ModelSerializer):
 class FazendaSerializer(serializers.ModelSerializer):
     empresa_nome = serializers.ReadOnlyField(source="empresa.nome")
     pivos_count = serializers.IntegerField(source="pivos.count", read_only=True)
-    
+    usuarios_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        write_only=False,
+        help_text="Lista de IDs de usuários (auth.User) autorizados para esta filial",
+    )
+    usuarios_autorizados = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = Fazenda
         fields = [
@@ -29,6 +36,8 @@ class FazendaSerializer(serializers.ModelSerializer):
             "area_total_ha",
             "ativo",
             "pivos_count",
+            "usuarios_ids",
+            "usuarios_autorizados",
             "criado_em",
             "atualizado_em",
         ]
@@ -39,6 +48,51 @@ class FazendaSerializer(serializers.ModelSerializer):
             "municipio": {"required": False, "allow_blank": True},
             "uf": {"required": False, "allow_blank": True},
         }
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["usuarios_ids"] = list(
+            instance.usuarios_autorizados.values_list("user_id", flat=True)
+        )
+        return data
+
+    def get_usuarios_autorizados(self, obj):
+        profiles = obj.usuarios_autorizados.select_related("user").all()
+        return [
+            {
+                "id": p.user_id,
+                "nome": (p.user.get_full_name() or p.user.username).strip(),
+                "email": p.user.email or "",
+            }
+            for p in profiles
+            if p.user_id
+        ]
+
+    def _sync_usuarios(self, instance, usuarios_ids):
+        from django.contrib.auth.models import User
+        from apps.core.models import UserProfile
+
+        profiles = []
+        for uid in usuarios_ids:
+            user_obj = User.objects.filter(id=uid).first()
+            if user_obj:
+                profile, _ = UserProfile.objects.get_or_create(user=user_obj)
+                profiles.append(profile)
+        instance.usuarios_autorizados.set(profiles)
+
+    def create(self, validated_data):
+        usuarios_ids = validated_data.pop("usuarios_ids", None)
+        instance = super().create(validated_data)
+        if usuarios_ids is not None:
+            self._sync_usuarios(instance, usuarios_ids)
+        return instance
+
+    def update(self, instance, validated_data):
+        usuarios_ids = validated_data.pop("usuarios_ids", None)
+        instance = super().update(instance, validated_data)
+        if usuarios_ids is not None:
+            self._sync_usuarios(instance, usuarios_ids)
+        return instance
 
     def validate(self, attrs):
         instance = getattr(self, "instance", None)

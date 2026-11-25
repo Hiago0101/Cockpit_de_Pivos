@@ -1346,9 +1346,9 @@ export function PivotPlanningGantt({
           <div className="overflow-auto max-h-[72vh] rounded-b-xl select-none w-full">
             <div className="w-full min-w-[980px]">
               {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
-              <div className="flex border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
+              <div className="flex h-10 border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
                 {/* Coluna de Identificação da Unidade */}
-                <div className="w-60 shrink-0 p-3 font-bold text-foreground border-r border-border flex items-center justify-between">
+                <div className="w-60 shrink-0 px-3 font-bold text-foreground border-r border-border flex items-center justify-between">
                   <span>Unidade / Talhão</span>
                   <span className="text-[10px] text-muted-foreground font-normal">Área (ha)</span>
                 </div>
@@ -1365,7 +1365,7 @@ export function PivotPlanningGantt({
                       <div
                         key={idx}
                         onClick={() => handleMonthClick(col)}
-                        className={`flex-1 p-2.5 text-center font-bold text-[11px] border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
+                        className={`flex-1 px-2 flex items-center justify-center text-center font-bold text-[11px] border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
                           isMonthActive
                             ? isFutureDate
                               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
@@ -1422,9 +1422,9 @@ export function PivotPlanningGantt({
               {/* Linhas Agrupadas por Fazenda */}
               <div className="divide-y divide-border">
                 {unitsByFarm.map((group, gIdx) => (
-                  <div key={gIdx} className="space-y-0">
-                    {/* Header da Fazenda */}
-                    <div className="bg-muted/30 px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border/50">
+                  <div key={gIdx} className="space-y-0 relative">
+                    {/* Header da Fazenda (fixo no topo durante a rolagem do grupo) */}
+                    <div className="sticky top-10 z-[35] bg-card/95 backdrop-blur-xs px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border shadow-2xs">
                       <Building2 className="size-3.5 text-primary" />
                       <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
                       {group.farm?.filial && (
