@@ -1272,13 +1272,16 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     }));
   }, [farmStats]);
 
-  // Opções para o filtro de Culturas ativas na data de referência
+  // Opções para o filtro de Culturas ativas na data de referência (considera todas as culturas simultâneas de cada pivô)
   const cropFilterOptions = useMemo(() => {
     const map = new Map<string, { label: string; count: number }>();
     activeFeatures.forEach((feat) => {
-      const plan = getActivePlanForFeature(feat.properties);
-      if (plan) {
+      const plansForFeat = getActivePlansForFeature(feat.properties);
+      const seenInFeat = new Set<string>();
+      for (const plan of plansForFeat) {
         const key = String(plan.cultura || plan.cultura_nome || "").toUpperCase();
+        if (!key || seenInFeat.has(key)) continue;
+        seenInFeat.add(key);
         const label = plan.cultura_nome || "Cultura";
         const item = map.get(key) || { label, count: 0 };
         item.count += 1;
@@ -1286,39 +1289,52 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       }
     });
 
-    return Array.from(map.entries()).map(([key, item]) => ({
-      id: key,
-      label: item.label,
-      badge: `${item.count} talh${item.count > 1 ? "ões" : "ão"}`,
-    }));
-  }, [activeFeatures, getActivePlanForFeature]);
+    return Array.from(map.entries())
+      .sort((a, b) => a[1].label.localeCompare(b[1].label, "pt-BR"))
+      .map(([key, item]) => ({
+        id: key,
+        label: item.label,
+        badge: `${item.count} talh${item.count > 1 ? "ões" : "ão"}`,
+      }));
+  }, [activeFeatures, getActivePlansForFeature]);
 
-  // Opções para o filtro de Parceiros ativos na data de referência
+  // Opções para o filtro de Parceiros ativos na data de referência (considera todos os planos simultâneos de cada pivô)
   const partnerFilterOptions = useMemo(() => {
     const map = new Map<string, { label: string; count: number }>();
     let ownCount = 0;
 
     activeFeatures.forEach((feat) => {
-      const plan = getActivePlanForFeature(feat.properties);
-      if (plan) {
+      const plansForFeat = getActivePlansForFeature(feat.properties);
+      const seenPartnersInFeat = new Set<string>();
+      let hasOwnInFeat = false;
+
+      for (const plan of plansForFeat) {
         if (plan.parceiro_nome || plan.parceiro || plan.parceiro_id) {
           const partnerObj = getPartnerForPlan(plan);
           const key = (partnerObj?.nome || plan.parceiro_nome || "").toUpperCase();
+          if (!key || seenPartnersInFeat.has(key)) continue;
+          seenPartnersInFeat.add(key);
           const label = partnerObj?.nome || plan.parceiro_nome || "Parceiro";
           const item = map.get(key) || { label, count: 0 };
           item.count += 1;
           map.set(key, item);
         } else {
-          ownCount += 1;
+          hasOwnInFeat = true;
         }
+      }
+
+      if (hasOwnInFeat) {
+        ownCount += 1;
       }
     });
 
-    const list = Array.from(map.entries()).map(([key, item]) => ({
-      id: key,
-      label: item.label,
-      badge: `${item.count} talh${item.count > 1 ? "ões" : "ão"}`,
-    }));
+    const list = Array.from(map.entries())
+      .sort((a, b) => a[1].label.localeCompare(b[1].label, "pt-BR"))
+      .map(([key, item]) => ({
+        id: key,
+        label: item.label,
+        badge: `${item.count} talh${item.count > 1 ? "ões" : "ão"}`,
+      }));
 
     if (ownCount > 0) {
       list.push({
@@ -1329,7 +1345,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     }
 
     return list;
-  }, [activeFeatures, getActivePlanForFeature, getPartnerForPlan]);
+  }, [activeFeatures, getActivePlansForFeature, getPartnerForPlan]);
 
   const matchedPivosCount = useMemo(() => {
     return activeFeatures.filter((f) => isFeatureMatch(f.properties)).length;
