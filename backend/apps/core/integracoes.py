@@ -1018,7 +1018,7 @@ def executar_importacao_itens(
                 dt_colheita = str(item.get("data_colheita_prevista") or "").strip()
                 dt_plantio_real = str(item.get("data_plantio_real") or "").strip() or None
                 dt_colheita_real = str(item.get("data_colheita_real") or "").strip() or None
-                status_plano = str(item.get("status") or "PLANEJADO").strip().upper()
+                status_plano = str(item.get("status") or "").strip().upper()
                 obs = str(item.get("observacoes") or "").strip()
                 raw_area = item.get("area_planejada_ha")
                 try:
@@ -1080,6 +1080,17 @@ def executar_importacao_itens(
                     d_fim = _parse_date(dt_colheita)
                     d_ini_real = _parse_date(dt_plantio_real)
                     d_fim_real = _parse_date(dt_colheita_real)
+
+                    if not status_plano:
+                        hoje_iso = timezone.localdate().isoformat()
+                        ref_ini = d_ini_real or d_ini
+                        ref_fim = d_fim_real or d_fim
+                        if ref_fim and ref_fim < hoje_iso:
+                            status_plano = "COLHIDO"
+                        elif ref_ini and ref_ini <= hoje_iso:
+                            status_plano = "FINALIZADO"
+                        else:
+                            status_plano = "PLANEJADO"
 
                     # 1. Fazenda
                     fazenda = None
@@ -1405,7 +1416,7 @@ def executar_importacao_itens(
                 dt_colheita = str(item.get("data_colheita_prevista") or "").strip()
                 dt_plantio_real = str(item.get("data_plantio_real") or "").strip() or None
                 dt_colheita_real = str(item.get("data_colheita_real") or "").strip() or None
-                status_plano = str(item.get("status") or "PLANEJADO").strip().upper()
+                status_plano = str(item.get("status") or "").strip().upper()
                 obs = str(item.get("observacoes") or "").strip()
                 raw_area = item.get("area_planejada_ha")
                 try:
@@ -1467,6 +1478,17 @@ def executar_importacao_itens(
                     d_fim = _parse_date(dt_colheita)
                     d_ini_real = _parse_date(dt_plantio_real)
                     d_fim_real = _parse_date(dt_colheita_real)
+
+                    if not status_plano:
+                        hoje_iso = timezone.localdate().isoformat()
+                        ref_ini = d_ini_real or d_ini
+                        ref_fim = d_fim_real or d_fim
+                        if ref_fim and ref_fim < hoje_iso:
+                            status_plano = "COLHIDO"
+                        elif ref_ini and ref_ini <= hoje_iso:
+                            status_plano = "FINALIZADO"
+                        else:
+                            status_plano = "PLANEJADO"
 
                     # 1. Fazenda
                     fazenda = None
@@ -2044,7 +2066,7 @@ def executar_importacao_itens(
                 dt_colheita = str(item.get("data_colheita_prevista") or "").strip()
                 dt_plantio_real = str(item.get("data_plantio_real") or "").strip() or None
                 dt_colheita_real = str(item.get("data_colheita_real") or "").strip() or None
-                status_plano = str(item.get("status") or "PLANEJADO").strip().upper()
+                status_plano = str(item.get("status") or "").strip().upper()
                 obs = str(item.get("observacoes") or "").strip()
                 raw_area = item.get("area_planejada_ha")
                 try:
@@ -2106,6 +2128,17 @@ def executar_importacao_itens(
                     d_fim = _parse_date(dt_colheita)
                     d_ini_real = _parse_date(dt_plantio_real)
                     d_fim_real = _parse_date(dt_colheita_real)
+
+                    if not status_plano:
+                        hoje_iso = timezone.localdate().isoformat()
+                        ref_ini = d_ini_real or d_ini
+                        ref_fim = d_fim_real or d_fim
+                        if ref_fim and ref_fim < hoje_iso:
+                            status_plano = "COLHIDO"
+                        elif ref_ini and ref_ini <= hoje_iso:
+                            status_plano = "FINALIZADO"
+                        else:
+                            status_plano = "PLANEJADO"
 
                     # 1. Fazenda
                     fazenda = None
