@@ -38,6 +38,8 @@ import {
   Handshake,
   History,
   RotateCcw,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
 
@@ -301,6 +303,7 @@ export function PivotPlanningGantt({
   );
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
+  const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
 
   // Dados
   const [farms, setFarms] = useState<Farm[]>([]);
@@ -371,13 +374,23 @@ export function PivotPlanningGantt({
   }, [availableFilters, calendarData.events]);
 
   // Opções para os filtros exibindo SOMENTE o que possui planejamento no período/recorte atual
-  const farmOptions = useMemo(
-    () =>
-      farms
-        .filter((f) => plannedSets.farmIds.has(String(f.id)) || selectedFarms.includes(f.id))
-        .map((f) => ({ id: f.id, label: f.nome })),
-    [farms, plannedSets.farmIds, selectedFarms]
-  );
+  // (ou todas as fazendas com talhões cadastrados quando "Mostrar sem planejamento" estiver ativo)
+  const farmOptions = useMemo(() => {
+    const farmIdsWithUnits = showUnplanned
+      ? new Set<string>([
+          ...fields.map((fl) => String(fl.fazenda)),
+          ...pivotsTalhao.map((pt) => String(pt.fazenda)),
+        ])
+      : null;
+    return farms
+      .filter(
+        (f) =>
+          plannedSets.farmIds.has(String(f.id)) ||
+          selectedFarms.includes(f.id) ||
+          (farmIdsWithUnits !== null && farmIdsWithUnits.has(String(f.id)))
+      )
+      .map((f) => ({ id: f.id, label: f.nome }));
+  }, [farms, plannedSets.farmIds, selectedFarms, showUnplanned, fields, pivotsTalhao]);
   const seasonOptions = useMemo(
     () =>
       seasons
@@ -763,8 +776,71 @@ export function PivotPlanningGantt({
       }
     }
 
+    // Quando "Mostrar sem planejamento" estiver ativo, inclui também talhões e talhões físicos cadastrados sem eventos nos meses visíveis
+    if (showUnplanned) {
+      const farmNameById = new Map(farms.map((f) => [String(f.id), f.nome]));
+      const fieldCodeById = new Map(fields.map((f) => [String(f.id), f.codigo]));
+      const coveredPhysicalKeys = new Set<string>();
+
+      for (const pt of pivotsTalhao) {
+        const fazendaId = String(pt.fazenda || "");
+        const codigo = (pt.codigo || "").trim().toUpperCase();
+        if (!fazendaId || !codigo) continue;
+        const key = getCanonicalUnitKey(fazendaId, codigo);
+        const pfCode = (
+          pt.pivo_fisico_codigo ||
+          (pt.pivo_fisico ? fieldCodeById.get(String(pt.pivo_fisico)) : "") ||
+          (codigo.includes("-") ? codigo.split("-")[0]!.trim().toUpperCase() : codigo)
+        ).trim().toUpperCase();
+
+        if (pfCode) {
+          coveredPhysicalKeys.add(getCanonicalUnitKey(fazendaId, pfCode));
+        }
+
+        if (!unitMap.has(key)) {
+          const isSubTalhaoUnit = Boolean(pfCode && codigo !== pfCode);
+          const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+          unitMap.set(key, {
+            id: key,
+            tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
+            codigo,
+            nome: pt.nome || codigo,
+            area_ha: areaVal,
+            areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
+            fazenda: fazendaId,
+            fazenda_nome: pt.fazenda_nome || farmNameById.get(fazendaId),
+            pivo_fisico_id: pt.pivo_fisico ? String(pt.pivo_fisico) : null,
+            pivo_fisico_codigo: pfCode,
+            hasVisibleEvent: false,
+          });
+        }
+      }
+
+      for (const fl of fields) {
+        const fazendaId = String(fl.fazenda || "");
+        const codigo = (fl.codigo || "").trim().toUpperCase();
+        if (!fazendaId || !codigo) continue;
+        const key = getCanonicalUnitKey(fazendaId, codigo);
+        if (unitMap.has(key) || coveredPhysicalKeys.has(key)) continue;
+        const areaVal = Number(fl.area_ha || fl.area_kml_ha || 0);
+        unitMap.set(key, {
+          id: key,
+          tipo: "PIVO",
+          codigo,
+          nome: fl.nome || codigo,
+          area_ha: areaVal,
+          areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
+          fazenda: fazendaId,
+          fazenda_nome: fl.fazenda_nome || farmNameById.get(fazendaId),
+          pivo_fisico_id: String(fl.id),
+          pivo_fisico_codigo: codigo,
+          hasVisibleEvent: false,
+        });
+      }
+    }
+
     const list = Array.from(unitMap.values())
-      .filter((u) => u.hasVisibleEvent)
+      .filter((u) => showUnplanned || u.hasVisibleEvent)
       .sort((a, b) =>
         a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: "base" })
       );
@@ -773,7 +849,7 @@ export function PivotPlanningGantt({
       return list.filter((u) => u.fazenda && selectedFarms.includes(u.fazenda));
     }
     return list;
-  }, [pivots, fields, pivotsTalhao, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd]);
+  }, [pivots, fields, pivotsTalhao, farms, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd, showUnplanned]);
 
   // Agrupamento das unidades por fazenda
   const unitsByFarm = useMemo(() => {
@@ -1274,10 +1350,10 @@ export function PivotPlanningGantt({
         </div>
 
         {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-border/60">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-border/60 items-center">
           <SearchableFilterSelect
             label="Filiais"
-            allLabel="Todas as Filiais com Planejamento"
+            allLabel={showUnplanned ? "Todas as Filiais" : "Todas as Filiais com Planejamento"}
             searchPlaceholder="Pesquisar filial por nome..."
             icon={<Building2 className="size-3.5 text-muted-foreground" />}
             options={farmOptions}
@@ -1304,6 +1380,29 @@ export function PivotPlanningGantt({
             selectedIds={selectedCrops}
             onChange={setSelectedCrops}
           />
+
+          <button
+            type="button"
+            onClick={() => setShowUnplanned((prev) => !prev)}
+            className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer ${
+              showUnplanned
+                ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
+                : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            }`}
+            title="Exibir também talhões sem planejamento nos meses visualizados"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              {showUnplanned ? <Eye className="size-3.5 shrink-0" /> : <EyeOff className="size-3.5 shrink-0" />}
+              <span className="truncate">Mostrar sem planejamento</span>
+            </span>
+            <span
+              className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                showUnplanned ? "bg-primary justify-end" : "bg-muted-foreground/30 justify-start"
+              }`}
+            >
+              <span className="size-3 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
         </div>
       </div>
 
