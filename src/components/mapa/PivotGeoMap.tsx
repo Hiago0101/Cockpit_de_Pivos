@@ -21,6 +21,8 @@ import {
   Handshake,
   History,
   RotateCcw,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
 
@@ -205,6 +207,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
+  const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
   const [selectedPivo, setSelectedPivo] = useState<PivoFeatureProperties | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [, setBaseLayer] = useState<BaseLayerType>("satellite");
@@ -369,7 +372,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
 
     fields.forEach((f) => {
       if (coveredPhysicalPivotIds.has(String(f.id))) return;
-      if (!plannedPhysicalPivotIds.has(String(f.id)) && !activeUndividedFieldIds.has(String(f.id))) {
+      if (!showUnplanned && !plannedPhysicalPivotIds.has(String(f.id)) && !activeUndividedFieldIds.has(String(f.id))) {
         return;
       }
       if (
@@ -420,7 +423,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     });
 
     return features;
-  }, [pivotsTalhao, fields, plans, effectiveRefDate]);
+  }, [pivotsTalhao, fields, plans, effectiveRefDate, showUnplanned]);
 
   // Estatísticas calculadas exclusivamente dos pivôs/talhões visíveis na data de referência
   const totalPivosCount = activeFeatures.length;
@@ -1534,12 +1537,12 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
             </div>
           </div>
 
-          {/* Linha de Filtros: Fazendas, Culturas e Parceiros */}
-          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Linha de Filtros: Fazendas, Culturas, Parceiros e Sem Planejamento */}
+          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
             <div>
               <SearchableFilterSelect
                 label="Fazendas"
-                allLabel="Todas as Fazendas com Planejamento"
+                allLabel={showUnplanned ? "Todas as Fazendas" : "Todas as Fazendas com Planejamento"}
                 searchPlaceholder="Pesquisar fazenda por nome..."
                 icon={<Building2 className="size-3.5 text-muted-foreground" />}
                 options={farmFilterOptions}
@@ -1570,6 +1573,31 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                 selectedIds={selectedPartners}
                 onChange={setSelectedPartners}
               />
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowUnplanned((prev) => !prev)}
+                className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  showUnplanned
+                    ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
+                    : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+                title="Exibir também pivôs sem planejamento na data visualizada"
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  {showUnplanned ? <Eye className="size-3.5 shrink-0" /> : <EyeOff className="size-3.5 shrink-0" />}
+                  <span className="truncate">Mostrar sem planejamento</span>
+                </span>
+                <span
+                  className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                    showUnplanned ? "bg-primary justify-end" : "bg-muted-foreground/30 justify-start"
+                  }`}
+                >
+                  <span className="size-3 rounded-full bg-white shadow-xs" />
+                </span>
+              </button>
             </div>
           </div>
 
