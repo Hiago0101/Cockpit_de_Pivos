@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Check, ChevronDown, ChevronRight, Grid3x3, Minus, Search, X } from "lucide-react";
+import { Building2, Check, ChevronDown, ChevronRight, Grid3x3, Minus, Search, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -156,6 +156,61 @@ export function HierarchicalFieldFilterSelect({
 
   const isSearching = search.trim().length > 0;
 
+  // Agrupa os talhões físicos por Fazenda (subtitle) para separação clara no dropdown
+  const farmSections = useMemo(() => {
+    const hasAnySubtitle = filteredGroups.some((g) => Boolean(g.subtitle?.trim()));
+    if (!hasAnySubtitle) {
+      return [
+        {
+          farmName: "",
+          groups: [...filteredGroups].sort((a, b) =>
+            a.label.localeCompare(b.label, "pt-BR", { numeric: true })
+          ),
+        },
+      ];
+    }
+
+    const byFarm = new Map<string, HierarchicalFieldGroup[]>();
+    for (const g of filteredGroups) {
+      const farmName = g.subtitle?.trim() || "OUTRAS FAZENDAS";
+      const list = byFarm.get(farmName);
+      if (list) {
+        list.push(g);
+      } else {
+        byFarm.set(farmName, [g]);
+      }
+    }
+
+    return Array.from(byFarm.entries())
+      .sort(([a], [b]) => a.localeCompare(b, "pt-BR", { numeric: true }))
+      .map(([farmName, sectionGroups]) => ({
+        farmName,
+        groups: [...sectionGroups].sort((a, b) =>
+          a.label.localeCompare(b.label, "pt-BR", { numeric: true })
+        ),
+      }));
+  }, [filteredGroups]);
+
+  const toggleFarmSection = (sectionGroups: HierarchicalFieldGroup[]) => {
+    const leafIds: string[] = [];
+    for (const g of sectionGroups) {
+      for (const id of getGroupLeafIds(g)) {
+        if (!leafIds.includes(id)) leafIds.push(id);
+      }
+    }
+    if (leafIds.length === 0) return;
+
+    const allSelected = leafIds.every((id) => selectedSet.has(id));
+    if (allSelected) {
+      const toRemove = new Set(leafIds);
+      onChange(selectedIds.filter((id) => !toRemove.has(id)));
+    } else {
+      const next = new Set(selectedIds);
+      for (const id of leafIds) next.add(id);
+      onChange(Array.from(next));
+    }
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -248,131 +303,202 @@ export function HierarchicalFieldFilterSelect({
           </div>
         )}
 
-        <div className="max-h-72 overflow-y-auto p-1.5 space-y-1">
+        <div className="max-h-80 overflow-y-auto">
           {filteredGroups.length === 0 ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
               Nenhum talhão encontrado.
             </div>
           ) : (
-            filteredGroups.map((group) => {
-              const leafIds = getGroupLeafIds(group);
-              const selectedCount = leafIds.filter((id) => selectedSet.has(id)).length;
-              const isAllSelected = leafIds.length > 0 && selectedCount === leafIds.length;
-              const isPartial = selectedCount > 0 && selectedCount < leafIds.length;
-              const hasChildren = group.children.length > 0;
-              const isExpanded = isSearching || Boolean(expandedGroups[group.id]);
+            <div className="divide-y divide-border/70">
+              {farmSections.map((section) => {
+                const sectionLeafIds: string[] = [];
+                for (const g of section.groups) {
+                  for (const id of getGroupLeafIds(g)) {
+                    if (!sectionLeafIds.includes(id)) sectionLeafIds.push(id);
+                  }
+                }
+                const sectionSelectedCount = sectionLeafIds.filter((id) =>
+                  selectedSet.has(id)
+                ).length;
+                const isFarmAllSelected =
+                  sectionLeafIds.length > 0 &&
+                  sectionSelectedCount === sectionLeafIds.length;
+                const isFarmPartial =
+                  sectionSelectedCount > 0 &&
+                  sectionSelectedCount < sectionLeafIds.length;
 
-              return (
-                <div key={group.id} className="rounded-md">
-                  {/* Linha do Talhão Físico */}
-                  <div
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs transition-colors",
-                      isAllSelected || isPartial
-                        ? "bg-primary/10 text-foreground font-semibold"
-                        : "hover:bg-muted text-foreground"
-                    )}
-                  >
-                    {/* Botão Expandir / Recolher Divisões */}
-                    {hasChildren ? (
+                return (
+                  <div key={section.farmName || "__all__"} className="pb-1.5 last:pb-1">
+                    {/* Cabeçalho sticky da Fazenda */}
+                    {section.farmName && (
                       <button
                         type="button"
-                        onClick={(e) => toggleExpand(group.id, e)}
-                        className="grid size-5 shrink-0 place-items-center rounded hover:bg-muted-foreground/15 text-muted-foreground hover:text-foreground cursor-pointer"
-                        title={isExpanded ? "Recolher divisões" : "Expandir divisões"}
+                        onClick={() => toggleFarmSection(section.groups)}
+                        className="sticky top-0 z-10 flex w-full items-center gap-2 bg-muted/95 backdrop-blur-xs px-2.5 py-1.5 border-b border-border/60 text-left hover:bg-muted transition-colors cursor-pointer"
+                        title={`Selecionar ou desmarcar todos os talhões de ${section.farmName}`}
                       >
-                        {isExpanded ? (
-                          <ChevronDown className="size-3.5" />
-                        ) : (
-                          <ChevronRight className="size-3.5" />
-                        )}
+                        <span
+                          className={cn(
+                            "grid size-3.5 shrink-0 place-items-center rounded border transition-colors",
+                            isFarmAllSelected || isFarmPartial
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-muted-foreground/40 bg-background"
+                          )}
+                        >
+                          {isFarmAllSelected ? (
+                            <Check className="size-2.5 stroke-[3]" />
+                          ) : isFarmPartial ? (
+                            <Minus className="size-2.5 stroke-[3]" />
+                          ) : null}
+                        </span>
+                        <Building2 className="size-3.5 text-primary/80 shrink-0" />
+                        <span className="flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-foreground">
+                          {section.farmName}
+                        </span>
+                        <span className="text-[10px] font-medium text-muted-foreground shrink-0">
+                          {sectionSelectedCount > 0
+                            ? `${sectionSelectedCount}/${sectionLeafIds.length}`
+                            : `${section.groups.length} ${
+                                section.groups.length === 1 ? "pivô" : "pivôs"
+                              }`}
+                        </span>
                       </button>
-                    ) : (
-                      <span className="size-5 shrink-0" />
                     )}
 
-                    {/* Checkbox + Nome do Talhão Físico */}
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(group)}
-                      className="flex flex-1 items-center gap-2 min-w-0 text-left cursor-pointer"
-                    >
-                      <span
-                        className={cn(
-                          "grid size-4 shrink-0 place-items-center rounded border transition-colors",
-                          isAllSelected || isPartial
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-muted-foreground/40 bg-background"
-                        )}
-                      >
-                        {isAllSelected ? (
-                          <Check className="size-3 stroke-[3]" />
-                        ) : isPartial ? (
-                          <Minus className="size-3 stroke-[3]" />
-                        ) : null}
-                      </span>
-                      <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate leading-tight">{group.label}</span>
-                        {group.subtitle && (
-                          <span className="block truncate text-[10px] font-normal text-muted-foreground">
-                            {group.subtitle}
-                          </span>
-                        )}
-                      </div>
-                      {group.badge && (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] px-1.5 py-0 h-4 font-normal shrink-0"
-                        >
-                          {group.badge}
-                        </Badge>
-                      )}
-                    </button>
-                  </div>
+                    {/* Lista de Talhões Físicos da Fazenda */}
+                    <div className="p-1.5 space-y-0.5">
+                      {section.groups.map((group) => {
+                        const leafIds = getGroupLeafIds(group);
+                        const selectedCount = leafIds.filter((id) =>
+                          selectedSet.has(id)
+                        ).length;
+                        const isAllSelected =
+                          leafIds.length > 0 && selectedCount === leafIds.length;
+                        const isPartial =
+                          selectedCount > 0 && selectedCount < leafIds.length;
+                        const hasChildren = group.children.length > 0;
+                        const isExpanded =
+                          isSearching || Boolean(expandedGroups[group.id]);
 
-                  {/* Divisões (Talhões filhos) quando expandido */}
-                  {hasChildren && isExpanded && (
-                    <div className="ml-6 mt-0.5 pl-2 border-l border-border/70 space-y-0.5">
-                      {group.children.map((child) => {
-                        const childChecked = selectedSet.has(child.id);
                         return (
-                          <button
-                            key={child.id}
-                            type="button"
-                            onClick={() => toggleLeaf(child.id)}
-                            className={cn(
-                              "flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-left transition-colors cursor-pointer",
-                              childChecked
-                                ? "bg-primary/10 text-primary font-semibold"
-                                : "hover:bg-muted text-foreground/90"
-                            )}
-                          >
-                            <span
+                          <div key={group.id} className="rounded-md">
+                            {/* Linha do Talhão Físico */}
+                            <div
                               className={cn(
-                                "grid size-3.5 shrink-0 place-items-center rounded border transition-colors",
-                                childChecked
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-muted-foreground/40 bg-background"
+                                "flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors",
+                                isAllSelected || isPartial
+                                  ? "bg-primary/10 text-foreground font-semibold"
+                                  : "hover:bg-muted text-foreground"
                               )}
                             >
-                              {childChecked && <Check className="size-2.5 stroke-[3]" />}
-                            </span>
-                            <span className="size-1.5 rounded-full bg-sky-500 shrink-0" />
-                            <span className="truncate flex-1">{child.label}</span>
-                            {child.badge && (
-                              <span className="text-[10px] text-muted-foreground shrink-0">
-                                {child.badge}
-                              </span>
+                              {/* Botão Expandir / Recolher Divisões */}
+                              {hasChildren ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => toggleExpand(group.id, e)}
+                                  className="grid size-5 shrink-0 place-items-center rounded hover:bg-muted-foreground/15 text-muted-foreground hover:text-foreground cursor-pointer"
+                                  title={
+                                    isExpanded
+                                      ? "Recolher divisões"
+                                      : "Expandir divisões"
+                                  }
+                                >
+                                  {isExpanded ? (
+                                    <ChevronDown className="size-3.5" />
+                                  ) : (
+                                    <ChevronRight className="size-3.5" />
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="size-5 shrink-0" />
+                              )}
+
+                              {/* Checkbox + Nome do Talhão Físico */}
+                              <button
+                                type="button"
+                                onClick={() => toggleGroup(group)}
+                                className="flex flex-1 items-center gap-2 min-w-0 text-left cursor-pointer"
+                              >
+                                <span
+                                  className={cn(
+                                    "grid size-4 shrink-0 place-items-center rounded border transition-colors",
+                                    isAllSelected || isPartial
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-muted-foreground/40 bg-background"
+                                  )}
+                                >
+                                  {isAllSelected ? (
+                                    <Check className="size-3 stroke-[3]" />
+                                  ) : isPartial ? (
+                                    <Minus className="size-3 stroke-[3]" />
+                                  ) : null}
+                                </span>
+                                <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                                <span className="flex-1 truncate leading-tight">
+                                  {group.label}
+                                </span>
+                                {group.badge && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] px-1.5 py-0 h-4 font-normal shrink-0"
+                                  >
+                                    {group.badge}
+                                  </Badge>
+                                )}
+                              </button>
+                            </div>
+
+                            {/* Divisões (Talhões filhos) quando expandido */}
+                            {hasChildren && isExpanded && (
+                              <div className="ml-6 mt-0.5 pl-2 border-l border-border/70 space-y-0.5">
+                                {group.children.map((child) => {
+                                  const childChecked = selectedSet.has(child.id);
+                                  return (
+                                    <button
+                                      key={child.id}
+                                      type="button"
+                                      onClick={() => toggleLeaf(child.id)}
+                                      className={cn(
+                                        "flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-left transition-colors cursor-pointer",
+                                        childChecked
+                                          ? "bg-primary/10 text-primary font-semibold"
+                                          : "hover:bg-muted text-foreground/90"
+                                      )}
+                                    >
+                                      <span
+                                        className={cn(
+                                          "grid size-3.5 shrink-0 place-items-center rounded border transition-colors",
+                                          childChecked
+                                            ? "border-primary bg-primary text-primary-foreground"
+                                            : "border-muted-foreground/40 bg-background"
+                                        )}
+                                      >
+                                        {childChecked && (
+                                          <Check className="size-2.5 stroke-[3]" />
+                                        )}
+                                      </span>
+                                      <span className="size-1.5 rounded-full bg-sky-500 shrink-0" />
+                                      <span className="truncate flex-1">
+                                        {child.label}
+                                      </span>
+                                      {child.badge && (
+                                        <span className="text-[10px] text-muted-foreground shrink-0">
+                                          {child.badge}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             )}
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
-                  )}
-                </div>
-              );
-            })
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       </PopoverContent>

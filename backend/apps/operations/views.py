@@ -736,6 +736,14 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "pivo_talhao__pivo_fisico",
             "variedade",
             "ciclo",
+        ).defer(
+            "cultura__imagem",
+            "talhao__kml_conteudo",
+            "talhao__geojson_geometria",
+            "pivo_talhao__kml_conteudo",
+            "pivo_talhao__geojson_geometria",
+            "pivo_talhao__pivo_fisico__kml_conteudo",
+            "pivo_talhao__pivo_fisico__geojson_geometria",
         )
 
         dados_calendario = calcular_cronograma_disponibilidade(qs)

@@ -309,6 +309,7 @@ export function PivotPlanningGantt({
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"logico" | "fisico">("logico");
 
   // Dados
   const [farms, setFarms] = useState<Farm[]>([]);
@@ -324,8 +325,12 @@ export function PivotPlanningGantt({
   } | null>(null);
   const [calendarData, setCalendarData] = useState<PlanCalendarResponse>({ events: [], total: 0 });
   const [loading, setLoading] = useState<boolean>(true);
-  const calendarCacheRef = useRef<Map<string, PlanCalendarResponse>>(new Map());
+  // Cache de janelas ampliadas (±12 meses) por combinação de filtros para navegação instantânea
+  const calendarCacheRef = useRef<
+    Map<string, Array<{ startIso: string; endIso: string; data: PlanCalendarResponse }>>
+  >(new Map());
   const requestSeqRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Arrasto com botão esquerdo do mouse (drag-to-pan) para avançar/voltar meses na linha do tempo
   const ganttScrollRef = useRef<HTMLDivElement | null>(null);
@@ -517,50 +522,78 @@ export function PivotPlanningGantt({
     const start = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1);
     // Último dia do último mês visível
     const end = new Date(viewDate.getFullYear(), viewDate.getMonth() + horizonMonths, 0);
+    // Margem ampliada (±12 meses) para evitar novas consultas ao servidor ao avançar/voltar meses
+    const bufferedStart = new Date(viewDate.getFullYear(), viewDate.getMonth() - 12, 1);
+    const bufferedEnd = new Date(viewDate.getFullYear(), viewDate.getMonth() + horizonMonths + 12, 0);
     return {
       periodo_inicio: formatDateIsoLocal(start),
       periodo_fim: formatDateIsoLocal(end),
+      buffered_inicio: formatDateIsoLocal(bufferedStart),
+      buffered_fim: formatDateIsoLocal(bufferedEnd),
     };
   }, [viewDate, horizonMonths]);
 
-  // Carrega dados dinâmicos do calendário somente para o período atualmente posicionado
+  // Carrega dados dinâmicos do calendário com janela ampliada (±12 meses) em cache
   const fetchCalendar = async (forceRefresh = false) => {
     const safraParam = selectedSeasons.length > 0 ? selectedSeasons.join(",") : undefined;
     const fazendaParam = selectedFarms.length > 0 ? selectedFarms.join(",") : undefined;
     const culturaParam = selectedCrops.length > 0 ? selectedCrops.join(",") : undefined;
-    const cacheKey = `${fazendaParam || ""}|${safraParam || ""}|${culturaParam || ""}|${queryPeriod.periodo_inicio}|${queryPeriod.periodo_fim}`;
+    const filterKey = `${fazendaParam || ""}|${safraParam || ""}|${culturaParam || ""}`;
 
     if (forceRefresh) {
       calendarCacheRef.current.clear();
     } else {
-      const cached = calendarCacheRef.current.get(cacheKey);
-      if (cached) {
-        setCalendarData(cached);
-        if (cached.filtros_disponiveis) {
-          setAvailableFilters(cached.filtros_disponiveis);
+      const entries = calendarCacheRef.current.get(filterKey);
+      const coveringEntry = entries?.find(
+        (entry) =>
+          entry.startIso <= queryPeriod.periodo_inicio &&
+          entry.endIso >= queryPeriod.periodo_fim
+      );
+      if (coveringEntry) {
+        setCalendarData(coveringEntry.data);
+        if (coveringEntry.data.filtros_disponiveis) {
+          setAvailableFilters(coveringEntry.data.filtros_disponiveis);
         }
         setLoading(false);
         return;
       }
     }
 
+    // Cancela requisição anterior em andamento para não congestionar o backend
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const seq = ++requestSeqRef.current;
     setLoading(true);
     try {
-      const res = await api.getPlanCalendar({
-        safra: safraParam,
-        fazenda: fazendaParam,
-        cultura: culturaParam,
-        periodo_inicio: queryPeriod.periodo_inicio,
-        periodo_fim: queryPeriod.periodo_fim,
-      });
+      const res = await api.getPlanCalendar(
+        {
+          safra: safraParam,
+          fazenda: fazendaParam,
+          cultura: culturaParam,
+          periodo_inicio: queryPeriod.buffered_inicio,
+          periodo_fim: queryPeriod.buffered_fim,
+        },
+        { signal: controller.signal }
+      );
       if (seq !== requestSeqRef.current) return;
-      calendarCacheRef.current.set(cacheKey, res);
+      const existing = calendarCacheRef.current.get(filterKey) || [];
+      existing.unshift({
+        startIso: queryPeriod.buffered_inicio,
+        endIso: queryPeriod.buffered_fim,
+        data: res,
+      });
+      // Mantém até 6 janelas recentes por combinação de filtro
+      calendarCacheRef.current.set(filterKey, existing.slice(0, 6));
       setCalendarData(res);
       if (res.filtros_disponiveis) {
         setAvailableFilters(res.filtros_disponiveis);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (seq !== requestSeqRef.current) return;
       setCalendarData({ events: [], total: 0 });
     } finally {
@@ -571,8 +604,43 @@ export function PivotPlanningGantt({
   };
 
   useEffect(() => {
-    fetchCalendar();
-  }, [selectedFarms, selectedSeasons, selectedCrops, queryPeriod.periodo_inicio, queryPeriod.periodo_fim]);
+    const safraParam = selectedSeasons.length > 0 ? selectedSeasons.join(",") : undefined;
+    const fazendaParam = selectedFarms.length > 0 ? selectedFarms.join(",") : undefined;
+    const culturaParam = selectedCrops.length > 0 ? selectedCrops.join(",") : undefined;
+    const filterKey = `${fazendaParam || ""}|${safraParam || ""}|${culturaParam || ""}`;
+    const entries = calendarCacheRef.current.get(filterKey);
+    const hasCacheHit = Boolean(
+      entries?.some(
+        (entry) =>
+          entry.startIso <= queryPeriod.periodo_inicio &&
+          entry.endIso >= queryPeriod.periodo_fim
+      )
+    );
+
+    // Se já está coberto pelo cache em memória, atualiza instantaneamente (mesmo durante o arraste)
+    if (hasCacheHit) {
+      fetchCalendar();
+      return;
+    }
+
+    // Se saiu da janela em cache durante um arraste, aguarda o usuário soltar o mouse
+    if (isDraggingTimeline) {
+      return;
+    }
+
+    // Debounce curto para cliques rápidos consecutivos em avançar/voltar meses
+    const timer = window.setTimeout(() => {
+      fetchCalendar();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [
+    selectedFarms,
+    selectedSeasons,
+    selectedCrops,
+    queryPeriod.periodo_inicio,
+    queryPeriod.periodo_fim,
+    isDraggingTimeline,
+  ]);
 
   // Se na janela inicial padrão ("Hoje") não existir nenhum plano ativo,
   // posiciona automaticamente o Gantt e a data de referência no último período com cultivos
@@ -768,7 +836,7 @@ export function PivotPlanningGantt({
       ptByKey.get(k)!.push(pt);
     }
 
-    // Constrói as unidades a partir dos eventos reais de planejamento (mantendo talhão físico e subdivisões separados)
+    // Constrói as unidades a partir dos eventos reais de planejamento
     for (const evt of calendarData.events || []) {
       const codigo =
         evt.pivo_talhao_codigo ||
@@ -776,8 +844,8 @@ export function PivotPlanningGantt({
         evt.talhao_codigo ||
         "Área";
       const fazendaId = evt.fazenda_id || "";
-      const key = getCanonicalUnitKey(fazendaId, codigo);
-      const pts = ptByKey.get(key) || [];
+      const rawKey = getCanonicalUnitKey(fazendaId, codigo);
+      const pts = ptByKey.get(rawKey) || [];
       const firstPt = pts[0];
 
       const evtStartStr = evt.data_plantio_real || evt.data_plantio;
@@ -808,44 +876,59 @@ export function PivotPlanningGantt({
             p.codigo.trim().toUpperCase() === inferredBasePivotCode
         )?.talhao ||
         null;
-      const parentPivoFisicoCodigo =
+      const parentPivoFisicoCodigo = (
         evt.pivo_fisico_codigo ||
         firstPt?.pivo_fisico_codigo ||
-        inferredBasePivotCode;
+        inferredBasePivotCode
+      )
+        .trim()
+        .toUpperCase();
+
+      const effectiveCode =
+        viewMode === "fisico"
+          ? parentPivoFisicoCodigo || codigo.trim().toUpperCase()
+          : codigo.trim().toUpperCase();
+      const key = getCanonicalUnitKey(fazendaId, effectiveCode);
 
       if (!unitMap.has(key)) {
-        const cleanCodigoUpper = codigo.trim().toUpperCase();
-        const cleanParentUpper = (parentPivoFisicoCodigo || "").trim().toUpperCase();
-        const isSubTalhaoUnit = Boolean(
-          cleanParentUpper && cleanCodigoUpper !== cleanParentUpper
-        );
+        const cleanParentUpper = parentPivoFisicoCodigo;
+        const isSubTalhaoUnit =
+          viewMode === "logico" &&
+          Boolean(cleanParentUpper && effectiveCode !== cleanParentUpper);
         const physFieldObj = fields.find(
           (f) =>
             f.fazenda === fazendaId &&
-            (String(f.id) === String(evt.talhao_id || "") ||
-              f.codigo.trim().toUpperCase() === codigo.trim().toUpperCase())
+            ((parentPivoFisicoId && String(f.id) === String(parentPivoFisicoId)) ||
+              String(f.id) === String(evt.talhao_id || "") ||
+              f.codigo.trim().toUpperCase() === effectiveCode)
         );
         const physPivotObj = pivots.find(
           (p) =>
             p.fazenda === fazendaId &&
             (String(p.talhao) === String(evt.talhao_id || "") ||
-              p.codigo.trim().toUpperCase() === codigo.trim().toUpperCase())
+              p.codigo.trim().toUpperCase() === effectiveCode)
         );
         const areaVal = isSubTalhaoUnit
           ? Number(firstPt?.area_ha || evt.area_planejada_ha || 0)
-          : Number(physFieldObj?.area_ha || physPivotObj?.area_ha || evt.area_planejada_ha || 0);
+          : Number(
+              physFieldObj?.area_ha ||
+                physFieldObj?.area_kml_ha ||
+                (physPivotObj as any)?.area_ha ||
+                evt.area_planejada_ha ||
+                0
+            );
         unitMap.set(key, {
           id: key,
           tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
-          codigo: codigo.trim().toUpperCase(),
+          codigo: effectiveCode,
           nome:
-            firstPt?.nome ||
-            firstPt?.codigo ||
-            codigo.trim().toUpperCase(),
+            viewMode === "fisico"
+              ? physFieldObj?.nome || effectiveCode
+              : firstPt?.nome || firstPt?.codigo || effectiveCode,
           area_ha: areaVal,
           areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
           fazenda: fazendaId,
-          fazenda_nome: evt.fazenda_nome || firstPt?.fazenda_nome,
+          fazenda_nome: evt.fazenda_nome || firstPt?.fazenda_nome || physFieldObj?.fazenda_nome,
           pivo_fisico_id: parentPivoFisicoId ? String(parentPivoFisicoId) : null,
           pivo_fisico_codigo: parentPivoFisicoCodigo,
           hasVisibleEvent: isVisibleInCurrentMonths,
@@ -874,43 +957,45 @@ export function PivotPlanningGantt({
       }
     }
 
-    // Quando "Mostrar sem planejamento" estiver ativo, inclui também talhões e talhões físicos cadastrados sem eventos nos meses visíveis
+    // Quando "Mostrar sem planejamento" estiver ativo, inclui também talhões cadastrados sem eventos nos meses visíveis
     if (showUnplanned) {
       const farmNameById = new Map(farms.map((f) => [String(f.id), f.nome]));
       const fieldCodeById = new Map(fields.map((f) => [String(f.id), f.codigo]));
       const coveredPhysicalKeys = new Set<string>();
 
-      for (const pt of pivotsTalhao) {
-        const fazendaId = String(pt.fazenda || "");
-        const codigo = (pt.codigo || "").trim().toUpperCase();
-        if (!fazendaId || !codigo) continue;
-        const key = getCanonicalUnitKey(fazendaId, codigo);
-        const pfCode = (
-          pt.pivo_fisico_codigo ||
-          (pt.pivo_fisico ? fieldCodeById.get(String(pt.pivo_fisico)) : "") ||
-          (codigo.includes("-") ? codigo.split("-")[0]!.trim().toUpperCase() : codigo)
-        ).trim().toUpperCase();
+      if (viewMode === "logico") {
+        for (const pt of pivotsTalhao) {
+          const fazendaId = String(pt.fazenda || "");
+          const codigo = (pt.codigo || "").trim().toUpperCase();
+          if (!fazendaId || !codigo) continue;
+          const key = getCanonicalUnitKey(fazendaId, codigo);
+          const pfCode = (
+            pt.pivo_fisico_codigo ||
+            (pt.pivo_fisico ? fieldCodeById.get(String(pt.pivo_fisico)) : "") ||
+            (codigo.includes("-") ? codigo.split("-")[0]!.trim().toUpperCase() : codigo)
+          ).trim().toUpperCase();
 
-        if (pfCode) {
-          coveredPhysicalKeys.add(getCanonicalUnitKey(fazendaId, pfCode));
-        }
+          if (pfCode) {
+            coveredPhysicalKeys.add(getCanonicalUnitKey(fazendaId, pfCode));
+          }
 
-        if (!unitMap.has(key)) {
-          const isSubTalhaoUnit = Boolean(pfCode && codigo !== pfCode);
-          const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
-          unitMap.set(key, {
-            id: key,
-            tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
-            codigo,
-            nome: pt.nome || codigo,
-            area_ha: areaVal,
-            areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
-            fazenda: fazendaId,
-            fazenda_nome: pt.fazenda_nome || farmNameById.get(fazendaId),
-            pivo_fisico_id: pt.pivo_fisico ? String(pt.pivo_fisico) : null,
-            pivo_fisico_codigo: pfCode,
-            hasVisibleEvent: false,
-          });
+          if (!unitMap.has(key)) {
+            const isSubTalhaoUnit = Boolean(pfCode && codigo !== pfCode);
+            const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+            unitMap.set(key, {
+              id: key,
+              tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
+              codigo,
+              nome: pt.nome || codigo,
+              area_ha: areaVal,
+              areas_por_ciclo: areaVal > 0 ? [areaVal] : [],
+              fazenda: fazendaId,
+              fazenda_nome: pt.fazenda_nome || farmNameById.get(fazendaId),
+              pivo_fisico_id: pt.pivo_fisico ? String(pt.pivo_fisico) : null,
+              pivo_fisico_codigo: pfCode,
+              hasVisibleEvent: false,
+            });
+          }
         }
       }
 
@@ -919,7 +1004,7 @@ export function PivotPlanningGantt({
         const codigo = (fl.codigo || "").trim().toUpperCase();
         if (!fazendaId || !codigo) continue;
         const key = getCanonicalUnitKey(fazendaId, codigo);
-        if (unitMap.has(key) || coveredPhysicalKeys.has(key)) continue;
+        if (unitMap.has(key) || (viewMode === "logico" && coveredPhysicalKeys.has(key))) continue;
         const areaVal = Number(fl.area_ha || fl.area_kml_ha || 0);
         unitMap.set(key, {
           id: key,
@@ -947,7 +1032,7 @@ export function PivotPlanningGantt({
       return list.filter((u) => u.fazenda && selectedFarms.includes(u.fazenda));
     }
     return list;
-  }, [pivots, fields, pivotsTalhao, farms, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd, showUnplanned]);
+  }, [pivots, fields, pivotsTalhao, farms, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd, showUnplanned, viewMode]);
 
   // Grupos hierárquicos (Talhão Físico -> Divisões) baseados estritamente nos dados visíveis no Gantt
   const hierarchicalUnitGroups = useMemo<HierarchicalFieldGroup[]>(() => {
@@ -1036,6 +1121,17 @@ export function PivotPlanningGantt({
     const groupedEventIdsMap = new Map<string, string[]>();
     const diasTolerancia = (calendarData as any)?.dias_tolerancia_sobreposicao ?? 5;
 
+    // Indexa pivo_fisico_codigo dos sub-talhões para garantir o mesmo agrupamento físico de allPlanningUnits
+    const ptPhysCodeByKey = new Map<string, string>();
+    for (const pt of pivotsTalhao) {
+      if (pt.pivo_fisico_codigo) {
+        ptPhysCodeByKey.set(
+          getCanonicalUnitKey(pt.fazenda, pt.codigo),
+          pt.pivo_fisico_codigo.trim().toUpperCase()
+        );
+      }
+    }
+
     // Agrupa eventos diretamente por chave canônica (fazenda::codigo) e também por pivô físico pai
     const directEventsByUnit = new Map<string, PlanCalendarEvent[]>();
     const eventsByPhysicalPivot = new Map<string, PlanCalendarEvent[]>();
@@ -1046,13 +1142,14 @@ export function PivotPlanningGantt({
         evt.pivo_codigo ||
         evt.talhao_codigo ||
         "Área";
+      const unitKey = getCanonicalUnitKey(evt.fazenda_id, codigo);
       const basePivotCode = (
         evt.pivo_fisico_codigo ||
+        ptPhysCodeByKey.get(unitKey) ||
         (codigo.includes("-") ? codigo.split("-")[0] : codigo) ||
         ""
       ).trim().toUpperCase();
       const physKey = getCanonicalUnitKey(evt.fazenda_id, basePivotCode);
-      const unitKey = getCanonicalUnitKey(evt.fazenda_id, codigo);
       if (!directEventsByUnit.has(unitKey)) {
         directEventsByUnit.set(unitKey, []);
       }
@@ -1069,20 +1166,29 @@ export function PivotPlanningGantt({
       e.data_colheita_real || e.data_colheita_prevista || e.data_plantio_real || e.data_plantio || "";
 
     for (const unit of planningUnits) {
-      const rawDirect = [...(directEventsByUnit.get(unit.id) || [])].sort((a, b) =>
+      const sourceList =
+        viewMode === "fisico"
+          ? eventsByPhysicalPivot.get(unit.id) || directEventsByUnit.get(unit.id) || []
+          : directEventsByUnit.get(unit.id) || [];
+      const rawDirect = [...sourceList].sort((a, b) =>
         getStart(a).localeCompare(getStart(b))
       );
 
-      // Agrupa planejamentos sobrepostos da MESMA cultura (ex.: variedades diferentes no mesmo pivô)
+      // Agrupa planejamentos sobrepostos da MESMA cultura (ex.: variedades diferentes no mesmo pivô/divisão)
       // em uma única barra/linha no Gantt
       const direct: (PlanCalendarEvent & { _groupedIds?: string[] })[] = [];
       for (const evt of rawDirect) {
         const evtStart = getStart(evt);
         const evtEnd = getEnd(evt);
         const cultureKey = (evt.cultura_id || evt.cultura_nome || "").trim().toUpperCase();
+        const evtDivKey = (evt.pivo_talhao_codigo || evt.talhao_codigo || "").trim().toUpperCase();
 
         const match = direct.find((existing) => {
           if (existing.safra_id !== evt.safra_id) return false;
+          if (viewMode === "fisico") {
+            const exDivKey = (existing.pivo_talhao_codigo || existing.talhao_codigo || "").trim().toUpperCase();
+            if (exDivKey !== evtDivKey) return false;
+          }
           const existingCulture = (existing.cultura_id || existing.cultura_nome || "").trim().toUpperCase();
           if (!cultureKey || existingCulture !== cultureKey) return false;
           const exStart = getStart(existing);
@@ -1278,7 +1384,37 @@ export function PivotPlanningGantt({
     }
 
     return { eventsMap, freeMap, conflictMap, semFuturoMap, eventLanesMap, unitTotalLanesMap, groupedEventIdsMap };
-  }, [calendarData.events, (calendarData as any)?.dias_tolerancia_sobreposicao, planningUnits]);
+  }, [calendarData.events, (calendarData as any)?.dias_tolerancia_sobreposicao, planningUnits, pivotsTalhao, viewMode]);
+
+  // Mapa rápido para resolver o nome real do talhão lógico (ex: P1A, P6B) a partir do evento
+  const logicalDivisionNameLookup = useMemo(() => {
+    const byId = new Map<string, string>();
+    const byKey = new Map<string, string>();
+    for (const pt of pivotsTalhao) {
+      const displayName = (pt.nome || pt.codigo || "").trim();
+      if (!displayName) continue;
+      if (pt.id) byId.set(String(pt.id), displayName);
+      if (pt.fazenda && pt.codigo) {
+        byKey.set(getCanonicalUnitKey(pt.fazenda, pt.codigo), displayName);
+      }
+    }
+    return { byId, byKey };
+  }, [pivotsTalhao]);
+
+  const getLogicalDivisionLabel = (evt: PlanCalendarEvent): string => {
+    if (evt.pivo_talhao_id) {
+      const byId = logicalDivisionNameLookup.byId.get(String(evt.pivo_talhao_id));
+      if (byId) return byId;
+    }
+    const rawCode = (evt.pivo_talhao_codigo || evt.talhao_codigo || "").trim();
+    if (evt.fazenda_id && rawCode) {
+      const byKey = logicalDivisionNameLookup.byKey.get(
+        getCanonicalUnitKey(evt.fazenda_id, rawCode)
+      );
+      if (byKey) return byKey;
+    }
+    return rawCode;
+  };
 
   // Utilitário para posicionamento percentual no Gantt
   const calculateBarPosition = (startDateStr: string, endDateStr: string, minWidthPercent = 0.5) => {
@@ -1349,20 +1485,54 @@ export function PivotPlanningGantt({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
+            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("logico");
+                  setSelectedUnits([]);
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  viewMode === "logico"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Exibir cada subdivisão (talhão lógico) em sua própria linha"
+              >
+                Talhão Lógico
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("fisico");
+                  setSelectedUnits([]);
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  viewMode === "fisico"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Agrupar todas as subdivisões na linha do talhão físico (pivô)"
+              >
+                Talhão Físico
+              </button>
+            </div>
+
             {/* Seletor de Horizonte de Meses */}
             <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
               {([3, 6, 12, 24] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setHorizonMonths(m)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all ${
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
                     horizonMonths === m
                       ? "bg-card text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {m} meses
+                  {m}m
                 </button>
               ))}
             </div>
@@ -1895,6 +2065,14 @@ export function PivotPlanningGantt({
                                         >
                                           {evt.cultura_nome}
                                         </span>
+                                        {(() => {
+                                          const divLabel = viewMode === "fisico" ? getLogicalDivisionLabel(evt) : "";
+                                          return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
+                                            <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
+                                              {divLabel}
+                                            </span>
+                                          ) : null;
+                                        })()}
                                         {evt.ciclo_descricao && (
                                           <span className="hidden xl:inline-flex items-center px-1 py-0.2 rounded text-[7.5px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
                                             {evt.ciclo_descricao}
@@ -1937,6 +2115,17 @@ export function PivotPlanningGantt({
                                           >
                                             {evt.cultura_nome}
                                           </span>
+                                          {(() => {
+                                            const divLabel =
+                                              viewMode === "fisico" && !isInherited
+                                                ? getLogicalDivisionLabel(evt)
+                                                : "";
+                                            return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
+                                              <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
+                                                {divLabel}
+                                              </span>
+                                            ) : null;
+                                          })()}
                                           {!isInherited && evt.ciclo_descricao && (
                                             <span className="hidden sm:inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
                                               {evt.ciclo_descricao}
