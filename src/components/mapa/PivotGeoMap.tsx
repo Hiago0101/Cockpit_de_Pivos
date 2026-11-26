@@ -213,6 +213,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"logico" | "fisico">("logico");
   const [selectedPivo, setSelectedPivo] = useState<PivoFeatureProperties | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [, setBaseLayer] = useState<BaseLayerType>("satellite");
@@ -295,7 +296,9 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     const coveredPhysicalPivotIds = new Set<string>();
 
     // 1. Sub-talhões (`PivotTalhao`) que pertencem estritamente ao ciclo ativo na data de referência
-    pivotsTalhao.forEach((pt) => {
+    // (exibidos somente no modo "Talhão Lógico"; no modo "Talhão Físico", consolidamos nos polígonos físicos abaixo)
+    if (viewMode === "logico") {
+      pivotsTalhao.forEach((pt) => {
       if (
         !pt.geojson_geometria ||
         !pt.geojson_geometria.coordinates ||
@@ -360,6 +363,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         geometry: pt.geojson_geometria as any,
       });
     });
+    }
 
     // 2. Pivôs físicos (`Field`) que possuem plano ativo sem subdivisão na data de referência
     // OU que possuem planejamento cadastrado mas estão em janela livre (pousio) na data selecionada
@@ -428,7 +432,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     });
 
     return features;
-  }, [pivotsTalhao, fields, plans, effectiveRefDate, showUnplanned]);
+  }, [pivotsTalhao, fields, plans, effectiveRefDate, showUnplanned, viewMode]);
 
   // Estatísticas calculadas exclusivamente dos pivôs/talhões visíveis na data de referência
   const totalPivosCount = activeFeatures.length;
@@ -509,6 +513,32 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       if (!plans.length) return [];
       const talhaoId = props.id_talhao;
 
+      // No modo Talhão Físico, consolida todos os planos do talhão físico + todas as suas subdivisões lógicas
+      if (viewMode === "fisico" && talhaoId) {
+        const childPtIds = new Set(
+          pivotsTalhao
+            .filter((pt) => String(pt.pivo_fisico) === String(talhaoId))
+            .map((pt) => String(pt.id))
+        );
+        const pfCodeUpper = (props.pivo_fisico || props.pivo_talhao || "").trim().toUpperCase();
+        const combined = plans.filter((p) => {
+          if (String(p.talhao) === String(talhaoId)) return true;
+          if (p.pivo_talhao && childPtIds.has(String(p.pivo_talhao))) return true;
+          if (
+            pfCodeUpper &&
+            p.pivo_talhao_codigo &&
+            p.pivo_talhao_codigo.trim().toUpperCase() === pfCodeUpper &&
+            (!props.fazenda_nome ||
+              (p.fazenda_nome || "").trim().toUpperCase() ===
+                props.fazenda_nome.trim().toUpperCase())
+          ) {
+            return true;
+          }
+          return false;
+        });
+        if (combined.length > 0) return combined;
+      }
+
       // 1. Se a feature corresponde a um sub-talhão específico (id_talhao), filtra pelo ID exato do sub-talhão
       if (talhaoId) {
         const directByPtId = plans.filter((p) => String(p.pivo_talhao) === String(talhaoId));
@@ -535,7 +565,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         );
       });
     },
-    [plans]
+    [plans, viewMode, pivotsTalhao]
   );
 
   // Busca todos os planos em cultivo ativo na data de referência (`effectiveRefDate`)
@@ -1482,7 +1512,13 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         }
       }
 
-      if (talhaoCode !== pfCode) {
+      if (viewMode === "fisico") {
+        // No modo Talhão Físico, cada feature já é o pivô físico consolidado
+        group.selfId = featKey;
+        if (!group.badge && props.area_ha > 0) {
+          group.badge = `${Number(props.area_ha).toFixed(0)} ha`;
+        }
+      } else if (talhaoCode !== pfCode) {
         // Feature própria de uma subdivisão com KML
         if (!group.children.some((c) => c.id === featKey)) {
           group.children.push({
@@ -1525,7 +1561,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         if (cmp !== 0) return cmp;
         return (a.subtitle || "").localeCompare(b.subtitle || "", "pt-BR");
       });
-  }, [activeFeatures, selectedFarms, getActivePlansForFeature]);
+  }, [activeFeatures, selectedFarms, getActivePlansForFeature, viewMode]);
 
   // Reseta para visão geral
   const handleResetView = () => {
@@ -1580,8 +1616,42 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
               </div>
             </div>
 
-            {/* Barra de Ações: Troca de Visualização (Cultura vs Parceiro), Busca e Reset */}
+            {/* Barra de Ações: Troca de Visualização (Lógico vs Físico, Cultura vs Parceiro), Busca e Reset */}
             <div className="flex flex-wrap items-center gap-2">
+              {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
+              <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("logico");
+                    setSelectedFields([]);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === "logico"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  title="Exibir polígonos das subdivisões (talhões lógicos) quando disponíveis"
+                >
+                  Talhão Lógico
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("fisico");
+                    setSelectedFields([]);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    viewMode === "fisico"
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  title="Consolidar a visualização pelos polígonos dos talhões físicos (pivôs)"
+                >
+                  Talhão Físico
+                </button>
+              </div>
+
               {/* Alternador de Modo de Cores */}
               <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
                 <button

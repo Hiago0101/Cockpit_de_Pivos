@@ -1648,17 +1648,20 @@ export const api = {
       body: JSON.stringify({ status, motivo }),
     }),
 
-  getPlanCalendar: (filters?: {
-    ano?: number | undefined;
-    safra?: string | undefined;
-    fazenda?: string | undefined;
-    cultura?: string | undefined;
-    parceiro?: string | undefined;
-    status?: string | undefined;
-    pivo?: string | undefined;
-    periodo_inicio?: string | undefined;
-    periodo_fim?: string | undefined;
-  }) => {
+  getPlanCalendar: (
+    filters?: {
+      ano?: number | undefined;
+      safra?: string | undefined;
+      fazenda?: string | undefined;
+      cultura?: string | undefined;
+      parceiro?: string | undefined;
+      status?: string | undefined;
+      pivo?: string | undefined;
+      periodo_inicio?: string | undefined;
+      periodo_fim?: string | undefined;
+    },
+    options?: { signal?: AbortSignal }
+  ) => {
     const query = new URLSearchParams();
     if (filters?.ano) query.set("ano", String(filters.ano));
     if (filters?.safra) query.set("safra", filters.safra);
@@ -1670,7 +1673,10 @@ export const api = {
     if (filters?.periodo_inicio) query.set("periodo_inicio", filters.periodo_inicio);
     if (filters?.periodo_fim) query.set("periodo_fim", filters.periodo_fim);
     const qs = query.toString() ? `?${query.toString()}` : "";
-    return request<PlanCalendarResponse>(`/operations/planos/calendario/${qs}`);
+    return request<PlanCalendarResponse>(
+      `/operations/planos/calendario/${qs}`,
+      options?.signal ? { signal: options.signal } : {}
+    );
   },
 
   getPlanIndicators: (filters?: {
