@@ -107,12 +107,17 @@ export function PlanDetailModal({
     ? Math.min(100, Math.max(0, Math.round((daysPassed / totalDays) * 100)))
     : 0;
 
+  const hasMultipleVarieties = Boolean(relatedPlans && relatedPlans.length > 1);
+  const consolidatedAreaHa = hasMultipleVarieties
+    ? relatedPlans!.reduce((acc, rp) => acc + Number(rp.area_planejada_ha || 0), 0)
+    : Number(plan.area_planejada_ha || 0);
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto p-0 gap-0">
+      <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Banner Visual com parte da Imagem da Cultura */}
         {cropImage && (
-          <div className="relative w-full h-24 sm:h-28 overflow-hidden bg-muted border-b border-border/40">
+          <div className="relative w-full h-16 sm:h-20 shrink-0 overflow-hidden bg-muted border-b border-border/40">
             <img
               src={cropImage}
               alt={plan.cultura_nome}
@@ -122,7 +127,7 @@ export function PlanDetailModal({
           </div>
         )}
 
-        <div className="p-6 space-y-4">
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
           <DialogHeader className="space-y-3 pb-1">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -210,43 +215,49 @@ export function PlanDetailModal({
           </DialogHeader>
 
           {/* Lista de Variedades Agrupadas (quando houver múltiplas variedades da mesma cultura no mesmo pivô/período) */}
-          {relatedPlans && relatedPlans.length > 1 && (
-            <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2.5">
+          {hasMultipleVarieties && relatedPlans && (
+            <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
                   Variedades neste Pivô ({relatedPlans.length})
                 </span>
-                <span className="text-[11px] font-semibold text-foreground">
-                  Total:{" "}
-                  {relatedPlans
-                    .reduce((acc, rp) => acc + Number(rp.area_planejada_ha || 0), 0)
-                    .toFixed(2)}{" "}
-                  ha
+                <span className="text-xs font-bold text-foreground">
+                  Total: {consolidatedAreaHa.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ha
                 </span>
               </div>
-              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {relatedPlans.map((rp) => (
                   <div
                     key={rp.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs shadow-2xs"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-foreground truncate">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="font-bold text-foreground truncate"
+                          title={rp.variedade_descricao || rp.variedade_nome || "Sem variedade informada"}
+                        >
                           {rp.variedade_descricao || rp.variedade_nome || "Sem variedade informada"}
                         </span>
-                        <StatusBadge status={rp.status} className="text-[10px] px-1.5 py-0" />
+                        <StatusBadge status={rp.status} className="text-[10px] px-1.5 py-0 shrink-0" />
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {formatDateBR(rp.data_plantio)} → {formatDateBR(rp.data_colheita_prevista)}
-                        {rp.area_planejada_ha ? ` · ${Number(rp.area_planejada_ha).toFixed(2)} ha` : ""}
+                      <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                        <span>
+                          {formatDateBR(rp.data_plantio)} → {formatDateBR(rp.data_colheita_prevista)}
+                        </span>
+                        {rp.area_planejada_ha ? (
+                          <span className="font-semibold text-foreground">
+                            · {Number(rp.area_planejada_ha).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ha
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs shrink-0 gap-1"
+                      className="h-7 px-2 text-xs shrink-0 gap-1 cursor-pointer"
                       onClick={() => onEdit(rp)}
+                      title="Editar esta variedade"
                     >
                       <Edit className="size-3" />
                       Editar
@@ -293,10 +304,10 @@ export function PlanDetailModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
               <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                Área Planejada
+                {hasMultipleVarieties ? "Área Planejada (Total)" : "Área Planejada"}
               </span>
               <p className="mt-1 text-lg font-bold text-foreground">
-                {Number(plan.area_planejada_ha).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                {consolidatedAreaHa.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                 <span className="text-xs font-normal text-muted-foreground ml-1">ha</span>
               </p>
               {plan.talhao_fisico_area_ha != null && Number(plan.talhao_fisico_area_ha) > 0 && (
@@ -377,7 +388,7 @@ export function PlanDetailModal({
           )}
         </div>
 
-        <DialogFooter className="border-t border-border px-6 py-4 bg-muted/20">
+        <DialogFooter className="shrink-0 border-t border-border px-5 py-3 bg-muted/20">
           <div className="flex items-center justify-end w-full gap-2">
             {onDelete && (
               <Button
