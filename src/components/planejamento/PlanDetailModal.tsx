@@ -390,7 +390,7 @@ export function PlanDetailModal({
 
         <DialogFooter className="shrink-0 border-t border-border px-5 py-3 bg-muted/20">
           <div className="flex items-center justify-end w-full gap-2">
-            {onDelete && (
+            {!hasMultipleVarieties && onDelete && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -405,18 +405,20 @@ export function PlanDetailModal({
                 Excluir
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs gap-1 cursor-pointer"
-              onClick={() => {
-                onClose();
-                onEdit(plan);
-              }}
-            >
-              <Edit className="size-3.5" />
-              Editar
-            </Button>
+            {!hasMultipleVarieties && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-xs gap-1 cursor-pointer"
+                onClick={() => {
+                  onClose();
+                  onEdit(plan);
+                }}
+              >
+                <Edit className="size-3.5" />
+                Editar
+              </Button>
+            )}
             <Button variant="default" size="sm" onClick={onClose} className="cursor-pointer">
               Fechar
             </Button>
