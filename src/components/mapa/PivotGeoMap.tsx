@@ -3,6 +3,10 @@ import L from "leaflet";
 import { Link } from "@tanstack/react-router";
 import { api, type CropPlan, type PivotTalhao, type Field, type Crop, type Partner } from "@/services/api";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  HierarchicalFieldFilterSelect,
+  type HierarchicalFieldGroup,
+} from "@/components/common/HierarchicalFieldFilterSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -207,6 +211,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
+  const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
   const [selectedPivo, setSelectedPivo] = useState<PivoFeatureProperties | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -827,6 +832,20 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
 
       const activePlans = getActivePlansForFeature(props);
 
+      // 1.5 Filtro Hierárquico de Talhão (Talhão Físico e/ou Divisões)
+      if (selectedFields.length > 0) {
+        const featKey = `feat::${props.id_talhao || `${props.fazenda_codigo}::${props.pivo_talhao}`}`;
+        const matchesSelf = selectedFields.includes(featKey);
+        const matchesDivision = activePlans.some((p) => {
+          const divCode = (p.pivo_talhao_codigo || "").trim().toUpperCase();
+          if (!divCode) return false;
+          return selectedFields.includes(`div::${props.fazenda_codigo}::${divCode}`);
+        });
+        if (!matchesSelf && !matchesDivision) {
+          return false;
+        }
+      }
+
       // 2. Filtro de Cultura
       if (selectedCrops.length > 0) {
         if (!activePlans.length) return false;
@@ -858,7 +877,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
 
       return true;
     },
-    [selectedFarms, selectedCrops, selectedPartners, getActivePlansForFeature, getPartnerForPlan]
+    [selectedFarms, selectedFields, selectedCrops, selectedPartners, getActivePlansForFeature, getPartnerForPlan]
   );
 
   // Mantém referências sempre frescas para evitar stale closures em eventos do Leaflet
@@ -1427,9 +1446,91 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     });
   };
 
+  // Grupos hierárquicos (Talhão Físico -> Divisões) baseados estritamente nas features visíveis no Mapa
+  const hierarchicalFieldGroups = useMemo<HierarchicalFieldGroup[]>(() => {
+    const showFarmSubtitle = selectedFarms.length !== 1;
+    const groupMap = new Map<string, HierarchicalFieldGroup>();
+
+    const relevantFeatures =
+      selectedFarms.length > 0
+        ? activeFeatures.filter((f) => selectedFarms.includes(f.properties.fazenda_codigo))
+        : activeFeatures;
+
+    for (const feat of relevantFeatures) {
+      const props = feat.properties;
+      const pfCode = (props.pivo_fisico || props.pivo_talhao || "").trim().toUpperCase();
+      const talhaoCode = (props.pivo_talhao || "").trim().toUpperCase();
+      const groupKey = `${props.fazenda_codigo}::${pfCode}`;
+      const featKey = `feat::${props.id_talhao || `${props.fazenda_codigo}::${props.pivo_talhao}`}`;
+
+      if (!groupMap.has(groupKey)) {
+        groupMap.set(groupKey, {
+          id: groupKey,
+          label: pfCode,
+          subtitle: showFarmSubtitle ? props.fazenda_nome : undefined,
+          children: [],
+        });
+      }
+      const group = groupMap.get(groupKey)!;
+
+      const activePlans = getActivePlansForFeature(props);
+      const divisionCodes = new Map<string, number>();
+      for (const p of activePlans) {
+        const divCode = (p.pivo_talhao_codigo || "").trim().toUpperCase();
+        if (divCode && divCode !== pfCode) {
+          divisionCodes.set(divCode, (divisionCodes.get(divCode) || 0) + Number(p.area_planejada_ha || 0));
+        }
+      }
+
+      if (talhaoCode !== pfCode) {
+        // Feature própria de uma subdivisão com KML
+        if (!group.children.some((c) => c.id === featKey)) {
+          group.children.push({
+            id: featKey,
+            label: talhaoCode,
+            badge: props.area_ha > 0 ? `${Number(props.area_ha).toFixed(1)} ha` : undefined,
+          });
+        }
+      } else if (divisionCodes.size > 0) {
+        // Pivô físico com divisões ativas herdando o KML dele
+        for (const [divCode, areaSum] of divisionCodes.entries()) {
+          const divKey = `div::${props.fazenda_codigo}::${divCode}`;
+          if (!group.children.some((c) => c.id === divKey)) {
+            group.children.push({
+              id: divKey,
+              label: divCode,
+              badge: areaSum > 0 ? `${areaSum.toFixed(1)} ha` : undefined,
+            });
+          }
+        }
+      } else {
+        // Pivô físico sem divisões (ou sem planejamento no momento)
+        group.selfId = featKey;
+        if (!group.badge && props.area_ha > 0) {
+          group.badge = `${Number(props.area_ha).toFixed(0)} ha`;
+        }
+      }
+    }
+
+    return Array.from(groupMap.values())
+      .map((g) => ({
+        ...g,
+        children: g.children.sort((a, b) =>
+          a.label.localeCompare(b.label, "pt-BR", { numeric: true, sensitivity: "base" })
+        ),
+        badge: g.children.length > 0 ? `${g.children.length} div.` : g.badge,
+      }))
+      .sort((a, b) => {
+        const cmp = a.label.localeCompare(b.label, "pt-BR", { numeric: true, sensitivity: "base" });
+        if (cmp !== 0) return cmp;
+        return (a.subtitle || "").localeCompare(b.subtitle || "", "pt-BR");
+      });
+  }, [activeFeatures, selectedFarms, getActivePlansForFeature]);
+
   // Reseta para visão geral
   const handleResetView = () => {
     setSelectedFarms([]);
+    setSelectedFields([]);
     setSelectedCrops([]);
     setSelectedPartners([]);
     setSelectedPivo(null);
@@ -1537,8 +1638,8 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
             </div>
           </div>
 
-          {/* Linha de Filtros: Fazendas, Culturas, Parceiros e Sem Planejamento */}
-          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+          {/* Linha de Filtros: Fazendas, Talhões, Culturas, Parceiros e Sem Planejamento */}
+          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
             <div>
               <SearchableFilterSelect
                 label="Fazendas"
@@ -1548,6 +1649,16 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                 options={farmFilterOptions}
                 selectedIds={selectedFarms}
                 onChange={handleSelectFarms}
+              />
+            </div>
+
+            <div>
+              <HierarchicalFieldFilterSelect
+                allLabel="Todos os Talhões"
+                searchPlaceholder="Pesquisar talhão físico ou divisão..."
+                groups={hierarchicalFieldGroups}
+                selectedIds={selectedFields}
+                onChange={setSelectedFields}
               />
             </div>
 
@@ -1601,7 +1712,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
             </div>
           </div>
 
-          {(selectedFarms.length > 0 || selectedCrops.length > 0 || selectedPartners.length > 0) && (
+          {(selectedFarms.length > 0 || selectedFields.length > 0 || selectedCrops.length > 0 || selectedPartners.length > 0) && (
             <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
               <span>
                 Exibindo <strong>{matchedPivosCount}</strong> de <strong>{totalPivosCount}</strong> talhões ativos na data
@@ -1610,6 +1721,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                 type="button"
                 onClick={() => {
                   setSelectedFarms([]);
+                  setSelectedFields([]);
                   setSelectedCrops([]);
                   setSelectedPartners([]);
                 }}

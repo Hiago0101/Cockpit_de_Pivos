@@ -16,6 +16,10 @@ import {
 import { PlanDetailModal } from "./PlanDetailModal";
 import { PlanFormModal } from "./PlanFormModal";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  HierarchicalFieldFilterSelect,
+  type HierarchicalFieldGroup,
+} from "@/components/common/HierarchicalFieldFilterSelect";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -303,6 +307,7 @@ export function PivotPlanningGantt({
   );
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
 
   // Dados
@@ -321,6 +326,100 @@ export function PivotPlanningGantt({
   const [loading, setLoading] = useState<boolean>(true);
   const calendarCacheRef = useRef<Map<string, PlanCalendarResponse>>(new Map());
   const requestSeqRef = useRef<number>(0);
+
+  // Arrasto com botão esquerdo do mouse (drag-to-pan) para avançar/voltar meses na linha do tempo
+  const ganttScrollRef = useRef<HTMLDivElement | null>(null);
+  const [isDraggingTimeline, setIsDraggingTimeline] = useState<boolean>(false);
+  const dragStateRef = useRef<{
+    active: boolean;
+    hasMoved: boolean;
+    startX: number;
+    startYear: number;
+    startMonth: number;
+    lastAppliedShift: number;
+    monthWidthPx: number;
+  }>({
+    active: false,
+    hasMoved: false,
+    startX: 0,
+    startYear: 0,
+    startMonth: 0,
+    lastAppliedShift: 0,
+    monthWidthPx: 90,
+  });
+  const suppressNextClickRef = useRef<boolean>(false);
+
+  const handleTimelineMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Apenas botão esquerdo do mouse
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, input, select, textarea, a")) return;
+
+    const containerWidth = ganttScrollRef.current?.clientWidth || 1000;
+    const trackWidth = Math.max(300, containerWidth - 240);
+    const monthWidthPx = Math.max(55, trackWidth / Math.max(1, horizonMonths));
+
+    dragStateRef.current = {
+      active: true,
+      hasMoved: false,
+      startX: e.clientX,
+      startYear: viewDate.getFullYear(),
+      startMonth: viewDate.getMonth(),
+      lastAppliedShift: 0,
+      monthWidthPx,
+    };
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      const ds = dragStateRef.current;
+      if (!ds.active) return;
+
+      const deltaX = e.clientX - ds.startX;
+      if (!ds.hasMoved && Math.abs(deltaX) >= 8) {
+        ds.hasMoved = true;
+        setIsDraggingTimeline(true);
+      }
+
+      if (ds.hasMoved) {
+        const monthsShift = Math.round(-deltaX / ds.monthWidthPx);
+        if (monthsShift !== ds.lastAppliedShift) {
+          ds.lastAppliedShift = monthsShift;
+          setViewDate(new Date(ds.startYear, ds.startMonth + monthsShift, 1));
+        }
+      }
+    };
+
+    const handleMouseUp = () => {
+      const ds = dragStateRef.current;
+      if (!ds.active) return;
+      const moved = ds.hasMoved;
+      ds.active = false;
+      ds.hasMoved = false;
+      setIsDraggingTimeline(false);
+
+      if (moved) {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 60);
+      }
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, []);
+
+  const handleTimelineClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (suppressNextClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
 
   // Modais de interação
   const [selectedPlanForDetail, setSelectedPlanForDetail] = useState<CropPlan | null>(null);
@@ -641,9 +740,8 @@ export function PivotPlanningGantt({
     return Math.max(0, Math.min(100, (daysFromStart / totalWindowDays) * 100));
   }, [effectiveRefDate, windowStart, windowEnd, totalWindowDays]);
 
-  // Unidades de planejamento consolidadas por (fazenda, codigo) e restritas às unidades
-  // que possuem planejamento ocorrendo dentro dos meses visíveis no Gantt ([windowStart, windowEnd])
-  const planningUnits = useMemo(() => {
+  // Unidades de planejamento consolidadas por (fazenda, codigo) antes do filtro de talhão
+  const allPlanningUnits = useMemo(() => {
     const unitMap = new Map<
       string,
       {
@@ -850,6 +948,65 @@ export function PivotPlanningGantt({
     }
     return list;
   }, [pivots, fields, pivotsTalhao, farms, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd, showUnplanned]);
+
+  // Grupos hierárquicos (Talhão Físico -> Divisões) baseados estritamente nos dados visíveis no Gantt
+  const hierarchicalUnitGroups = useMemo<HierarchicalFieldGroup[]>(() => {
+    const farmNameById = new Map(farms.map((f) => [String(f.id), f.nome]));
+    const showFarmSubtitle = selectedFarms.length !== 1;
+    const groupMap = new Map<string, HierarchicalFieldGroup>();
+
+    for (const unit of allPlanningUnits) {
+      const pfCode = (unit.pivo_fisico_codigo || unit.codigo).trim().toUpperCase();
+      const groupKey = `${unit.fazenda}::${pfCode}`;
+      const farmName = unit.fazenda_nome || farmNameById.get(String(unit.fazenda)) || "";
+
+      if (!groupMap.has(groupKey)) {
+        groupMap.set(groupKey, {
+          id: groupKey,
+          label: pfCode,
+          subtitle: showFarmSubtitle ? farmName : undefined,
+          children: [],
+        });
+      }
+      const group = groupMap.get(groupKey)!;
+
+      if (unit.tipo === "PIVO" || unit.codigo.trim().toUpperCase() === pfCode) {
+        group.selfId = unit.id;
+        if (!group.badge && unit.area_ha > 0) {
+          group.badge = `${Number(unit.area_ha).toFixed(0)} ha`;
+        }
+      } else {
+        group.children.push({
+          id: unit.id,
+          label: unit.nome || unit.codigo,
+          badge: unit.area_ha > 0 ? `${Number(unit.area_ha).toFixed(1)} ha` : undefined,
+        });
+      }
+    }
+
+    return Array.from(groupMap.values())
+      .map((g) => ({
+        ...g,
+        children: g.children.sort((a, b) =>
+          a.label.localeCompare(b.label, "pt-BR", { numeric: true, sensitivity: "base" })
+        ),
+        badge:
+          g.children.length > 0
+            ? `${g.children.length} div.`
+            : g.badge,
+      }))
+      .sort((a, b) => {
+        const cmp = a.label.localeCompare(b.label, "pt-BR", { numeric: true, sensitivity: "base" });
+        if (cmp !== 0) return cmp;
+        return (a.subtitle || "").localeCompare(b.subtitle || "", "pt-BR");
+      });
+  }, [allPlanningUnits, farms, selectedFarms.length]);
+
+  const planningUnits = useMemo(() => {
+    if (selectedUnits.length === 0) return allPlanningUnits;
+    const sel = new Set(selectedUnits);
+    return allPlanningUnits.filter((u) => sel.has(u.id));
+  }, [allPlanningUnits, selectedUnits]);
 
   // Agrupamento das unidades por fazenda
   const unitsByFarm = useMemo(() => {
@@ -1350,7 +1507,7 @@ export function PivotPlanningGantt({
         </div>
 
         {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-border/60 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1 border-t border-border/60 items-center">
           <SearchableFilterSelect
             label="Filiais"
             allLabel={showUnplanned ? "Todas as Filiais" : "Todas as Filiais com Planejamento"}
@@ -1359,6 +1516,14 @@ export function PivotPlanningGantt({
             options={farmOptions}
             selectedIds={selectedFarms}
             onChange={setSelectedFarms}
+          />
+
+          <HierarchicalFieldFilterSelect
+            allLabel="Todos os Talhões"
+            searchPlaceholder="Pesquisar talhão físico ou divisão..."
+            groups={hierarchicalUnitGroups}
+            selectedIds={selectedUnits}
+            onChange={setSelectedUnits}
           />
 
           <SearchableFilterSelect
@@ -1442,7 +1607,14 @@ export function PivotPlanningGantt({
               </span>
             </div>
           </div>
-          <div className="overflow-auto max-h-[72vh] rounded-b-xl select-none w-full">
+          <div
+            ref={ganttScrollRef}
+            onMouseDown={handleTimelineMouseDown}
+            onClickCapture={handleTimelineClickCapture}
+            className={`overflow-auto max-h-[72vh] rounded-b-xl select-none w-full ${
+              isDraggingTimeline ? "cursor-grabbing" : "cursor-grab"
+            }`}
+          >
             <div className="w-full min-w-[980px]">
               {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
               <div className="flex h-10 border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
@@ -1459,12 +1631,15 @@ export function PivotPlanningGantt({
                       effectiveRefDate &&
                       effectiveRefDate.startsWith(`${col.year}-${String(col.month + 1).padStart(2, "0")}`)
                     );
+                    const isDenseHorizon = monthColumns.length > 12;
 
                     return (
                       <div
                         key={idx}
                         onClick={() => handleMonthClick(col)}
-                        className={`flex-1 px-2 flex items-center justify-center text-center font-bold text-[11px] border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
+                        className={`flex-1 min-w-0 px-0.5 flex items-center justify-center text-center whitespace-nowrap font-bold ${
+                          isDenseHorizon ? "text-[10px] tracking-tight" : "text-[11px]"
+                        } border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
                           isMonthActive
                             ? isFutureDate
                               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
@@ -1473,11 +1648,11 @@ export function PivotPlanningGantt({
                         }`}
                         title={`Clique para ir para ${col.label} e ver o status no Mapa e Gantt`}
                       >
-                        <div className="flex items-center justify-center gap-1">
-                          <span>{col.label}</span>
+                        <div className={`flex items-center justify-center ${isDenseHorizon ? "gap-0.5" : "gap-1"} whitespace-nowrap`}>
+                          <span className="whitespace-nowrap">{col.label}</span>
                           {isMonthActive && (
                             <span
-                              className={`size-1.5 rounded-full ${
+                              className={`size-1.5 shrink-0 rounded-full ${
                                 isFutureDate ? "bg-amber-500" : "bg-primary"
                               }`}
                               title={
@@ -1920,26 +2095,31 @@ export function PivotPlanningGantt({
                               const isMedium = wp >= 1.8 && !isWide;
 
                               return (
-                                <div
-                                  key={fp.id}
-                                  style={{ left: pos.left, width: pos.width }}
-                                  className="absolute top-2 bottom-2 z-10 hover:z-30 group/fp cursor-default flex items-center justify-center"
-                                >
-                                  {/* Faixa visual da janela livre (cinza neutro discreto) */}
-                                  <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
-                                    {fp.dias_livres >= 20 && isWide ? (
-                                      <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
-                                        <span>Livre ({fp.dias_livres}d)</span>
-                                      </span>
-                                    ) : fp.dias_livres >= 20 && isMedium ? (
-                                      <span className="text-[9.5px] font-semibold whitespace-nowrap">
-                                        {fp.dias_livres}d
-                                      </span>
-                                    ) : null}
-                                  </div>
-
-                                  {/* Tooltip flutuante superior no hover para visualização completa */}
-                                  <div className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover/fp:flex items-center gap-1.5 rounded-md bg-zinc-900/95 dark:bg-zinc-100/95 text-zinc-100 dark:text-zinc-900 text-[10px] font-bold px-2.5 py-1 shadow-lg border border-zinc-700/50 z-50 whitespace-nowrap">
+                                <Tooltip key={fp.id}>
+                                  <TooltipTrigger asChild>
+                                    <div
+                                      style={{ left: pos.left, width: pos.width }}
+                                      className="absolute top-2 bottom-2 z-10 hover:z-30 group/fp cursor-default flex items-center justify-center"
+                                    >
+                                      {/* Faixa visual da janela livre (cinza neutro discreto) */}
+                                      <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
+                                        {fp.dias_livres >= 20 && isWide ? (
+                                          <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
+                                            <span>Livre ({fp.dias_livres}d)</span>
+                                          </span>
+                                        ) : fp.dias_livres >= 20 && isMedium ? (
+                                          <span className="text-[9.5px] font-semibold whitespace-nowrap">
+                                            {fp.dias_livres}d
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </div>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="top"
+                                    sideOffset={6}
+                                    className="z-[100] flex items-center gap-1.5 rounded-md bg-zinc-900/95 dark:bg-zinc-100/95 text-zinc-100 dark:text-zinc-900 text-[10px] font-bold px-2.5 py-1 shadow-lg border border-zinc-700/50 whitespace-nowrap"
+                                  >
                                     <Clock className="size-3 shrink-0 text-emerald-400 dark:text-emerald-600" />
                                     <span>
                                       JANELA LIVRE ({fp.dias_livres} dias) · {fp.start ? isoToBR(fp.start) : ""} a{" "}
@@ -1950,8 +2130,8 @@ export function PivotPlanningGantt({
                                         ({fp.cultura_anterior} → {fp.cultura_proxima})
                                       </span>
                                     )}
-                                  </div>
-                                </div>
+                                  </TooltipContent>
+                                </Tooltip>
                               );
                             })}
 

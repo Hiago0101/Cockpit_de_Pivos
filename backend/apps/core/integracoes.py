@@ -1052,6 +1052,12 @@ def executar_importacao_itens(
                             or Fazenda.objects.filter(nome__iexact=faz_nome_clean).first()
                         )
                     if not fazenda:
+                        if fazenda_id_ext:
+                            erros.append({
+                                "item": label_identificador,
+                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                            })
+                            continue
                         fazenda = fazenda_padrao
 
                     sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
@@ -1460,6 +1466,12 @@ def executar_importacao_itens(
                             or Fazenda.objects.filter(nome__iexact=faz_nome_clean).first()
                         )
                     if not fazenda:
+                        if fazenda_id_ext:
+                            erros.append({
+                                "item": label_identificador,
+                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                            })
+                            continue
                         fazenda = fazenda_padrao
 
                     sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
@@ -1835,6 +1847,12 @@ def executar_importacao_itens(
                         or Fazenda.objects.filter(filial=fazenda_id_ext[:6]).first()
                     )
                 if not fazenda:
+                    if fazenda_id_ext:
+                        erros.append({
+                            "item": cod_final,
+                            "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
+                        })
+                        continue
                     fazenda = fazenda_padrao
 
                 if not fazenda:
@@ -1905,6 +1923,12 @@ def executar_importacao_itens(
                         or Fazenda.objects.filter(nome__iexact=fazenda_id_ext[:150]).first()
                     )
                 if not fazenda:
+                    if fazenda_id_ext:
+                        erros.append({
+                            "item": cod_final,
+                            "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
+                        })
+                        continue
                     fazenda = fazenda_padrao
 
                 if not fazenda:
@@ -2120,6 +2144,12 @@ def executar_importacao_itens(
                             or Fazenda.objects.filter(nome__iexact=faz_nome_clean).first()
                         )
                     if not fazenda:
+                        if fazenda_id_ext:
+                            erros.append({
+                                "item": label_identificador,
+                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                            })
+                            continue
                         fazenda = fazenda_padrao
 
                     sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
