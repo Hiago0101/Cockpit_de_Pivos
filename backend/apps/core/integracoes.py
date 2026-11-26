@@ -1213,7 +1213,7 @@ def executar_importacao_itens(
                     obj = None
                     if id_ext:
                         obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and talhao_fisico and cultura and d_ini:
+                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
                         qs_match = PlanoOperacional.objects.filter(
                             fazenda=fazenda,
                             talhao=talhao_fisico,
@@ -1222,6 +1222,8 @@ def executar_importacao_itens(
                         )
                         if pivo_talhao:
                             qs_match = qs_match.filter(pivo_talhao=pivo_talhao)
+                        if variedade:
+                            qs_match = qs_match.filter(variedade=variedade)
                         obj = qs_match.first()
 
                     if obj:
@@ -1282,7 +1284,7 @@ def executar_importacao_itens(
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
 
-            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            # Mantém a área de referência do cadastro de Talhão alinhada à área total (somando variedades) da safra/cultura mais recente
             for pt_id in pivos_talhao_tocados:
                 try:
                     with transaction.atomic():
@@ -1292,7 +1294,15 @@ def executar_importacao_itens(
                             .first()
                         )
                         if plano_mais_recente:
-                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                            from django.db.models import Sum
+                            qs_mesmo_ciclo = PlanoOperacional.objects.filter(
+                                pivo_talhao_id=pt_id,
+                                safra=plano_mais_recente.safra,
+                                cultura=plano_mais_recente.cultura,
+                            )
+                            area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
+                            if area_total_ciclo and area_total_ciclo > 0:
+                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
                 except Exception:
                     pass
 
@@ -1611,7 +1621,7 @@ def executar_importacao_itens(
                     obj = None
                     if id_ext:
                         obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and talhao_fisico and cultura and d_ini:
+                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
                         qs_match = PlanoOperacional.objects.filter(
                             fazenda=fazenda,
                             talhao=talhao_fisico,
@@ -1620,6 +1630,8 @@ def executar_importacao_itens(
                         )
                         if pivo_talhao:
                             qs_match = qs_match.filter(pivo_talhao=pivo_talhao)
+                        if variedade:
+                            qs_match = qs_match.filter(variedade=variedade)
                         obj = qs_match.first()
 
                     if obj:
@@ -1680,7 +1692,7 @@ def executar_importacao_itens(
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
 
-            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            # Mantém a área de referência do cadastro de Talhão alinhada à área total (somando variedades) da safra/cultura mais recente
             for pt_id in pivos_talhao_tocados:
                 try:
                     with transaction.atomic():
@@ -1690,7 +1702,15 @@ def executar_importacao_itens(
                             .first()
                         )
                         if plano_mais_recente:
-                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                            from django.db.models import Sum
+                            qs_mesmo_ciclo = PlanoOperacional.objects.filter(
+                                pivo_talhao_id=pt_id,
+                                safra=plano_mais_recente.safra,
+                                cultura=plano_mais_recente.cultura,
+                            )
+                            area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
+                            if area_total_ciclo and area_total_ciclo > 0:
+                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
                 except Exception:
                     pass
 
@@ -2261,7 +2281,7 @@ def executar_importacao_itens(
                     obj = None
                     if id_ext:
                         obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and talhao_fisico and cultura and d_ini:
+                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
                         qs_match = PlanoOperacional.objects.filter(
                             fazenda=fazenda,
                             talhao=talhao_fisico,
@@ -2270,6 +2290,8 @@ def executar_importacao_itens(
                         )
                         if pivo_talhao:
                             qs_match = qs_match.filter(pivo_talhao=pivo_talhao)
+                        if variedade:
+                            qs_match = qs_match.filter(variedade=variedade)
                         obj = qs_match.first()
 
                     if obj:
@@ -2330,7 +2352,7 @@ def executar_importacao_itens(
                 except Exception as e:
                     erros.append({"item": label_identificador, "erro": str(e)})
 
-            # Mantém a área de referência do cadastro de Talhão sempre alinhada à safra/plantio mais recente
+            # Mantém a área de referência do cadastro de Talhão alinhada à área total (somando variedades) da safra/cultura mais recente
             for pt_id in pivos_talhao_tocados:
                 try:
                     with transaction.atomic():
@@ -2340,7 +2362,15 @@ def executar_importacao_itens(
                             .first()
                         )
                         if plano_mais_recente:
-                            PivoTalhao.objects.filter(id=pt_id).update(area_ha=plano_mais_recente.area_planejada_ha)
+                            from django.db.models import Sum
+                            qs_mesmo_ciclo = PlanoOperacional.objects.filter(
+                                pivo_talhao_id=pt_id,
+                                safra=plano_mais_recente.safra,
+                                cultura=plano_mais_recente.cultura,
+                            )
+                            area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
+                            if area_total_ciclo and area_total_ciclo > 0:
+                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
                 except Exception:
                     pass
 
