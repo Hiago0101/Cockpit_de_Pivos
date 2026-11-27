@@ -463,6 +463,27 @@ function PivosTalhaoPage() {
     setIsModalOpen(true);
   };
 
+  // Abre modal de criação pré-preenchido com cópia de um talhão existente
+  const handleOpenDuplicate = (item: PivotTalhao) => {
+    setEditingItem(null);
+    setFormFazendaId(item.fazenda);
+    setFormPivoFisicoId(item.pivo_fisico || "");
+    setFormCicloId(item.ciclo || ciclos[0]?.id || "");
+    setFormCodigo(item.codigo || "");
+    setFormDescricao(item.descricao || item.nome || "");
+    setFormAreaHa(item.area_ha ? String(item.area_ha) : "");
+    setFormIdExterno("");
+    setFormKmlNome(item.kml_nome || "");
+    setFormAreaKmlHa(item.area_kml_ha ?? null);
+    setFormCentroideLat(item.centroide_lat ?? null);
+    setFormCentroideLon(item.centroide_lon ?? null);
+    setFormGeojsonGeometria(item.geojson_geometria ?? null);
+    setFormKmlConteudo(item.kml_conteudo || "");
+    setModalError(null);
+    setIsModalOpen(true);
+    toast.info(`Cópia de "${item.codigo}" carregada! Ajuste o código ou ciclo e salve para criar um novo talhão.`);
+  };
+
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
@@ -494,11 +515,10 @@ function PivosTalhaoPage() {
       return;
     }
 
-    // Validação de duplicidade dentro da mesma fazenda e mesmo ciclo
+    // Validação de duplicidade de código dentro da mesma fazenda (não permite duplicar P1A, P1B, etc.)
     const duplicado = items.find(
       (it) =>
         it.fazenda === cleanFazendaId &&
-        String(it.ciclo || "") === String(cleanCicloId) &&
         it.codigo?.trim().toUpperCase() === cleanCodigo &&
         (!editingItem || it.id !== editingItem.id)
     );
@@ -506,10 +526,8 @@ function PivosTalhaoPage() {
     if (duplicado) {
       const fazendaNome =
         farms.find((f) => f.id === cleanFazendaId)?.nome || "nesta fazenda";
-      const cicloNome =
-        ciclos.find((c) => c.id === cleanCicloId)?.descricao || "neste ciclo";
       setModalError(
-        `Já existe um talhão com o código "${cleanCodigo}" cadastrado na ${fazendaNome} (${cicloNome}).`
+        `Já existe um talhão com o código "${cleanCodigo}" cadastrado na ${fazendaNome}. Não é permitido duplicar talhões.`
       );
       return;
     }
@@ -1058,6 +1076,18 @@ function PivosTalhaoPage() {
                             >
                               <Eye className="size-4" />
                             </Button>
+
+                            {(canCreate("pivos_talhao") || canCreate("talhoes")) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleOpenDuplicate(item)}
+                                className="size-8 p-0 text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer"
+                                title="Copiar talhão para criar um novo"
+                              >
+                                <Copy className="size-4" />
+                              </Button>
+                            )}
 
                             {(canEdit("pivos_talhao") || canEdit("talhoes")) && (
                               <Button

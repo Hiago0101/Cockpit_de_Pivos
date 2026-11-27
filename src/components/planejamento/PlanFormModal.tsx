@@ -243,10 +243,15 @@ export function PlanFormModal({
     label: f.nome,
   }));
 
-  const pivotTalhaoOptions = filteredPivotsTalhao.map((pt) => ({
-    id: pt.id,
-    label: `${pt.codigo} - ${pt.nome || pt.descricao || "Talhão"}${pt.area_ha ? ` (${pt.area_ha} ha)` : ""}${pt.pivo_fisico_codigo ? ` · Talhão Físico: ${pt.pivo_fisico_codigo}` : ""}`,
-  }));
+  const pivotTalhaoOptions = filteredPivotsTalhao.map((pt) => {
+    const farmName = !formData.fazenda
+      ? pt.fazenda_nome || farms.find((f) => f.id === pt.fazenda)?.nome || ""
+      : "";
+    return {
+      id: pt.id,
+      label: `${pt.codigo} - ${pt.nome || pt.descricao || "Talhão"}${pt.area_ha ? ` (${pt.area_ha} ha)` : ""}${pt.pivo_fisico_codigo ? ` · Talhão Físico: ${pt.pivo_fisico_codigo}` : ""}${farmName ? ` · ${farmName}` : ""}`,
+    };
+  });
 
   // Alertas dinâmicos de validação visual
   const validationWarnings: string[] = [];
@@ -638,61 +643,59 @@ export function PlanFormModal({
                 />
               </div>
 
-              {/* Talhão de Cultivo - aparece somente se a filial for selecionada */}
-              {formData.fazenda && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="form-talhao" className="text-xs font-semibold">
-                      Talhão de Cultivo *
-                    </Label>
-                    <a
-                      href="/pivos-talhao"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[10px] text-primary hover:underline font-semibold"
-                      title="Acessar Cadastro de Talhões em outra aba"
-                    >
-                      + Novo Talhão
-                    </a>
-                  </div>
-                  <SearchableFilterSelect
-                    id="form-talhao"
-                    label="Talhão"
-                    placeholder="Selecione o talhão..."
-                    searchPlaceholder="Buscar talhão..."
-                    icon={<Layers className="size-3.5 text-muted-foreground" />}
-                    singleSelect={true}
-                    hideAllOption={true}
-                    options={pivotTalhaoOptions}
-                    selectedIds={formData.talhao ? [formData.talhao] : []}
-                    onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
-                    className="h-9 w-full"
-                  />
-                  {filteredPivotsTalhao.length === 0 && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                      Nenhum talhão cadastrado nesta fazenda. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
-                    </p>
-                  )}
-                  {selectedPivotTalhao && (
-                    <div className="rounded-md bg-muted/40 border border-border/60 p-2 text-[11px] text-muted-foreground flex flex-wrap items-center justify-between gap-1.5 mt-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-foreground">{selectedPivotTalhao.codigo}</span>
-                        {selectedPivotTalhao.descricao && selectedPivotTalhao.descricao !== selectedPivotTalhao.codigo && (
-                          <span>· {selectedPivotTalhao.descricao}</span>
-                        )}
-                        {selectedPivotTalhao.pivo_fisico_codigo && (
-                          <span>· Talhão Físico: <strong className="text-foreground">{selectedPivotTalhao.pivo_fisico_codigo}</strong></span>
-                        )}
-                      </div>
-                      {selectedPivotTalhao.area_ha ? (
-                        <span className="font-medium text-foreground bg-background px-1.5 py-0.5 rounded border border-border/40 text-[10px]">
-                          Capacidade: {selectedPivotTalhao.area_ha} ha
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
+              {/* Talhão de Cultivo - sempre visível buscando dos talhões cadastrados */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="form-talhao" className="text-xs font-semibold">
+                    Talhão de Cultivo *
+                  </Label>
+                  <a
+                    href="/pivos-talhao"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] text-primary hover:underline font-semibold"
+                    title="Acessar Cadastro de Talhões em outra aba"
+                  >
+                    + Novo Talhão
+                  </a>
                 </div>
-              )}
+                <SearchableFilterSelect
+                  id="form-talhao"
+                  label="Talhão"
+                  placeholder="Selecione o talhão..."
+                  searchPlaceholder="Buscar talhão..."
+                  icon={<Layers className="size-3.5 text-muted-foreground" />}
+                  singleSelect={true}
+                  hideAllOption={true}
+                  options={pivotTalhaoOptions}
+                  selectedIds={formData.talhao ? [formData.talhao] : []}
+                  onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
+                  className="h-9 w-full"
+                />
+                {filteredPivotsTalhao.length === 0 && (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                    Nenhum talhão cadastrado{formData.fazenda ? " nesta fazenda" : ""}. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
+                  </p>
+                )}
+                {selectedPivotTalhao && (
+                  <div className="rounded-md bg-muted/40 border border-border/60 p-2 text-[11px] text-muted-foreground flex flex-wrap items-center justify-between gap-1.5 mt-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-foreground">{selectedPivotTalhao.codigo}</span>
+                      {selectedPivotTalhao.descricao && selectedPivotTalhao.descricao !== selectedPivotTalhao.codigo && (
+                        <span>· {selectedPivotTalhao.descricao}</span>
+                      )}
+                      {selectedPivotTalhao.pivo_fisico_codigo && (
+                        <span>· Talhão Físico: <strong className="text-foreground">{selectedPivotTalhao.pivo_fisico_codigo}</strong></span>
+                      )}
+                    </div>
+                    {selectedPivotTalhao.area_ha ? (
+                      <span className="font-medium text-foreground bg-background px-1.5 py-0.5 rounded border border-border/40 text-[10px]">
+                        Capacidade: {selectedPivotTalhao.area_ha} ha
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+              </div>
 
               {/* Área planejada */}
               <div className="space-y-1">

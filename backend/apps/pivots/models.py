@@ -90,6 +90,20 @@ class Talhao(models.Model):
             self.nome = self.descricao[:100]
         elif self.nome and not self.descricao:
             self.descricao = self.nome
+
+        # Antes de sobrescrever ou limpar a geometria do talhão físico, congela a geometria anterior
+        # nos planejamentos inteiros (sem subdivisão) que ainda estavam sem snapshot
+        if self.pk:
+            old_geo = (
+                Talhao.objects.filter(pk=self.pk)
+                .values_list("geojson_geometria", flat=True)
+                .first()
+            )
+            if old_geo and old_geo != self.geojson_geometria:
+                self.planos.filter(pivo_talhao__isnull=True, geojson_snapshot__isnull=True).update(
+                    geojson_snapshot=old_geo
+                )
+
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -134,6 +148,20 @@ class PivoTalhao(models.Model):
             self.nome = self.descricao[:100]
         elif self.nome and not self.descricao:
             self.descricao = self.nome
+
+        # Antes de sobrescrever ou limpar uma geometria já existente, congela a geometria anterior
+        # nos planejamentos existentes que ainda estavam sem snapshot (ex: criados/importados antes do KML)
+        if self.pk:
+            old_geo = (
+                PivoTalhao.objects.filter(pk=self.pk)
+                .values_list("geojson_geometria", flat=True)
+                .first()
+            )
+            if old_geo and old_geo != self.geojson_geometria:
+                self.planos.filter(geojson_snapshot__isnull=True).update(
+                    geojson_snapshot=old_geo
+                )
+
         super().save(*args, **kwargs)
 
     def __str__(self):

@@ -31,7 +31,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { KmlLinkField } from "@/components/common/KmlLinkField";
 import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
 import { FieldShapeModal } from "@/components/common/FieldShapeModal";
+import { CultureShapeModal } from "@/components/planejamento/CultureShapeModal";
 import { parseKmlString, calculatePolygonAreaHa } from "@/lib/kml-parser";
+import type { PivotTalhao } from "@/services/api";
 import {
   Dialog,
   DialogContent,
@@ -202,6 +204,9 @@ function TalhoesPage() {
   const { canCreate, canEdit, canDelete } = usePermissions();
   const [fields, setFields] = useState<Field[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
+  const [pivotsTalhao, setPivotsTalhao] = useState<PivotTalhao[]>([]);
+  const [divisionModalOpen, setDivisionModalOpen] = useState(false);
+  const [targetFieldForDivision, setTargetFieldForDivision] = useState<Field | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
@@ -369,12 +374,14 @@ function TalhoesPage() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [farmsData, fieldsData] = await Promise.all([
+      const [farmsData, fieldsData, ptsData] = await Promise.all([
         api.getFarms(),
         api.getFields(),
+        api.getPivotsTalhao().catch(() => []),
       ]);
       setFarms(farmsData);
       setFields(fieldsData);
+      setPivotsTalhao(ptsData);
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível carregar os dados de pivôs físicos.");
     } finally {
@@ -419,6 +426,25 @@ function TalhoesPage() {
     setFormKmlConteudo(field.kml_conteudo || "");
     setModalError(null);
     setIsModalOpen(true);
+  };
+
+  // Abre modal de criação pré-preenchido com cópia de um talhão físico existente
+  const handleOpenDuplicate = (field: Field) => {
+    setEditingField(null);
+    setFormFazendaId(field.fazenda);
+    setFormCodigo(field.codigo || "");
+    setFormDescricao(field.descricao || field.nome || "");
+    setFormAreaHa(field.area_ha ? String(field.area_ha) : "");
+    setFormIdExterno("");
+    setFormKmlNome(field.kml_nome || "");
+    setFormAreaKmlHa(field.area_kml_ha ?? null);
+    setFormCentroideLat(field.centroide_lat ?? null);
+    setFormCentroideLon(field.centroide_lon ?? null);
+    setFormGeojsonGeometria(field.geojson_geometria ?? null);
+    setFormKmlConteudo(field.kml_conteudo || "");
+    setModalError(null);
+    setIsModalOpen(true);
+    toast.info(`Cópia de "${field.codigo}" carregada! Ajuste o código e salve para criar um novo talhão físico.`);
   };
 
   const handleSaveField = async (e: React.FormEvent) => {
@@ -815,6 +841,32 @@ function TalhoesPage() {
                         {/* Coluna Ações */}
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {/* Ajustar Divisão do Talhão Físico no Mapa */}
+                            {canEdit("talhoes") && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  if (!field.geojson_geometria) {
+                                    toast.warning("Anexe um KML ao talhão físico antes de ajustar suas divisões.");
+                                    return;
+                                  }
+                                  setTargetFieldForDivision(field);
+                                  setDivisionModalOpen(true);
+                                }}
+                                disabled={!field.geojson_geometria}
+                                className="h-8 px-2.5 text-xs gap-1 text-primary border-primary/30 bg-primary/5 hover:bg-primary/15 cursor-pointer disabled:opacity-40 font-semibold"
+                                title={
+                                  field.geojson_geometria
+                                    ? "Ajustar divisões existentes (ex: P1A, P1B) ou criar nova divisão (ex: P1C)"
+                                    : "Anexe um KML neste talhão físico para poder ajustar divisões"
+                                }
+                              >
+                                <Scissors className="size-3.5" />
+                                <span className="hidden xl:inline">Ajustar Divisão</span>
+                              </Button>
+                            )}
+
                             {/* Baixar KML / Shape */}
                             <Button
                               variant="ghost"
@@ -836,6 +888,18 @@ function TalhoesPage() {
                             >
                               <Eye className="size-3.5 text-primary" />
                             </Button>
+
+                            {canCreate("talhoes") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleOpenDuplicate(field)}
+                                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer"
+                                title="Copiar talhão físico para criar um novo"
+                              >
+                                <Copy className="size-3.5" />
+                              </Button>
+                            )}
 
                             {canEdit("talhoes") && (
                               <Button
@@ -1006,23 +1070,6 @@ function TalhoesPage() {
                     setFormAreaHa(String(areaHa));
                   }}
                 />
-                {editingField && (
-                  <div className="flex justify-end pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setIsModalOpen(false);
-                        handleOpenShapeEditor(editingField);
-                      }}
-                      className="text-xs gap-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 cursor-pointer shadow-2xs font-semibold"
-                    >
-                      <Scissors className="size-3.5" />
-                      Modificar Vértices e Shape no Mapa Interativo
-                    </Button>
-                  </div>
-                )}
               </div>
             </div>
 
@@ -1344,6 +1391,25 @@ function TalhoesPage() {
             targetFieldForShape.fazenda_nome ||
             farms.find((f) => f.id === targetFieldForShape.fazenda)?.nome
           }
+        />
+      )}
+
+      {/* MODAL: Ajustar Divisão de Sub-Talhões (P1A, P1B, P1C...) a partir do Talhão Físico */}
+      {divisionModalOpen && targetFieldForDivision && (
+        <CultureShapeModal
+          isOpen={divisionModalOpen}
+          divisionOnlyMode={true}
+          talhaoFisico={targetFieldForDivision}
+          pivotsTalhao={pivotsTalhao}
+          fazendaNome={
+            targetFieldForDivision.fazenda_nome ||
+            farms.find((f) => f.id === targetFieldForDivision.fazenda)?.nome
+          }
+          onClose={() => setDivisionModalOpen(false)}
+          onSuccess={() => {
+            setDivisionModalOpen(false);
+            loadData();
+          }}
         />
       )}
 

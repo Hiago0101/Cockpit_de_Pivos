@@ -312,6 +312,7 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
             "id",
             "id_externo",
             "codigo_talhao_externo",
+            "geojson_snapshot",
             "ciclo",
             "ciclo_descricao",
             "safra",

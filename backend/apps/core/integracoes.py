@@ -363,10 +363,10 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             },
             {
                 "campo": "ciclo_numero",
-                "rotulo": "Ciclo de Produção",
+                "rotulo": "Ciclo de Produção (Opcional)",
                 "obrigatorio": False,
-                "descricao": "Número ou descrição do ciclo produtivo (ex: 1, 2, 1º Ciclo)",
-                "exemplo": "1",
+                "descricao": "Opcional — deixe em branco ou informe o campo da API com o nome/número do ciclo (ex: VERÃO, SAFRINHA, INVERNO)",
+                "exemplo": "VERÃO",
             },
             {
                 "campo": "cultura_id_externo",
@@ -457,7 +457,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "id_externo": "ID_PLANO,ID_UPNIVEL3",
             "fazenda_id_externo": "CD_FILIAL,DE_FILIAL,ID_UNIDADEADM",
             "safra_id_externo": "CD_SAFRA,DA_SAFRA",
-            "ciclo_numero": "NR_CICLO,DE_PER_SAFRA",
+            "ciclo_numero": "",
             "cultura_id_externo": "DE_OCUPACAO,ID_OCUPACAO,DA_OCUPACAO",
             "variedade_id_externo": "DE_VARIEDADE",
             "parceiro_id_externo": "PARCEIRO",
@@ -976,6 +976,13 @@ def executar_importacao_itens(
 
                 label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
 
+                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
+                import re as _re_plan
+                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
+                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
+                    ignorados += 1
+                    continue
+
                 if not dt_plantio:
                     erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
                     continue
@@ -1099,7 +1106,7 @@ def executar_importacao_itens(
 
                     # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
                     raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P0*(\d+)([A-Z]*)$", raw_cod_pivo)
+                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
                     if not talhao_fisico and fazenda and raw_cod_pivo:
                         if m_pivo_cod:
                             novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
@@ -1390,6 +1397,13 @@ def executar_importacao_itens(
 
                 label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
 
+                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
+                import re as _re_plan
+                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
+                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
+                    ignorados += 1
+                    continue
+
                 if not dt_plantio:
                     erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
                     continue
@@ -1513,7 +1527,7 @@ def executar_importacao_itens(
 
                     # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
                     raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P0*(\d+)([A-Z]*)$", raw_cod_pivo)
+                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
                     if not talhao_fisico and fazenda and raw_cod_pivo:
                         if m_pivo_cod:
                             novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
@@ -1935,6 +1949,12 @@ def executar_importacao_itens(
                     erros.append({"item": cod_final, "erro": "Nenhuma fazenda encontrada para vincular este talhão. Importe as Fazendas primeiro."})
                     continue
 
+                import re as _re_talhao
+                cod_up_check = cod_final.strip().upper()
+                if _re_talhao.match(r"^(P0\d|PA\d)", cod_up_check):
+                    ignorados += 1
+                    continue
+
                 pivo_fisico = None
                 if id_ext_fis_safe:
                     pivo_fisico = Talhao.objects.filter(id_externo=id_ext_fis_safe).first()
@@ -1942,7 +1962,7 @@ def executar_importacao_itens(
                     import re
                     cod_up = cod_final.strip().upper()
                     fis_cands = [cod_up]
-                    m_pf = re.match(r"^P0*(\d+)([A-Z]*)$", cod_up)
+                    m_pf = re.match(r"^P([1-9]\d*)([A-Z]*)$", cod_up)
                     if m_pf:
                         num_pf = str(int(m_pf.group(1)))
                         fis_cands.extend([f"PIVO {num_pf}", f"PIVÔ {num_pf}", f"P{num_pf}", num_pf])
@@ -2068,6 +2088,13 @@ def executar_importacao_itens(
 
                 label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
 
+                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
+                import re as _re_plan
+                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
+                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
+                    ignorados += 1
+                    continue
+
                 if not dt_plantio:
                     erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
                     continue
@@ -2191,7 +2218,7 @@ def executar_importacao_itens(
 
                     # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
                     raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P0*(\d+)([A-Z]*)$", raw_cod_pivo)
+                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
                     if not talhao_fisico and fazenda and raw_cod_pivo:
                         if m_pivo_cod:
                             novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"

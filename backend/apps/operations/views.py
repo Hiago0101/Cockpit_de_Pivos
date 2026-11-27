@@ -471,7 +471,8 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
         status_filter = self.request.query_params.get("status")
         if status_filter:
-            qs = qs.filter(status=status_filter)
+            statuses = [s.strip().upper() for s in status_filter.split(",") if s.strip()]
+            qs = qs.filter(status__in=statuses) if len(statuses) > 1 else qs.filter(status=statuses[0])
 
         pivo_id = self.request.query_params.get("pivo")
         if pivo_id:
@@ -737,6 +738,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "variedade",
             "ciclo",
         ).defer(
+            "geojson_snapshot",
             "cultura__imagem",
             "talhao__kml_conteudo",
             "talhao__geojson_geometria",
@@ -763,8 +765,10 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             for s in statuses
         }
 
-        # Área total planejada (exclui cancelados para não inflacionar o cálculo)
-        ativos_qs = qs.exclude(status="CANCELADO")
+        # Área total planejada (exclui cancelados por padrão para não inflacionar o cálculo, exceto se filtrados explicitamente)
+        status_param = (request.query_params.get("status") or "").strip().upper()
+        requested_statuses = [s.strip() for s in status_param.split(",") if s.strip()]
+        ativos_qs = qs if "CANCELADO" in requested_statuses else qs.exclude(status="CANCELADO")
         area_total_ha = float(sum(p.area_planejada_ha for p in ativos_qs))
 
         # Distribuição por cultura

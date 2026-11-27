@@ -44,8 +44,23 @@ import {
   RotateCcw,
   Eye,
   EyeOff,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
+
+export interface CockpitSharedFilters {
+  farmIds: string[];
+  farmNames: string[];
+  unitKeys: string[];
+  unitCodes: string[];
+  seasonIds: string[];
+  cropIds: string[];
+  cropNames: string[];
+  showUnplanned: boolean;
+  viewMode: "logico" | "fisico";
+  colorMode: "cultura" | "parceiro";
+}
 
 interface PivotPlanningGanttProps {
   compact?: boolean;
@@ -56,6 +71,9 @@ interface PivotPlanningGanttProps {
   onNewPlanClick?: () => void;
   referenceDate?: string;
   onReferenceDateChange?: (date: string) => void;
+  stickyFilterBar?: boolean;
+  onSharedFiltersChange?: (filters: CockpitSharedFilters) => void;
+  children?: React.ReactNode;
 }
 
 // Cores harmoniosas e específicas por cultura
@@ -229,6 +247,9 @@ export function PivotPlanningGantt({
   onNewPlanClick,
   referenceDate,
   onReferenceDateChange,
+  stickyFilterBar = false,
+  onSharedFiltersChange,
+  children,
 }: PivotPlanningGanttProps) {
   const todayIso = useMemo(() => getTodayIso(), []);
   const [internalRefDate, setInternalRefDate] = useState<string>(() => referenceDate || todayIso);
@@ -309,7 +330,24 @@ export function PivotPlanningGantt({
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<"logico" | "fisico">("logico");
+  const [viewMode, setViewMode] = useState<"logico" | "fisico">("fisico");
+  const [colorMode, setColorMode] = useState<"cultura" | "parceiro">("cultura");
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  // Tecla Esc fecha a tela cheia do Gantt e bloqueia scroll da página enquanto aberto
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen]);
 
   // Dados
   const [farms, setFarms] = useState<Farm[]>([]);
@@ -513,6 +551,43 @@ export function PivotPlanningGantt({
         .map((c) => ({ id: c.id, label: c.descricao })),
     [crops, plannedSets.cropIds, selectedCrops]
   );
+
+  // Propaga filtros unificados para componentes irmãos (ex.: Mapa Territorial no Cockpit)
+  useEffect(() => {
+    if (!onSharedFiltersChange) return;
+    const farmNameById = new Map(farms.map((f) => [String(f.id), (f.nome || "").trim().toUpperCase()]));
+    const cropNameById = new Map(crops.map((c) => [String(c.id), (c.descricao || "").trim().toUpperCase()]));
+    const unitCodes = selectedUnits
+      .map((k) => {
+        const idx = k.indexOf("::");
+        return (idx >= 0 ? k.slice(idx + 2) : k).trim().toUpperCase();
+      })
+      .filter(Boolean);
+
+    onSharedFiltersChange({
+      farmIds: selectedFarms,
+      farmNames: selectedFarms.map((id) => farmNameById.get(String(id)) || "").filter(Boolean),
+      unitKeys: selectedUnits,
+      unitCodes,
+      seasonIds: selectedSeasons,
+      cropIds: selectedCrops,
+      cropNames: selectedCrops.map((id) => cropNameById.get(String(id)) || "").filter(Boolean),
+      showUnplanned,
+      viewMode,
+      colorMode,
+    });
+  }, [
+    onSharedFiltersChange,
+    selectedFarms,
+    selectedUnits,
+    selectedSeasons,
+    selectedCrops,
+    showUnplanned,
+    viewMode,
+    colorMode,
+    farms,
+    crops,
+  ]);
 
   // Janela de datas ISO atualmente posicionada no Gantt (carga sob demanda por período)
   const formatDateIsoLocal = (d: Date) =>
@@ -1262,66 +1337,154 @@ export function PivotPlanningGantt({
       combinedEvents.sort((a, b) => getStart(a).localeCompare(getStart(b)));
       eventsMap.set(unit.id, combinedEvents);
 
-      // Atribui faixas paralelas (lanes) para culturas que ocorrem simultaneamente no mesmo pivô/unidade
-      const laneEndDates: Date[] = [];
-      for (const evt of combinedEvents) {
-        const sDate = new Date(getStart(evt) + "T00:00:00");
-        const eDate = new Date(getEnd(evt) + "T00:00:00");
-
-        let assigned = -1;
-        for (let l = 0; l < laneEndDates.length; l++) {
-          // Permite que culturas consecutivas com sobreposição de transição (<= diasTolerancia) fiquem na mesma faixa
-          const allowedReentry = new Date(laneEndDates[l]!.getTime() - (diasTolerancia * 24 * 60 * 60 * 1000));
-          if (allowedReentry <= sDate) {
-            assigned = l;
-            laneEndDates[l] = eDate;
-            break;
-          }
-        }
-        if (assigned === -1) {
-          assigned = laneEndDates.length;
-          laneEndDates.push(eDate);
-        }
-        eventLanesMap.set(evt.id, assigned);
-      }
-      unitTotalLanesMap.set(unit.id, Math.max(1, laneEndDates.length));
-
-      const unitFree: FreePeriodWindow[] = [];
+      const unitFree: (FreePeriodWindow & { _laneStart?: number; _laneCount?: number; _divisionLabel?: string })[] = [];
       const unitConf: PlanningConflict[] = [];
 
-      // Sweep-line (interval merge): uma janela só é LIVRE quando TODAS as culturas
-      // anteriores já encerraram antes do início da próxima cultura.
-      if (combinedEvents.length > 1) {
-        let maxEndEvt = combinedEvents[0]!;
-        let maxEndStr = getEnd(maxEndEvt);
+      // Atribui faixas paralelas (lanes):
+      // No modo "Talhão Físico", alinha cada divisão lógica (ex: P1A com P1A, P1B com P1B, P1C com P1C)
+      // em blocos próprios de faixas E calcula janelas livres individualmente por divisão!
+      if (viewMode === "fisico") {
+        const byDivision = new Map<string, PlanCalendarEvent[]>();
+        for (const evt of combinedEvents) {
+          const divKey = (
+            evt.pivo_talhao_codigo ||
+            evt.talhao_codigo ||
+            unit.codigo ||
+            "__GERAL__"
+          )
+            .trim()
+            .toUpperCase();
+          const list = byDivision.get(divKey);
+          if (list) list.push(evt);
+          else byDivision.set(divKey, [evt]);
+        }
 
-        for (let i = 1; i < combinedEvents.length; i++) {
-          const eProx = combinedEvents[i]!;
-          const iniProx = getStart(eProx);
-          const fimProx = getEnd(eProx);
+        const sortedDivisions = Array.from(byDivision.entries()).sort(([a], [b]) =>
+          a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" })
+        );
 
-          const dMaxFim = new Date(maxEndStr + "T00:00:00");
-          const dIniProx = new Date(iniProx + "T00:00:00");
-          const gapDays = Math.round((dIniProx.getTime() - dMaxFim.getTime()) / (1000 * 60 * 60 * 24));
+        let laneOffset = 0;
+        for (const [divKey, divEvents] of sortedDivisions) {
+          const divLaneEnds: Date[] = [];
+          for (const evt of divEvents) {
+            const sDate = new Date(getStart(evt) + "T00:00:00");
+            const eDate = new Date(getEnd(evt) + "T00:00:00");
 
-          if (gapDays >= 5) {
-            unitFree.push({
-              id: `fp-${unit.id}-${maxEndEvt.id}-${eProx.id}`,
-              start: maxEndStr,
-              end: iniProx,
-              dias_livres: gapDays,
-              label: `LIVRE (${gapDays} dias)`,
-              tipo: "LIVRE",
-              cultura_anterior: maxEndEvt.cultura_nome,
-              cultura_proxima: eProx.cultura_nome,
-              plano_anterior_id: maxEndEvt.id,
-              plano_proximo_id: eProx.id,
-            });
+            let assigned = -1;
+            for (let l = 0; l < divLaneEnds.length; l++) {
+              const allowedReentry = new Date(
+                divLaneEnds[l]!.getTime() - diasTolerancia * 24 * 60 * 60 * 1000
+              );
+              if (allowedReentry <= sDate) {
+                assigned = l;
+                divLaneEnds[l] = eDate;
+                break;
+              }
+            }
+            if (assigned === -1) {
+              assigned = divLaneEnds.length;
+              divLaneEnds.push(eDate);
+            }
+            eventLanesMap.set(evt.id, laneOffset + assigned);
           }
 
-          if (fimProx > maxEndStr) {
-            maxEndStr = fimProx;
-            maxEndEvt = eProx;
+          const divLanes = Math.max(1, divLaneEnds.length);
+
+          // Sweep-line de janelas livres específico desta divisão (ex: P1B livre entre Algodão e Milho Doce)
+          if (divEvents.length > 1) {
+            let maxEndEvt = divEvents[0]!;
+            let maxEndStr = getEnd(maxEndEvt);
+            for (let i = 1; i < divEvents.length; i++) {
+              const eProx = divEvents[i]!;
+              const iniProx = getStart(eProx);
+              const fimProx = getEnd(eProx);
+              const dMaxFim = new Date(maxEndStr + "T00:00:00");
+              const dIniProx = new Date(iniProx + "T00:00:00");
+              const gapDays = Math.round((dIniProx.getTime() - dMaxFim.getTime()) / (1000 * 60 * 60 * 24));
+              if (gapDays >= 5) {
+                unitFree.push({
+                  id: `fp-${unit.id}-${divKey}-${maxEndEvt.id}-${eProx.id}`,
+                  start: maxEndStr,
+                  end: iniProx,
+                  dias_livres: gapDays,
+                  label: `LIVRE (${gapDays} dias)`,
+                  tipo: "LIVRE",
+                  cultura_anterior: maxEndEvt.cultura_nome,
+                  cultura_proxima: eProx.cultura_nome,
+                  plano_anterior_id: maxEndEvt.id,
+                  plano_proximo_id: eProx.id,
+                  _laneStart: laneOffset,
+                  _laneCount: divLanes,
+                  ...(divKey !== "__GERAL__" ? { _divisionLabel: divKey } : {}),
+                });
+              }
+              if (fimProx > maxEndStr) {
+                maxEndStr = fimProx;
+                maxEndEvt = eProx;
+              }
+            }
+          }
+
+          laneOffset += divLanes;
+        }
+        unitTotalLanesMap.set(unit.id, Math.max(1, laneOffset));
+      } else {
+        const laneEndDates: Date[] = [];
+        for (const evt of combinedEvents) {
+          const sDate = new Date(getStart(evt) + "T00:00:00");
+          const eDate = new Date(getEnd(evt) + "T00:00:00");
+
+          let assigned = -1;
+          for (let l = 0; l < laneEndDates.length; l++) {
+            // Permite que culturas consecutivas com sobreposição de transição (<= diasTolerancia) fiquem na mesma faixa
+            const allowedReentry = new Date(laneEndDates[l]!.getTime() - (diasTolerancia * 24 * 60 * 60 * 1000));
+            if (allowedReentry <= sDate) {
+              assigned = l;
+              laneEndDates[l] = eDate;
+              break;
+            }
+          }
+          if (assigned === -1) {
+            assigned = laneEndDates.length;
+            laneEndDates.push(eDate);
+          }
+          eventLanesMap.set(evt.id, assigned);
+        }
+        unitTotalLanesMap.set(unit.id, Math.max(1, laneEndDates.length));
+
+        // Sweep-line (interval merge) para modo Talhão Lógico
+        if (combinedEvents.length > 1) {
+          let maxEndEvt = combinedEvents[0]!;
+          let maxEndStr = getEnd(maxEndEvt);
+
+          for (let i = 1; i < combinedEvents.length; i++) {
+            const eProx = combinedEvents[i]!;
+            const iniProx = getStart(eProx);
+            const fimProx = getEnd(eProx);
+
+            const dMaxFim = new Date(maxEndStr + "T00:00:00");
+            const dIniProx = new Date(iniProx + "T00:00:00");
+            const gapDays = Math.round((dIniProx.getTime() - dMaxFim.getTime()) / (1000 * 60 * 60 * 24));
+
+            if (gapDays >= 5) {
+              unitFree.push({
+                id: `fp-${unit.id}-${maxEndEvt.id}-${eProx.id}`,
+                start: maxEndStr,
+                end: iniProx,
+                dias_livres: gapDays,
+                label: `LIVRE (${gapDays} dias)`,
+                tipo: "LIVRE",
+                cultura_anterior: maxEndEvt.cultura_nome,
+                cultura_proxima: eProx.cultura_nome,
+                plano_anterior_id: maxEndEvt.id,
+                plano_proximo_id: eProx.id,
+              });
+            }
+
+            if (fimProx > maxEndStr) {
+              maxEndStr = fimProx;
+              maxEndEvt = eProx;
+            }
           }
         }
       }
@@ -1466,8 +1629,22 @@ export function PivotPlanningGantt({
 
   return (
     <div className="space-y-4 w-full">
-      {/* Barra de Controles e Filtros do Gantt */}
-      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+      {/* Wrapper de Tela Cheia do Gantt (inclui a barra de filtros + o quadro do Gantt) */}
+      <div
+        className={
+          isFullscreen
+            ? "fixed inset-0 !m-0 h-dvh w-screen z-[48] bg-background flex flex-col gap-3 p-3 overflow-hidden"
+            : "contents"
+        }
+      >
+        {/* Barra de Controles e Filtros do Gantt (sticky acompanha rolagem sobre Gantt e Mapa no Cockpit) */}
+        <div
+          className={`rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 shrink-0 ${
+            stickyFilterBar && !isFullscreen
+              ? "sticky top-16 z-[45] bg-card/95 backdrop-blur-md shadow-md"
+              : ""
+          }`}
+        >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -1486,6 +1663,36 @@ export function PivotPlanningGantt({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {/* Alternador de Cores: Cultura vs Parceiro (vale para Gantt e Mapa) */}
+            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+              <button
+                type="button"
+                onClick={() => setColorMode("cultura")}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  colorMode === "cultura"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Exibir cores por Cultura no Gantt e no Mapa"
+              >
+                <Sprout className="size-3 text-emerald-500" />
+                <span>Cultura</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setColorMode("parceiro")}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  colorMode === "parceiro"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Exibir cores por Parceiro no Gantt e no Mapa"
+              >
+                <Handshake className="size-3 text-blue-500" />
+                <span>Parceiro</span>
+              </button>
+            </div>
+
             {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
             <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
               <button
@@ -1743,7 +1950,13 @@ export function PivotPlanningGantt({
 
       {/* Container Principal do Gantt com Rolagem Vertical/Horizontal e Cabeçalho Fixo */}
       <TooltipProvider delayDuration={120}>
-      <div className="rounded-xl border border-border bg-card shadow-sm">
+      <div
+        className={
+          isFullscreen
+            ? "flex-1 min-h-0 flex flex-col rounded-xl border border-border bg-card shadow-sm overflow-hidden"
+            : "relative z-0 isolate rounded-xl border border-border bg-card shadow-sm"
+        }
+      >
         {loading && planningUnits.length === 0 ? (
           <div className="py-24 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
             <RefreshCw className="size-5 animate-spin text-primary" />
@@ -1756,7 +1969,11 @@ export function PivotPlanningGantt({
           </div>
         ) : (
           <>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-border/60 bg-muted/20 text-[11px] text-muted-foreground rounded-t-xl">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-border/60 bg-muted/20 text-[11px] text-muted-foreground ${
+              isFullscreen ? "" : "rounded-t-xl"
+            }`}
+          >
             <div className="flex items-center gap-3.5">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
@@ -1767,7 +1984,7 @@ export function PivotPlanningGantt({
                 <span className="font-medium text-foreground/85">Talhão (Subdivisão)</span>
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <span className="font-semibold text-foreground">
                 {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
               </span>
@@ -1775,15 +1992,33 @@ export function PivotPlanningGantt({
               <span className="font-semibold text-foreground">
                 {planningUnits.length} {planningUnits.length === 1 ? "talhão" : "talhões"}
               </span>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Gantt em tela cheia"}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="size-3 text-primary" />
+                    <span>Sair (Esc)</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="size-3 text-primary" />
+                    <span>Tela Cheia</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
           <div
             ref={ganttScrollRef}
             onMouseDown={handleTimelineMouseDown}
             onClickCapture={handleTimelineClickCapture}
-            className={`overflow-auto max-h-[72vh] rounded-b-xl select-none w-full ${
-              isDraggingTimeline ? "cursor-grabbing" : "cursor-grab"
-            }`}
+            className={`overflow-auto select-none w-full ${
+              isFullscreen ? "flex-1 min-h-0" : "max-h-[72vh] rounded-b-xl"
+            } ${isDraggingTimeline ? "cursor-grabbing" : "cursor-grab"}`}
           >
             <div className="w-full min-w-[980px]">
               {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
@@ -1990,9 +2225,31 @@ export function PivotPlanningGantt({
                                   c.id === evt.cultura_id ||
                                   c.descricao?.toUpperCase() === evt.cultura_nome?.toUpperCase()
                               );
-                              const customHex = evt.cultura_cor || cropObj?.cor;
-                              const colors = getCropColors(evt.cultura_nome, customHex);
-                              const cropImg = cropObj?.imagem || evt.cultura_imagem;
+                              const hasPartner = Boolean((evt as any).parceiro_nome || evt.parceiro_id);
+                              const partnerLogo =
+                                (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
+                                (evt as any).parceiro_logo;
+                              const partnerHex = hasPartner
+                                ? (evt as any).parceiro_cor || "#3B82F6"
+                                : "#10B981";
+                              const customHex =
+                                colorMode === "parceiro"
+                                  ? partnerHex
+                                  : evt.cultura_cor || cropObj?.cor;
+                              const colors = getCropColors(
+                                colorMode === "parceiro"
+                                  ? (evt as any).parceiro_nome || "PRODUCAO PROPRIA"
+                                  : evt.cultura_nome,
+                                customHex
+                              );
+                              const cropImg =
+                                colorMode === "parceiro"
+                                  ? partnerLogo || undefined
+                                  : cropObj?.imagem || evt.cultura_imagem;
+                              const barPrimaryLabel =
+                                colorMode === "parceiro" && (evt as any).parceiro_nome
+                                  ? `${(evt as any).parceiro_nome} · ${evt.cultura_nome}`
+                                  : evt.cultura_nome;
                               const hasRealPlantio = Boolean(evt.data_plantio_real);
                               const hasRealColheita = Boolean(evt.data_colheita_real);
 
@@ -2047,7 +2304,11 @@ export function PivotPlanningGantt({
                                           <img
                                             src={cropImg}
                                             alt=""
-                                            className="size-3.5 rounded object-cover shrink-0"
+                                            className={
+                                              colorMode === "parceiro"
+                                                ? "h-4 max-w-[36px] rounded bg-white/95 px-0.5 object-contain shrink-0 border border-black/10"
+                                                : "size-3.5 rounded object-cover shrink-0"
+                                            }
                                           />
                                         ) : (
                                           <span
@@ -2063,7 +2324,7 @@ export function PivotPlanningGantt({
                                           }`}
                                           style={isInherited ? undefined : colors.textStyle}
                                         >
-                                          {evt.cultura_nome}
+                                          {barPrimaryLabel}
                                         </span>
                                         {(() => {
                                           const divLabel = viewMode === "fisico" ? getLogicalDivisionLabel(evt) : "";
@@ -2084,9 +2345,26 @@ export function PivotPlanningGantt({
                                           </span>
                                         )}
                                       </div>
-                                      <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
-                                        {pos.actualDays}d
-                                      </span>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {!isInherited &&
+                                          colorMode !== "parceiro" &&
+                                          partnerLogo &&
+                                          pos.widthPercent >= 14 && (
+                                            <span
+                                              className="inline-flex items-center justify-center rounded bg-white/95 px-1 py-0.5 border border-black/10 shadow-xs shrink-0"
+                                              title={`Parceiro: ${(evt as any).parceiro_nome || "Parceiro"}`}
+                                            >
+                                              <img
+                                                src={partnerLogo}
+                                                alt={(evt as any).parceiro_nome || "Parceiro"}
+                                                className="h-3.5 max-w-[48px] object-contain"
+                                              />
+                                            </span>
+                                          )}
+                                        <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
+                                          {pos.actualDays}d
+                                        </span>
+                                      </div>
                                     </div>
                                   ) : (
                                     <>
@@ -2260,6 +2538,28 @@ export function PivotPlanningGantt({
                                               </span>
                                             </div>
                                           )}
+                                          {(evt as any).parceiro_nome && (() => {
+                                            const pLogo =
+                                              (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
+                                              (evt as any).parceiro_logo;
+                                            return (
+                                              <div className="flex items-center justify-between gap-2 text-muted-foreground pt-1 border-t border-border/50">
+                                                <span>Parceiro:</span>
+                                                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                                  {pLogo ? (
+                                                    <img
+                                                      src={pLogo}
+                                                      alt={(evt as any).parceiro_nome}
+                                                      className="size-4 rounded-sm object-contain bg-white border border-border/50 shrink-0"
+                                                    />
+                                                  ) : (
+                                                    <Handshake className="size-3.5 text-blue-500 shrink-0" />
+                                                  )}
+                                                  <span>{(evt as any).parceiro_nome}</span>
+                                                </span>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
 
                                         {(timelineByUnit.groupedEventIdsMap?.get(evt.id)?.length ?? 1) > 1 && (
@@ -2282,21 +2582,34 @@ export function PivotPlanningGantt({
                               const wp = pos.widthPercent ?? 0;
                               const isWide = wp >= 5.5;
                               const isMedium = wp >= 1.8 && !isWide;
+                              const laneStart = (fp as any)._laneStart as number | undefined;
+                              const laneCount = ((fp as any)._laneCount as number | undefined) || 1;
+                              const fpStyle: React.CSSProperties =
+                                laneStart !== undefined
+                                  ? {
+                                      left: pos.left,
+                                      width: pos.width,
+                                      top: `${laneStart * 32 + 4}px`,
+                                      height: `${laneCount * 32 - 4}px`,
+                                    }
+                                  : { left: pos.left, width: pos.width };
 
                               return (
                                 <Tooltip key={fp.id}>
                                   <TooltipTrigger asChild>
                                     <div
-                                      style={{ left: pos.left, width: pos.width }}
-                                      className="absolute top-2 bottom-2 z-10 hover:z-30 group/fp cursor-default flex items-center justify-center"
+                                      style={fpStyle}
+                                      className={`absolute ${
+                                        laneStart !== undefined ? "" : "top-2 bottom-2"
+                                      } z-10 hover:z-30 group/fp cursor-default flex items-center justify-center`}
                                     >
                                       {/* Faixa visual da janela livre (cinza neutro discreto) */}
                                       <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
-                                        {fp.dias_livres >= 20 && isWide ? (
+                                        {fp.dias_livres >= 5 && isWide ? (
                                           <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
                                             <span>Livre ({fp.dias_livres}d)</span>
                                           </span>
-                                        ) : fp.dias_livres >= 20 && isMedium ? (
+                                        ) : fp.dias_livres >= 5 && isMedium ? (
                                           <span className="text-[9.5px] font-semibold whitespace-nowrap">
                                             {fp.dias_livres}d
                                           </span>
@@ -2311,8 +2624,8 @@ export function PivotPlanningGantt({
                                   >
                                     <Clock className="size-3 shrink-0 text-emerald-400 dark:text-emerald-600" />
                                     <span>
-                                      JANELA LIVRE ({fp.dias_livres} dias) · {fp.start ? isoToBR(fp.start) : ""} a{" "}
-                                      {fp.end ? isoToBR(fp.end) : ""}
+                                      JANELA LIVRE{(fp as any)._divisionLabel ? ` (${(fp as any)._divisionLabel})` : ""} · {fp.dias_livres} dias ({fp.start ? isoToBR(fp.start) : ""} a{" "}
+                                      {fp.end ? isoToBR(fp.end) : ""})
                                     </span>
                                     {fp.cultura_anterior && fp.cultura_proxima && (
                                       <span className="text-zinc-400 dark:text-zinc-500 font-normal ml-0.5">
@@ -2389,6 +2702,10 @@ export function PivotPlanningGantt({
         )}
       </div>
       </TooltipProvider>
+      </div>
+
+      {/* Conteúdo adicional compartilhando a mesma barra sticky (ex.: Mapa no Cockpit) */}
+      {children}
 
       {/* Modais de Ação Integrados */}
       {selectedPlanForDetail && (
