@@ -103,15 +103,19 @@ for /f "delims=" %%H in ('git rev-parse HEAD 2^>nul') do set "AFTER_COMMIT=%%H"
 :: Flags de acao
 set "NEED_PIP=0"
 set "NEED_BACKEND=0"
+set "NEED_COLLECTSTATIC=0"
 set "NEED_NPM_INSTALL=0"
 set "NEED_FRONTEND=0"
 set "FORCE_ALL=0"
+
+:: Se a pasta staticfiles ainda nao existir no servidor, garante o collectstatic
+if not exist "backend\staticfiles" set "NEED_COLLECTSTATIC=1"
 
 if "!BEFORE_COMMIT!"=="!AFTER_COMMIT!" (
     echo.
     echo [INFO] O servidor ja esta no commit mais recente ^(!AFTER_COMMIT:~0,7!^).
     echo.
-    choice /C SN /M "Deseja forcar migrate, build do frontend e reinicio dos servicos mesmo assim"
+    choice /C SN /M "Deseja forcar migrate, collectstatic, build do frontend e reinicio dos servicos mesmo assim"
     if errorlevel 2 (
         echo.
         echo [INFO] Nenhuma acao executada. Verificando status dos servicos...
@@ -119,6 +123,7 @@ if "!BEFORE_COMMIT!"=="!AFTER_COMMIT!" (
     )
     set "FORCE_ALL=1"
     set "NEED_BACKEND=1"
+    set "NEED_COLLECTSTATIC=1"
     set "NEED_FRONTEND=1"
 ) else (
     echo [INFO] Atualizado de !BEFORE_COMMIT:~0,7! para !AFTER_COMMIT:~0,7!.
@@ -131,9 +136,12 @@ if "!BEFORE_COMMIT!"=="!AFTER_COMMIT!" (
         if /I "!FILE!"=="backend/requirements.txt" (
             set "NEED_PIP=1"
             set "NEED_BACKEND=1"
+            set "NEED_COLLECTSTATIC=1"
         )
         if /I "!FILE:~0,8!"=="backend/" (
             set "NEED_BACKEND=1"
+            echo "!FILE!" | findstr /I /C:"/static/" /C:"/templates/" /C:"settings.py" /C:".css" /C:".js" /C:".svg" /C:".png" /C:".ico" >nul
+            if not errorlevel 1 set "NEED_COLLECTSTATIC=1"
         )
         if /I "!FILE!"=="package.json" (
             set "NEED_NPM_INSTALL=1"
@@ -157,10 +165,11 @@ if "!BEFORE_COMMIT!"=="!AFTER_COMMIT!" (
 
 echo.
 echo [RESUMO DA ANALISE]
-echo   - Instalar dependencias Python ^(pip^):  !NEED_PIP!
-echo   - Atualizar Backend / Migrate:          !NEED_BACKEND!
-echo   - Instalar dependencias Node ^(npm^):    !NEED_NPM_INSTALL!
-echo   - Build e reinicio do Frontend:         !NEED_FRONTEND!
+echo   - Instalar dependencias Python ^(pip^):     !NEED_PIP!
+echo   - Atualizar Backend / Migrate:             !NEED_BACKEND!
+echo   - Coletar estaticos ^(collectstatic^):       !NEED_COLLECTSTATIC!
+echo   - Instalar dependencias Node ^(npm^):       !NEED_NPM_INSTALL!
+echo   - Build e reinicio do Frontend:            !NEED_FRONTEND!
 echo.
 
 :: 9. Dependencias Python (se requirements.txt mudou)
@@ -190,6 +199,21 @@ if "!NEED_BACKEND!"=="1" (
     )
 ) else (
     echo [4/6] Backend sem alteracoes ^(migrate pulado^).
+)
+
+if "!NEED_COLLECTSTATIC!"=="1" (
+    echo.
+    echo [4/6] Coletando arquivos estaticos do Django ^(collectstatic^)...
+    "%PYTHON_BIN%" backend\manage.py collectstatic --noinput
+    if errorlevel 1 (
+        echo.
+        echo [ERRO] Falha no "manage.py collectstatic".
+        echo        Corrija o problema antes de reiniciar o backend.
+        pause
+        exit /b 1
+    )
+) else (
+    echo [4/6] Arquivos estaticos Django sem alteracao ^(collectstatic pulado^).
 )
 
 :: 11. Dependencias Node e Build do Frontend
