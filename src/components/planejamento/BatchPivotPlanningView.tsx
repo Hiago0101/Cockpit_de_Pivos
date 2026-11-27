@@ -450,9 +450,12 @@ export function BatchPivotPlanningView() {
     setFormSubmitting(true);
     try {
       const partnerObj = partners.find((p) => p.id === formParceiroId);
+      const normalizedPtId =
+        formPivoTalhaoId && formPivoTalhaoId !== "__FISICO__" ? formPivoTalhaoId : null;
       if (editingPlan) {
         await api.updatePlan(editingPlan.id, {
           ciclo: formCicloId,
+          pivo_talhao: normalizedPtId,
           cultura: formCulturaId,
           variedade: formVariedadeId || null,
           parceiro: formParceiroId || null,
@@ -467,7 +470,7 @@ export function BatchPivotPlanningView() {
         });
         toast.success("Linha de planejamento atualizada com sucesso!");
       } else {
-        const targetPtId = formPivoTalhaoId || null;
+        const targetPtId = normalizedPtId;
         // Não grava o talhão físico no cadastro de pivô talhão, pois o físico já está no cadastro de talhão físico!
 
         await api.createPlan({
@@ -504,75 +507,17 @@ export function BatchPivotPlanningView() {
 
   // Adiciona nova linha de cultura em rascunho (permite clicar várias vezes para adicionar N linhas)
   const handleAddDraftRow = (field: Field, preferredCicloId?: string) => {
-    const existingPlansForField = plansByField.get(field.id) || [];
-    const currentDrafts = draftRowsByField[field.id] || [];
-    const defaultCicloId =
-      preferredCicloId ||
-      currentDrafts[currentDrafts.length - 1]?.cicloId ||
-      cicloFilters[0] ||
-      ciclos[0]?.id ||
-      "";
-
-    const existingPlansInCycle = existingPlansForField.filter(
-      (p) => !defaultCicloId || String(p.ciclo || "") === String(defaultCicloId)
-    );
-    const currentDraftsInCycle = currentDrafts.filter(
-      (d) => !defaultCicloId || String(d.cicloId || "") === String(defaultCicloId)
-    );
-
-    // Sub-talhões deste pivô físico amarrados à fazenda e ao ciclo selecionado
-    const subTalhoesForField = pivotsTalhao.filter(
-      (pt) =>
-        String(pt.fazenda) === String(field.fazenda) &&
-        (!defaultCicloId || !pt.ciclo || String(pt.ciclo || "") === String(defaultCicloId)) &&
-        ((pt.pivo_fisico && String(pt.pivo_fisico) === String(field.id)) ||
-          (pt.pivo_fisico_codigo && pt.pivo_fisico_codigo === field.codigo) ||
-          existingPlansInCycle.some((p) => p.pivo_talhao === pt.id))
-    );
-
-    const isDivided = subTalhoesForField.length > 1;
-    const willHaveMultiple = existingPlansInCycle.length + currentDraftsInCycle.length + 1 > 1;
-
-    // Sub-talhões já ocupados ou selecionados neste ciclo
-    const usedPtIds = new Set<string>();
-    existingPlansInCycle.forEach((p) => {
-      if (p.pivo_talhao) usedPtIds.add(p.pivo_talhao);
-    });
-    currentDraftsInCycle.forEach((d) => {
-      if (d.pivoTalhaoId) usedPtIds.add(d.pivoTalhaoId);
-    });
-
-    // Sub-talhões sobrando deste pivô neste ciclo
-    const availablePts = subTalhoesForField.filter((pt) => !usedPtIds.has(pt.id));
-
-    // Só vincula automaticamente sub-talhão sobrando se o pivô for dividido neste ciclo e tiver mais de 1 cultura
-    const nextPt = isDivided && willHaveMultiple ? availablePts[0] || null : null;
-
-    // Área padrão: se tem sub-talhão sobrando, usa a área dele. Caso contrário, calcula o saldo do ciclo na área física
-    let defaultArea = "";
-    if (nextPt?.area_ha) {
-      defaultArea = String(nextPt.area_ha);
-    } else {
-      const remainingHa = Math.max(
-        0,
-        Number(field.area_ha || 0) -
-          existingPlansInCycle.reduce((acc, p) => acc + (Number(p.area_planejada_ha) || 0), 0) -
-          currentDraftsInCycle.reduce((acc, d) => acc + (Number(d.areaHa) || 0), 0)
-      );
-      defaultArea = remainingHa > 0 ? remainingHa.toFixed(2) : String(field.area_ha || "");
-    }
-
     const today = new Date().toISOString().split("T")[0] || "";
     const harvestDate = new Date(Date.now() + 120 * 86400000).toISOString().split("T")[0] || "";
 
     const newDraft = {
       tempId: `draft-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      cicloId: defaultCicloId,
-      culturaId: crops[0]?.id || "",
+      cicloId: preferredCicloId || "",
+      culturaId: "",
       variedadeId: "",
-      pivoTalhaoId: nextPt ? nextPt.id : "",
+      pivoTalhaoId: "",
       parceiroId: "",
-      areaHa: defaultArea,
+      areaHa: "",
       dataPlantio: today,
       dataColheita: harvestDate,
       status: "PLANEJADO" as CropPlanStatus,
@@ -596,11 +541,20 @@ export function BatchPivotPlanningView() {
         if (r.tempId !== tempId) return r;
         const next: any = { ...r, [key]: value };
 
-        // Se alterou o sub-talhão vinculado, auto-preenche a área cadastrada dele
+        // Se alterou o talhão vinculado, auto-preenche a área cadastrada (da subdivisão ou do pivô inteiro)
         if (key === "pivoTalhaoId") {
-          const pt = pivotsTalhao.find((item) => item.id === value);
-          if (pt?.area_ha) {
-            next.areaHa = String(pt.area_ha);
+          if (!value) {
+            next.areaHa = "";
+          } else if (value === "__FISICO__") {
+            const parentField = fields.find((f) => f.id === fieldId);
+            if (parentField?.area_ha) {
+              next.areaHa = String(parentField.area_ha);
+            }
+          } else {
+            const pt = pivotsTalhao.find((item) => item.id === value);
+            if (pt?.area_ha) {
+              next.areaHa = String(pt.area_ha);
+            }
           }
         }
         if (key === "culturaId") {
@@ -633,6 +587,7 @@ export function BatchPivotPlanningView() {
   };
 
   const handleSaveAllDraftsForField = async (field: Field) => {
+    if (formSubmitting) return;
     const drafts = draftRowsByField[field.id] || [];
     if (!drafts.length) return;
 
@@ -644,6 +599,10 @@ export function BatchPivotPlanningView() {
 
     for (let i = 0; i < drafts.length; i++) {
       const d = drafts[i]!;
+      if (!d.pivoTalhaoId) {
+        toast.error(`Selecione o talhão na linha ${i + 1}.`);
+        return;
+      }
       if (!d.cicloId) {
         toast.error(`Selecione o ciclo na linha ${i + 1}.`);
         return;
@@ -656,9 +615,18 @@ export function BatchPivotPlanningView() {
         toast.error(`Informe uma área válida na linha ${i + 1}.`);
         return;
       }
+      if (!d.dataPlantio || !d.dataColheita) {
+        toast.error(`Informe as datas de plantio e colheita na linha ${i + 1}.`);
+        return;
+      }
+      if (d.dataColheita < d.dataPlantio) {
+        toast.error(`A data de colheita não pode ser anterior ao plantio na linha ${i + 1}.`);
+        return;
+      }
     }
 
     setFormSubmitting(true);
+    const savedTempIds = new Set<string>();
     try {
       for (let i = 0; i < drafts.length; i++) {
         const d = drafts[i]!;
@@ -686,12 +654,27 @@ export function BatchPivotPlanningView() {
           permite_sobreposicao: true,
           justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do pivô",
         });
+
+        // Marca esta linha como já salva para nunca ser duplicada caso uma linha seguinte dê erro
+        savedTempIds.add(d.tempId);
       }
 
-      toast.success(`${drafts.length} cultura(s) adicionada(s) com sucesso ao pivô ${field.codigo}!`);
+      toast.success(`${savedTempIds.size} cultura(s) adicionada(s) com sucesso ao pivô ${field.codigo}!`);
       handleClearDraftsForField(field.id);
       loadPlanningData(true);
     } catch (err: any) {
+      if (savedTempIds.size > 0) {
+        setDraftRowsByField((prev) => {
+          const remaining = (prev[field.id] || []).filter((r) => !savedTempIds.has(r.tempId));
+          if (remaining.length === 0) {
+            const next = { ...prev };
+            delete next[field.id];
+            return next;
+          }
+          return { ...prev, [field.id]: remaining };
+        });
+        loadPlanningData(true);
+      }
       toast.error(err?.message || "Erro ao salvar culturas no pivô.");
     } finally {
       setFormSubmitting(false);
@@ -724,22 +707,7 @@ export function BatchPivotPlanningView() {
     try {
       await api.deletePlan(planToDelete.id);
 
-      // Se este planejamento estava associado a um sub-talhão e nenhum outro plano o utiliza,
-      // exclui também o sub-talhão para não deixar talhão residual no cadastro!
-      if (planToDelete.pivo_talhao) {
-        const isUsedByOtherPlan = plans.some(
-          (p) => p.id !== planToDelete.id && p.pivo_talhao === planToDelete.pivo_talhao
-        );
-        if (!isUsedByOtherPlan) {
-          try {
-            await api.deletePivotTalhao(planToDelete.pivo_talhao);
-          } catch (e) {
-            console.warn("Sub-talhão já havia sido excluído ou não pôde ser removido:", e);
-          }
-        }
-      }
-
-      toast.success("Cultura e talhão associado removidos com sucesso.");
+      toast.success("Cultura removida do planejamento com sucesso.");
       setDeleteModalOpen(false);
       setPlanToDelete(null);
       loadPlanningData(true);
@@ -1140,24 +1108,32 @@ export function BatchPivotPlanningView() {
                         {/* Linhas de Cadastro */}
                         <div className="space-y-3">
                           {fieldDrafts.map((draft, idx) => {
-                            const usedByOtherDrafts = new Set(
-                              fieldDrafts
-                                .filter((d) => d.tempId !== draft.tempId && d.pivoTalhaoId)
-                                .map((d) => d.pivoTalhaoId)
-                            );
-                            const availableOptions = availableSubTalhoes.filter(
-                              (pt) =>
-                                !usedByOtherDrafts.has(pt.id) &&
-                                (!draft.cicloId || String(pt.ciclo || "") === String(draft.cicloId))
-                            );
-                            const subTalhoesInDraftCycle = subTalhoesForField.filter(
-                              (pt) => !draft.cicloId || String(pt.ciclo || "") === String(draft.cicloId)
-                            );
-
-                            const shouldShowSubTalhao =
-                              subTalhoesInDraftCycle.length > 1 &&
-                              fieldPlans.length + fieldDrafts.length > 1 &&
-                              availableOptions.length > 0;
+                            const sameFieldPts = pivotsTalhao
+                              .filter(
+                                (pt) => pt.fazenda === field.fazenda && pt.pivo_fisico === field.id
+                              )
+                              .sort((a, b) =>
+                                (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", {
+                                  numeric: true,
+                                  sensitivity: "base",
+                                })
+                              );
+                            const draftTalhaoOptions = [
+                              {
+                                id: "__FISICO__",
+                                label: `${field.codigo}${
+                                  field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
+                                }`,
+                                badge: "Inteiro",
+                              },
+                              ...sameFieldPts.map((pt) => ({
+                                id: pt.id,
+                                label: `${pt.codigo}${
+                                  pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                                }`,
+                                badge: "Divisão",
+                              })),
+                            ];
 
                             return (
                               <div
@@ -1185,32 +1161,43 @@ export function BatchPivotPlanningView() {
                                 </div>
 
                                 <div className="flex flex-wrap items-end gap-3 w-full">
-                                  {/* Sub-talhão Sobrando: só exibe se tiver mais de 1 cultura e for dividido */}
-                                  {shouldShowSubTalhao && (
-                                    <div className="space-y-1 w-full sm:w-52 md:w-60 shrink-0">
+                                  {/* Talhão Vinculado: apenas o próprio pivô físico (inteiro) e suas divisões */}
+                                  <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0">
+                                    <div className="flex items-center justify-between gap-2">
                                       <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                                         <Grid3x3 className="size-3 text-primary" />
-                                        Talhão / Sobrando
+                                        Talhão Vinculado *
                                       </Label>
-                                      <SearchableFilterSelect
-                                        label="Talhão"
-                                        placeholder="(Novo / Criar Automático)"
-                                        searchPlaceholder="Buscar talhão..."
-                                        icon={<Grid3x3 className="size-3 text-muted-foreground" />}
-                                        singleSelect={true}
-                                        hideAllOption={true}
-                                        options={availableOptions.map((pt) => ({
-                                          id: pt.id,
-                                          label: `${pt.codigo} — ${pt.nome || "Talhão"} (${Number(pt.area_ha || 0).toFixed(2)} ha)`,
-                                        }))}
-                                        selectedIds={draft.pivoTalhaoId ? [draft.pivoTalhaoId] : []}
-                                        onChange={(ids) =>
-                                          handleUpdateDraftRow(field.id, draft.tempId, "pivoTalhaoId", ids[0] || "")
-                                        }
-                                        className="h-9 w-full text-xs shadow-xs"
-                                      />
+                                      <a
+                                        href="/pivos-talhao"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-[10px] text-primary hover:underline font-semibold"
+                                        title="Abrir cadastro de talhões em nova aba"
+                                      >
+                                        + Novo Talhão
+                                      </a>
                                     </div>
-                                  )}
+                                    <SearchableFilterSelect
+                                      label="Talhão"
+                                      placeholder="Selecione o talhão..."
+                                      searchPlaceholder="Buscar talhão..."
+                                      icon={<Grid3x3 className="size-3 text-muted-foreground" />}
+                                      singleSelect={true}
+                                      hideAllOption={true}
+                                      options={draftTalhaoOptions}
+                                      selectedIds={draft.pivoTalhaoId ? [draft.pivoTalhaoId] : []}
+                                      onChange={(ids) =>
+                                        handleUpdateDraftRow(
+                                          field.id,
+                                          draft.tempId,
+                                          "pivoTalhaoId",
+                                          ids[0] || ""
+                                        )
+                                      }
+                                      className="h-9 w-full text-xs shadow-xs"
+                                    />
+                                  </div>
 
                                   {/* Ciclo */}
                                   <div className="space-y-1 w-full sm:w-44 md:w-48 shrink-0">
@@ -1491,41 +1478,74 @@ export function BatchPivotPlanningView() {
 
                       {/* Grid de Inputs em Linha com SearchableFilterSelect e Larguras Ajustadas */}
                       <div className="flex flex-wrap items-end gap-3 w-full">
-                        {/* Sub-talhão Sobrando: só aparece se tiver mais de 1 cultura e for dividido neste ciclo */}
+                        {/* Talhão Vinculado: apenas o próprio pivô físico (inteiro) e suas divisões */}
                         {(() => {
-                          const cycleAvailablePts = availableSubTalhoes.filter(
-                            (pt) => !formCicloId || String(pt.ciclo || "") === String(formCicloId)
-                          );
-                          const cycleAllPts = subTalhoesForField.filter(
-                            (pt) => !formCicloId || String(pt.ciclo || "") === String(formCicloId)
-                          );
-                          if (editingPlan || cycleAllPts.length <= 1 || cycleAvailablePts.length === 0) {
-                            return null;
-                          }
+                          const sameFieldPts = pivotsTalhao
+                            .filter(
+                              (pt) => pt.fazenda === field.fazenda && pt.pivo_fisico === field.id
+                            )
+                            .sort((a, b) =>
+                              (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", {
+                                numeric: true,
+                                sensitivity: "base",
+                              })
+                            );
+                          const talhaoOptions = [
+                            {
+                              id: "__FISICO__",
+                              label: `${field.codigo}${
+                                field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
+                              }`,
+                              badge: "Inteiro",
+                            },
+                            ...sameFieldPts.map((pt) => ({
+                              id: pt.id,
+                              label: `${pt.codigo}${
+                                pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                              }`,
+                              badge: "Divisão",
+                            })),
+                          ];
+
                           return (
-                            <div className="space-y-1 w-full sm:w-52 md:w-60 shrink-0">
-                              <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                                <Grid3x3 className="size-3 text-primary" />
-                                Talhão / Sobrando
-                              </Label>
+                            <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                                  <Grid3x3 className="size-3 text-primary" />
+                                  Talhão Vinculado
+                                </Label>
+                                <a
+                                  href="/pivos-talhao"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-[10px] text-primary hover:underline font-semibold"
+                                  title="Abrir cadastro de talhões em nova aba"
+                                >
+                                  + Novo Talhão
+                                </a>
+                              </div>
                               <SearchableFilterSelect
                                 label="Talhão"
-                                placeholder="(Novo / Criar Automático)"
+                                placeholder={field.codigo}
                                 searchPlaceholder="Buscar talhão..."
                                 icon={<Grid3x3 className="size-3 text-muted-foreground" />}
                                 singleSelect={true}
                                 hideAllOption={true}
-                                options={cycleAvailablePts.map((pt) => ({
-                                  id: pt.id,
-                                  label: `${pt.codigo} — ${pt.nome || "Talhão"} (${Number(pt.area_ha || 0).toFixed(2)} ha)`,
-                                }))}
-                                selectedIds={formPivoTalhaoId ? [formPivoTalhaoId] : []}
+                                options={talhaoOptions}
+                                selectedIds={[formPivoTalhaoId || "__FISICO__"]}
                                 onChange={(ids) => {
-                                  const val = ids[0] || "";
+                                  const val = ids[0] || "__FISICO__";
                                   setFormPivoTalhaoId(val);
-                                  const pt = pivotsTalhao.find((item) => item.id === val);
-                                  if (pt?.area_ha) {
-                                    setFormAreaHa(String(pt.area_ha));
+                                  if (val === "__FISICO__") {
+                                    if (field.area_ha) setFormAreaHa(String(field.area_ha));
+                                  } else {
+                                    const pt = pivotsTalhao.find((item) => item.id === val);
+                                    if (pt?.area_ha) {
+                                      setFormAreaHa(String(pt.area_ha));
+                                    }
+                                    if (pt?.ciclo && !formCicloId) {
+                                      setFormCicloId(pt.ciclo);
+                                    }
                                   }
                                 }}
                                 className="h-9 w-full text-xs shadow-xs"
@@ -1905,21 +1925,7 @@ export function BatchPivotPlanningView() {
                                     )}
                                   </div>
 
-                                  {canEdit("planejamento") && sortedGroupPlans.length >= 2 && sortedGroupPlans[0] && (
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => handleOpenCultureShape(sortedGroupPlans[0]!, field, "cycle")}
-                                      className="h-7 px-2.5 text-[11px] font-semibold gap-1 bg-background hover:bg-primary/10 text-primary border-primary/30 cursor-pointer shadow-2xs"
-                                      title="Abrir divisão de talhão para todas as culturas deste ciclo"
-                                    >
-                                      <Scissors className="size-3" />
-                                      Dividir Shape do {group.cicloNome}
-                                    </Button>
-                                  )}
-
-                                  {canCreate("planejamento") && group.cicloId !== "sem-ciclo" && (
+                                      {canCreate("planejamento") && group.cicloId !== "sem-ciclo" && (
                                     <Button
                                       type="button"
                                       variant="ghost"
@@ -2033,20 +2039,7 @@ export function BatchPivotPlanningView() {
 
                                       {/* Barra de Ações da Cultura */}
                                       <div className="pt-1.5 border-t border-border/40 flex items-center justify-between text-[11px]">
-                                        {/* Botão de Editar Shape da Cultura no Mapa */}
                                         <div className="flex items-center gap-1.5 flex-wrap">
-                                          {canEdit("planejamento") && (
-                                            <Button
-                                              type="button"
-                                              size="sm"
-                                              variant="outline"
-                                              onClick={() => handleOpenCultureShape(plan, field, "culture")}
-                                              className="h-6 px-2 text-[11px] font-semibold gap-1 bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 cursor-pointer"
-                                            >
-                                              <Scissors className="size-2.5" />
-                                              Editar Shape
-                                            </Button>
-                                          )}
                                           {(() => {
                                             const linkedPt = pivotsTalhao.find((item) => item.id === plan.pivo_talhao);
                                             const hasCustomShape = Boolean(

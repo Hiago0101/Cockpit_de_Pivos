@@ -197,6 +197,7 @@ export interface CropPlan {
   talhao_area_ha?: number;
   talhao_fisico_codigo?: string | null;
   talhao_fisico_area_ha?: number | null;
+  geojson_snapshot?: { type: string; coordinates: number[][][] } | null;
   pivo_talhao?: string | null;
   pivo_talhao_codigo?: string;
   pivo_talhao_nome?: string;
@@ -1684,6 +1685,7 @@ export const api = {
     fazenda?: string | undefined;
     cultura?: string | undefined;
     parceiro?: string | undefined;
+    status?: string | undefined;
     data_inicio?: string | undefined;
     data_fim?: string | undefined;
   }) => {
@@ -1692,6 +1694,7 @@ export const api = {
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
     if (filters?.cultura) query.set("cultura", filters.cultura);
     if (filters?.parceiro) query.set("parceiro", filters.parceiro);
+    if (filters?.status) query.set("status", filters.status);
     if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
     if (filters?.data_fim) query.set("data_fim", filters.data_fim);
     const qs = query.toString() ? `?${query.toString()}` : "";

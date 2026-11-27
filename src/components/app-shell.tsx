@@ -42,7 +42,7 @@ function AppHeader() {
   const roleDisplay = user?.profile?.role_display || (user?.profile?.role === "ADMIN" ? "Administrador" : "Usuário");
 
   return (
-    <header className="sticky top-0 z-20 grid h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-[46] grid h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
       <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Abrir ou recolher navegação">
         <Menu />
       </Button>

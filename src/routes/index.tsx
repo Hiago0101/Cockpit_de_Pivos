@@ -7,7 +7,10 @@ import {
   BarChart3,
   AlertTriangle,
 } from "lucide-react";
-import { PivotPlanningGantt } from "@/components/planejamento/PivotPlanningGantt";
+import {
+  PivotPlanningGantt,
+  type CockpitSharedFilters,
+} from "@/components/planejamento/PivotPlanningGantt";
 import { PlanningIndicators } from "@/components/planejamento/PlanningIndicators";
 import { PlanningAlertsView } from "@/components/planejamento/PlanningAlertsView";
 import { PivotGeoMap } from "@/components/mapa/PivotGeoMap";
@@ -41,6 +44,7 @@ function CockpitPage() {
   const todayIso = useMemo(() => getTodayIso(), []);
   const [activeTab, setActiveTab] = useState<string>("cronograma");
   const [referenceDate, setReferenceDate] = useState<string>(todayIso);
+  const [sharedFilters, setSharedFilters] = useState<CockpitSharedFilters | undefined>(undefined);
 
   const { data: alertsData } = useQuery({
     queryKey: ["plan-date-alerts"],
@@ -105,24 +109,27 @@ function CockpitPage() {
           </TabsList>
         </div>
 
-        {/* Aba 1: Cronograma (Gantt) + Mapa Geográfico Territorial de Pivôs logo abaixo */}
+        {/* Aba 1: Cronograma (Gantt) + Mapa Geográfico Territorial de Pivôs com Filtro Unificado Sticky */}
         <TabsContent value="cronograma" className="space-y-6 focus-visible:outline-none">
-          {/* Componente Dinâmico de Gantt no Cockpit */}
           <div className="w-full">
             <PivotPlanningGantt
               showNewPlanButton={false}
               showRefreshButton={false}
               referenceDate={referenceDate}
               onReferenceDateChange={setReferenceDate}
-            />
-          </div>
-
-          {/* Mapa Territorial Geográfico dos Pivôs (Sincronizado com o Ciclo da Data de Referência) */}
-          <div className="w-full">
-            <PivotGeoMap
-              referenceDate={referenceDate}
-              onReferenceDateChange={setReferenceDate}
-            />
+              stickyFilterBar={true}
+              onSharedFiltersChange={setSharedFilters}
+            >
+              {/* Mapa Territorial Geográfico dos Pivôs (Sincronizado com o Filtro Unificado acima) */}
+              <div className="w-full pt-2">
+                <PivotGeoMap
+                  referenceDate={referenceDate}
+                  onReferenceDateChange={setReferenceDate}
+                  externalFilters={sharedFilters}
+                  hideFilters={true}
+                />
+              </div>
+            </PivotPlanningGantt>
           </div>
         </TabsContent>
 

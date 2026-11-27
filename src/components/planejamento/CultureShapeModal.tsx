@@ -85,6 +85,26 @@ export interface CultureShapeModalProps {
   variedades?: Variedade[] | undefined;
   pivotsTalhao?: PivotTalhao[] | undefined;
   singleCultureOnly?: boolean | undefined;
+  /** Modo exclusivo de Ajuste de Divisão a partir do cadastro de Talhões Físicos (sem duplicar existentes) */
+  divisionOnlyMode?: boolean | undefined;
+}
+
+const EMPTY_PLANS: CropPlan[] = [];
+const EMPTY_CROPS: Crop[] = [];
+const EMPTY_VARIEDADES: Variedade[] = [];
+const EMPTY_PIVOTS_TALHAO: PivotTalhao[] = [];
+
+function formatDivisionCode(baseCode: string, suffix: string): string {
+  const clean = (baseCode || "PIVO").trim().toUpperCase();
+  const m = clean.match(/^PIV[OÔ]\s*0*(\d+)$/i);
+  if (m && m[1]) {
+    return `P${Number(m[1])}${suffix}`;
+  }
+  const mp = clean.match(/^P0*(\d+)$/i);
+  if (mp && mp[1]) {
+    return `P${Number(mp[1])}${suffix}`;
+  }
+  return `${clean}${suffix}`;
 }
 
 export function CultureShapeModal({
@@ -94,15 +114,16 @@ export function CultureShapeModal({
   plan,
   talhaoFisico,
   targetPivoTalhaoId,
-  siblingPlans = [],
+  siblingPlans = EMPTY_PLANS,
   fazendaNome,
   safraNome,
   cicloId,
   cicloNome,
-  crops = [],
-  variedades = [],
-  pivotsTalhao = [],
+  crops = EMPTY_CROPS,
+  variedades = EMPTY_VARIEDADES,
+  pivotsTalhao = EMPTY_PIVOTS_TALHAO,
   singleCultureOnly = false,
+  divisionOnlyMode = false,
 }: CultureShapeModalProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -112,6 +133,8 @@ export function CultureShapeModal({
 
   // Evita que fitBounds resete o zoom do usuário a cada clique/movimento
   const hasInitialFitRef = useRef(false);
+  // Garante que a inicialização das partes rode apenas ao abrir o modal (nunca resetando ferramentas ativas)
+  const initializedModalKeyRef = useRef<string | null>(null);
 
   // Estado que sinaliza que o mapa foi instanciado e está pronto
   const [mapReady, setMapReady] = useState(0);
@@ -143,6 +166,108 @@ export function CultureShapeModal({
 
   const isEditingRef = useRef(isEditingVertices);
   isEditingRef.current = isEditingVertices;
+
+  const partCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
+  // Lista única de planejamentos do ciclo disponíveis para atribuir às partes cortadas
+  const assignablePlans = useMemo<CropPlan[]>(() => {
+    const list: CropPlan[] = [];
+    if (plan) list.push(plan);
+    for (const sp of siblingPlans) {
+      if (!list.some((x) => x.id === sp.id)) {
+        list.push(sp);
+      }
+    }
+    return list;
+  }, [plan, siblingPlans]);
+
+  // Ao clicar em uma parte no mapa, rola suavemente o card correspondente no painel lateral
+  useEffect(() => {
+    const el = partCardRefs.current[selectedPartIndex];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [selectedPartIndex]);
+
+  // Atribui (ou troca automaticamente) um planejamento do ciclo à parte clicada
+  const handleAssignPlanToPart = (partIndex: number, targetPlanId: string) => {
+    setParts((prev) => {
+      const next = prev.map((item) => ({ ...item }));
+      const currentPart = next[partIndex];
+      if (!currentPart) return prev;
+
+      if (!targetPlanId) {
+        currentPart.planId = null;
+        currentPart.cultura_id = "";
+        currentPart.cultura_nome = "";
+        currentPart.variedade_id = "";
+        currentPart.variedade_descricao = "";
+        currentPart.pivo_talhao_id = null;
+        return next;
+      }
+
+      // Se o planejamento escolhido já está em outra parte, faz troca (swap) dos dados mantendo as geometrias
+      const otherIdx = next.findIndex((p, idx) => idx !== partIndex && p.planId === targetPlanId);
+      if (otherIdx >= 0) {
+        const otherPart = next[otherIdx]!;
+        const fieldsToSwap: Array<keyof CulturePartItem> = [
+          "planId",
+          "codigo",
+          "nome",
+          "area_ha",
+          "cultura_id",
+          "cultura_nome",
+          "variedade_id",
+          "variedade_descricao",
+          "pivo_talhao_id",
+          "color",
+        ];
+        for (const k of fieldsToSwap) {
+          const tmp = currentPart[k];
+          (currentPart as any)[k] = otherPart[k];
+          (otherPart as any)[k] = tmp;
+        }
+        return next;
+      }
+
+      const chosenPlan = assignablePlans.find((p) => p.id === targetPlanId);
+      if (!chosenPlan) return prev;
+
+      const ptObj = chosenPlan.pivo_talhao
+        ? pivotsTalhao.find((pt) => pt.id === chosenPlan.pivo_talhao)
+        : undefined;
+      const cropObj = crops.find(
+        (c) =>
+          c.id === chosenPlan.cultura ||
+          c.descricao?.toUpperCase() === chosenPlan.cultura_nome?.toUpperCase()
+      );
+      const varObj = variedades.find((v) => v.id === chosenPlan.variedade);
+      const resolvedCode = (
+        ptObj?.codigo ||
+        chosenPlan.pivo_talhao_codigo ||
+        chosenPlan.talhao_codigo ||
+        currentPart.codigo ||
+        ""
+      )
+        .trim()
+        .toUpperCase();
+      const resolvedArea = Number(chosenPlan.area_planejada_ha || ptObj?.area_ha || currentPart.area_ha || 0);
+
+      currentPart.planId = chosenPlan.id;
+      currentPart.pivo_talhao_id = chosenPlan.pivo_talhao || null;
+      currentPart.codigo = resolvedCode;
+      currentPart.nome = resolvedCode;
+      currentPart.area_ha = resolvedArea;
+      currentPart.cultura_id = chosenPlan.cultura || "";
+      currentPart.cultura_nome = chosenPlan.cultura_nome || cropObj?.descricao || "";
+      currentPart.variedade_id = chosenPlan.variedade || "";
+      currentPart.variedade_descricao = chosenPlan.variedade_descricao || varObj?.descricao || "";
+      if (cropObj?.cor) {
+        currentPart.color = cropObj.cor;
+      }
+      return next;
+    });
+  };
 
   // Área física total do pivô garantida como número
   const physicalArea = useMemo<number>(() => {
@@ -220,13 +345,129 @@ export function CultureShapeModal({
 
   // Inicializa a configuração de partes quando o modal abre
   useEffect(() => {
-    if (!isOpen || !talhaoFisico) return;
+    if (!isOpen || !talhaoFisico) {
+      initializedModalKeyRef.current = null;
+      return;
+    }
+
+    const modalInitKey = `${talhaoFisico.id}|${plan?.id || ""}|${targetPivoTalhaoId || ""}|${divisionOnlyMode ? "div" : "plan"}`;
+    if (initializedModalKeyRef.current === modalInitKey) {
+      return;
+    }
+    initializedModalKeyRef.current = modalInitKey;
 
     hasInitialFitRef.current = false;
     setIsEditingVertices(false);
 
     const baseCode = talhaoFisico.codigo || "PIVO";
     const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
+
+    // Modo dedicado "Ajustar Divisão" a partir de Talhões Físicos:
+    // carrega todas as divisões existentes do pivô físico (sem duplicar por ciclo)
+    if (divisionOnlyMode) {
+      const existingByCode = new Map<string, PivotTalhao>();
+      for (const pt of pivotsTalhao) {
+        if (String(pt.fazenda) !== String(talhaoFisico.fazenda)) continue;
+        const belongsToPivot =
+          (pt.pivo_fisico && String(pt.pivo_fisico) === String(talhaoFisico.id)) ||
+          (pt.pivo_fisico_codigo &&
+            pt.pivo_fisico_codigo.trim().toUpperCase() === baseCode.trim().toUpperCase());
+        if (!belongsToPivot) continue;
+        const codeUp = (pt.codigo || "").trim().toUpperCase();
+        if (!codeUp || codeUp === baseCode.trim().toUpperCase()) continue;
+        const prev = existingByCode.get(codeUp);
+        const hasGeom = Boolean(
+          pt.geojson_geometria?.coordinates?.[0] &&
+            Array.isArray(pt.geojson_geometria.coordinates[0]) &&
+            pt.geojson_geometria.coordinates[0].length >= 3
+        );
+        if (!prev || hasGeom) {
+          existingByCode.set(codeUp, pt);
+        }
+      }
+
+      const uniqueDivisions = Array.from(existingByCode.values()).sort((a, b) =>
+        (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", { numeric: true, sensitivity: "base" })
+      );
+
+      const withGeom = uniqueDivisions.filter(
+        (pt) =>
+          pt.geojson_geometria?.coordinates?.[0] &&
+          Array.isArray(pt.geojson_geometria.coordinates[0]) &&
+          pt.geojson_geometria.coordinates[0].length >= 3
+      );
+
+      if (withGeom.length >= 1) {
+        setSplitMethod("custom");
+        const loaded: CulturePartItem[] = withGeom.map((pt, idx) => {
+          const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+          return {
+            id: `div-${pt.id}`,
+            index: idx,
+            codigo: pt.codigo.trim().toUpperCase(),
+            nome: pt.codigo.trim().toUpperCase(),
+            area_ha: areaVal,
+            percentual: physicalArea > 0 ? Math.round((areaVal / physicalArea) * 100) : Math.round(100 / withGeom.length),
+            color: PART_COLORS[idx % PART_COLORS.length] || "#10b981",
+            geojson_geometria: pt.geojson_geometria as { type: "Polygon"; coordinates: number[][][] },
+            pivo_talhao_id: pt.id,
+          };
+        });
+        setParts(loaded);
+        setPartsCount(loaded.length);
+        setSelectedPartIndex(0);
+        return;
+      }
+
+      // Se nenhuma divisão tem KML ainda, carrega todas as divisões cadastradas (ex: P11A e P11B)
+      // com o contorno físico aguardando o corte no mapa (ou o pivô inteiro se ainda não houver divisões)
+      setSplitMethod("draw-cut");
+      if (uniqueDivisions.length >= 1) {
+        const unsplitParts: CulturePartItem[] = uniqueDivisions.map((pt, idx) => {
+          const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+          return {
+            id: `div-${pt.id}`,
+            index: idx,
+            codigo: pt.codigo.trim().toUpperCase(),
+            nome: pt.codigo.trim().toUpperCase(),
+            area_ha: areaVal,
+            percentual:
+              physicalArea > 0
+                ? Math.round((areaVal / physicalArea) * 100)
+                : Math.round(100 / uniqueDivisions.length),
+            color: PART_COLORS[idx % PART_COLORS.length] || "#10b981",
+            geojson_geometria: {
+              type: "Polygon",
+              coordinates: [basePhysicalRing],
+            },
+            pivo_talhao_id: pt.id,
+          };
+        });
+        setParts(unsplitParts);
+        setPartsCount(unsplitParts.length);
+      } else {
+        const defaultCode = baseCode.trim().toUpperCase();
+        setParts([
+          {
+            id: `phys-${talhaoFisico.id}`,
+            index: 0,
+            codigo: defaultCode,
+            nome: defaultCode,
+            area_ha: Number(physicalArea || 0),
+            percentual: 100,
+            color: PART_COLORS[0] || "#10b981",
+            geojson_geometria: {
+              type: "Polygon",
+              coordinates: [basePhysicalRing],
+            },
+            pivo_talhao_id: null,
+          },
+        ]);
+        setPartsCount(1);
+      }
+      setSelectedPartIndex(0);
+      return;
+    }
 
     // 1. Busca todos os sub-talhões vinculados a este pivô físico E a este ciclo
     const allPivotSubTalhoes = pivotsTalhao.filter((pt) => {
@@ -337,7 +578,7 @@ export function CultureShapeModal({
           id: lp.id,
           planId: lp.id,
           index: idx,
-          codigo: `${baseCode}-${sfx}`,
+          codigo: formatDivisionCode(baseCode, sfx),
           nome: `${talhaoFisico.nome || `Talhão ${baseCode}`} - Parte ${sfx}`,
           area_ha: partArea,
           percentual: physicalArea > 0 ? Math.round((partArea / physicalArea) * 100) : 50,
@@ -410,7 +651,7 @@ export function CultureShapeModal({
           id: lp.id || `part-${idx}`,
           planId: lp.id || null,
           index: idx,
-          codigo: ptMatch?.codigo || `${baseCode}-${sfx}`,
+          codigo: ptMatch?.codigo || formatDivisionCode(baseCode, sfx),
           nome: ptMatch?.nome || `${talhaoFisico.nome || `Talhão ${baseCode}`} - Parte ${sfx}`,
           area_ha: partArea,
           percentual: physicalArea > 0 ? Math.round((partArea / physicalArea) * 100) : Math.round(100 / linkedPlans.length),
@@ -498,7 +739,7 @@ export function CultureShapeModal({
       ]);
     }
     setSelectedPartIndex(0);
-  }, [isOpen, talhaoFisico, plan, linkedPlans, activeCicloId, basePhysicalRing, physicalArea, pivotsTalhao, targetPivoTalhaoId]);
+  }, [isOpen, talhaoFisico, plan, linkedPlans, activeCicloId, basePhysicalRing, physicalArea, pivotsTalhao, targetPivoTalhaoId, divisionOnlyMode]);
 
   // Reverte a geometria para o contorno do talhão físico original
   const handleRevertToPhysicalRing = () => {
@@ -529,7 +770,7 @@ export function CultureShapeModal({
           id: lp.id || `part-${idx}`,
           planId: lp.id || null,
           index: idx,
-          codigo: `${baseCode}-${sfx}`,
+          codigo: formatDivisionCode(baseCode, sfx),
           nome: `${talhaoFisico.nome || `Talhão ${baseCode}`} - Parte ${sfx}`,
           area_ha: partArea,
           percentual: physicalArea > 0 ? Math.round((partArea / physicalArea) * 100) : Math.round(100 / linkedPlans.length),
@@ -798,41 +1039,76 @@ export function CultureShapeModal({
         return;
       }
 
-      // Estende a linha em ambas as direções para garantir corte completo do polígono
-      const extP1: [number, number] = [startLonLat[0] - dx * 3, startLonLat[1] - dy * 3];
-      const extP2: [number, number] = [endLonLat[0] + dx * 3, endLonLat[1] + dy * 3];
+      // Verifica exatamente qual polígono foi realmente atravessado pelo segmento desenhado [startLonLat, endLonLat]
+      // (sem usar linha estendida para escolher o alvo, evitando cortar fora do shape ou cortar P1B ao traçar só em P1A)
+      const isPointInsideRing = (pt: [number, number], ring: [number, number][]): boolean => {
+        let inside = false;
+        const x = pt[0];
+        const y = pt[1];
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i]![0];
+          const yi = ring[i]![1];
+          const xj = ring[j]![0];
+          const yj = ring[j]![1];
+          const intersect =
+            yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi;
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      };
+
+      const countSegmentHitsInRing = (ring: [number, number][]): number => {
+        const samples = 40;
+        let hits = 0;
+        for (let s = 1; s < samples; s++) {
+          const t = s / samples;
+          const sx = startLonLat![0] + dx * t;
+          const sy = startLonLat![1] + dy * t;
+          if (isPointInsideRing([sx, sy], ring)) {
+            hits++;
+          }
+        }
+        return hits;
+      };
+
+      // Estende a linha apenas após identificar o polígono atingido, para garantir corte limpo nas bordas dele
+      const extP1: [number, number] = [startLonLat[0] - dx * 2, startLonLat[1] - dy * 2];
+      const extP2: [number, number] = [endLonLat[0] + dx * 2, endLonLat[1] + dy * 2];
 
       const currentParts = partsRef.current;
       const baseCode = talhaoFisico?.codigo || "PIVO";
       const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
-      // Procura qual parte é interceptada pela linha de corte (tenta a parte selecionada primeiro)
-      let targetIdx = selectedPartIndexRef.current;
-      let targetRing = currentParts[targetIdx]?.geojson_geometria?.coordinates?.[0] as [number, number][] | undefined;
-      let res = targetRing ? slicePolygonWithLine(targetRing, extP1, extP2) : null;
+      // Escolhe a parte que teve maior sobreposição real com o traço desenhado pelo usuário
+      let targetIdx = -1;
+      let targetRing: [number, number][] | undefined = undefined;
+      let bestHits = 0;
 
-      if (!res || res.sideA.length < 3 || res.sideB.length < 3) {
-        for (let i = 0; i < currentParts.length; i++) {
-          const r = currentParts[i]?.geojson_geometria?.coordinates?.[0] as [number, number][] | undefined;
-          if (r) {
-            const testRes = slicePolygonWithLine(r, extP1, extP2);
-            if (testRes.sideA.length >= 3 && testRes.sideB.length >= 3) {
-              targetIdx = i;
-              targetRing = r;
-              res = testRes;
-              break;
-            }
-          }
+      for (let i = 0; i < currentParts.length; i++) {
+        const r = currentParts[i]?.geojson_geometria?.coordinates?.[0] as [number, number][] | undefined;
+        if (!r || r.length < 3) continue;
+        const hits = countSegmentHitsInRing(r);
+        if (hits >= 2 && hits > bestHits) {
+          bestHits = hits;
+          targetIdx = i;
+          targetRing = r;
         }
       }
 
-      // Se ainda não encontrou e temos apenas o anel base
-      if ((!res || res.sideA.length < 3 || res.sideB.length < 3) && currentParts.length === 0) {
-        res = slicePolygonWithLine(basePhysicalRing, extP1, extP2);
+      let res: { sideA: [number, number][]; sideB: [number, number][] } | null = null;
+      if (targetIdx >= 0 && targetRing) {
+        res = slicePolygonWithLine(targetRing, extP1, extP2);
+      } else if (currentParts.length === 0 && basePhysicalRing.length >= 3) {
+        // Caso ainda esteja apenas no anel físico base, exige que o traço realmente passe por dentro do pivô
+        if (countSegmentHitsInRing(basePhysicalRing) >= 2) {
+          targetIdx = 0;
+          targetRing = basePhysicalRing;
+          res = slicePolygonWithLine(basePhysicalRing, extP1, extP2);
+        }
       }
 
-      if (!res || res.sideA.length < 3 || res.sideB.length < 3) {
-        toast.warning("A linha de corte traçada precisa atravessar completamente uma das partes para dividi-la.");
+      if (targetIdx < 0 || !res || res.sideA.length < 3 || res.sideB.length < 3) {
+        toast.warning("A linha de corte não atingiu nenhum talhão. Trace a linha atravessando a área que deseja dividir.");
         return;
       }
 
@@ -842,14 +1118,20 @@ export function CultureShapeModal({
       const pctA = Math.round((rawA / totRaw) * 100) || 50;
       const pctB = 100 - pctA;
 
-      const existingSub = (suffix: string) =>
-        pivotsTalhao.find(
+      const existingSub = (suffix: string) => {
+        const expectedCode = formatDivisionCode(baseCode, suffix).trim().toUpperCase();
+        return pivotsTalhao.find(
           (pt) =>
-            (!activeCicloId || !pt.ciclo || String(pt.ciclo) === String(activeCicloId)) &&
+            (!talhaoFisico?.fazenda || String(pt.fazenda) === String(talhaoFisico.fazenda)) &&
+            (divisionOnlyMode || !activeCicloId || !pt.ciclo || String(pt.ciclo) === String(activeCicloId)) &&
             ((talhaoFisico && pt.pivo_fisico && String(pt.pivo_fisico) === String(talhaoFisico.id)) ||
-              (talhaoFisico && pt.pivo_fisico_codigo === talhaoFisico.codigo)) &&
-            pt.codigo.toUpperCase().endsWith(`-${suffix}`)
+              (talhaoFisico &&
+                pt.pivo_fisico_codigo &&
+                pt.pivo_fisico_codigo.trim().toUpperCase() === talhaoFisico.codigo.trim().toUpperCase())) &&
+            (pt.codigo.trim().toUpperCase() === expectedCode ||
+              pt.codigo.trim().toUpperCase().endsWith(`-${suffix}`))
         );
+      };
 
       // Identifica partes que ainda estão com o contorno integral do talhão físico aguardando separação
       const unsplitIndices = currentParts
@@ -869,8 +1151,11 @@ export function CultureShapeModal({
           physicalArea > 0
             ? physicalArea
             : Number(pA.area_ha || 0) + Number(pB.area_ha || 0) || 100;
-        const haA = Number(((totalToSplit * pctA) / 100).toFixed(2));
-        const haB = Number((totalToSplit - haA).toFixed(2));
+        const calcHaA = Number(((totalToSplit * pctA) / 100).toFixed(2));
+        const calcHaB = Number((totalToSplit - calcHaA).toFixed(2));
+        // No modo Ajustar Divisão, preserva a área já cadastrada sem sobrescrever automaticamente
+        const haA = divisionOnlyMode && Number(pA.area_ha) > 0 ? Number(pA.area_ha) : calcHaA;
+        const haB = divisionOnlyMode && Number(pB.area_ha) > 0 ? Number(pB.area_ha) : calcHaB;
 
         const sfxA = suffixLetters[idxA] || `${idxA + 1}`;
         const sfxB = suffixLetters[idxB] || `${idxB + 1}`;
@@ -880,7 +1165,7 @@ export function CultureShapeModal({
         const nextParts = [...currentParts];
         nextParts[idxA] = {
           ...pA,
-          codigo: pA.codigo === baseCode ? subA?.codigo || `${baseCode}-${sfxA}` : pA.codigo,
+          codigo: pA.codigo === baseCode ? subA?.codigo || formatDivisionCode(baseCode, sfxA) : pA.codigo,
           nome:
             pA.nome === (talhaoFisico?.nome || `Talhão ${baseCode}`)
               ? subA?.nome || `${talhaoFisico?.nome || `Talhão ${baseCode}`} - Parte ${sfxA}`
@@ -892,7 +1177,7 @@ export function CultureShapeModal({
         };
         nextParts[idxB] = {
           ...pB,
-          codigo: pB.codigo === baseCode ? subB?.codigo || `${baseCode}-${sfxB}` : pB.codigo,
+          codigo: pB.codigo === baseCode ? subB?.codigo || formatDivisionCode(baseCode, sfxB) : pB.codigo,
           nome:
             pB.nome === (talhaoFisico?.nome || `Talhão ${baseCode}`)
               ? subB?.nome || `${talhaoFisico?.nome || `Talhão ${baseCode}`} - Parte ${sfxB}`
@@ -925,8 +1210,10 @@ export function CultureShapeModal({
         const oldPart = currentParts[targetIdx]!;
         const waitingPart = currentParts[unsplitIdx]!;
         const oldHa = Number(oldPart.area_ha) > 0 ? Number(oldPart.area_ha) : physicalArea;
-        const haA = Number(((oldHa * pctA) / 100).toFixed(2));
-        const haB = Number((oldHa - haA).toFixed(2));
+        const calcHaA = Number(((oldHa * pctA) / 100).toFixed(2));
+        const calcHaB = Number((oldHa - calcHaA).toFixed(2));
+        const haA = divisionOnlyMode && Number(oldPart.area_ha) > 0 ? Number(oldPart.area_ha) : calcHaA;
+        const haB = divisionOnlyMode && Number(waitingPart.area_ha) > 0 ? Number(waitingPart.area_ha) : calcHaB;
 
         const nextParts = [...currentParts];
         nextParts[targetIdx] = {
@@ -964,8 +1251,21 @@ export function CultureShapeModal({
         ? Number((physicalArea / (currentParts.length || 1)).toFixed(2))
         : 50;
 
-      const haA = Number(((oldHa * pctA) / 100).toFixed(2));
-      const haB = Number((oldHa - haA).toFixed(2));
+      const calcHaA = Number(((oldHa * pctA) / 100).toFixed(2));
+      const calcHaB = Number((oldHa - calcHaA).toFixed(2));
+      const matchedSubA = isCuttingFullPhysical ? existingSub("A") : undefined;
+      const matchedSubB = isCuttingFullPhysical ? existingSub("B") : undefined;
+      const haA = isCuttingFullPhysical
+        ? matchedSubA?.area_ha && Number(matchedSubA.area_ha) > 0
+          ? Number(matchedSubA.area_ha)
+          : calcHaA
+        : divisionOnlyMode && oldPart?.area_ha && Number(oldPart.area_ha) > 0
+        ? Number(oldPart.area_ha)
+        : calcHaA;
+      const haB =
+        isCuttingFullPhysical && matchedSubB?.area_ha && Number(matchedSubB.area_ha) > 0
+          ? Number(matchedSubB.area_ha)
+          : calcHaB;
 
       // Busca planos vinculados deste talhão que ainda NÃO estão em nenhuma parte (incluindo a parte atual!)
       const usedPlanIds = new Set(
@@ -992,7 +1292,7 @@ export function CultureShapeModal({
             id: linkedPlans[0]?.id || "part-0",
             planId: linkedPlans[0]?.id || null,
             index: 0,
-            codigo: existingSub("A")?.codigo || `${baseCode}-A`,
+            codigo: existingSub("A")?.codigo || formatDivisionCode(baseCode, "A"),
             nome: existingSub("A")?.nome || `${talhaoFisico?.nome || `Talhão ${baseCode}`} - Parte A`,
             area_ha: haA,
             percentual: pctA,
@@ -1021,7 +1321,7 @@ export function CultureShapeModal({
         id: nextUnassignedPlan ? nextUnassignedPlan.id : `part-${Date.now()}`,
         planId: nextUnassignedPlan ? nextUnassignedPlan.id : null,
         index: newIdx,
-        codigo: foundSub?.codigo || `${baseCode}-${targetSuffix}`,
+        codigo: foundSub?.codigo || formatDivisionCode(baseCode, targetSuffix),
         nome:
           foundSub?.nome ||
           `${talhaoFisico?.nome || `Talhão ${baseCode}`} - Parte ${targetSuffix}${
@@ -1046,14 +1346,23 @@ export function CultureShapeModal({
         nextParts.push(partB);
       }
 
-      // Re-indexa os códigos e sufixos
+      // Re-indexa os códigos e sufixos (garantindo sequência P1A, P1B, P1C... e vínculo automático com existentes)
       const reindexedParts = nextParts.map((p, idx) => {
         const sfx = suffixLetters[idx] || `${idx + 1}`;
-        const autoCode = `${baseCode}-${sfx}`;
+        const autoCode = formatDivisionCode(baseCode, sfx);
+        const shouldUseAutoCode =
+          divisionOnlyMode || p.codigo.trim().toUpperCase().startsWith(baseCode.trim().toUpperCase());
+        const finalCode = shouldUseAutoCode ? autoCode : p.codigo;
+        const matchedExisting = existingSub(sfx);
         return {
           ...p,
           index: idx,
-          codigo: p.codigo.startsWith(baseCode) ? autoCode : p.codigo,
+          codigo: finalCode,
+          nome: divisionOnlyMode ? finalCode : p.nome,
+          pivo_talhao_id:
+            divisionOnlyMode && matchedExisting && matchedExisting.codigo.trim().toUpperCase() === finalCode.trim().toUpperCase()
+              ? matchedExisting.id
+              : p.pivo_talhao_id || null,
           percentual: physicalArea > 0 ? Math.round((p.area_ha / physicalArea) * 100) : Math.round(100 / nextParts.length),
         };
       });
@@ -1534,17 +1843,27 @@ export function CultureShapeModal({
       return;
     }
 
-    // 1. Validações obrigatórias (Código e Nome da área)
+    // No modo Ajustar Divisão, jamais permite salvar o pivô físico inteiro sem divisão (ex: PIVO 1)
+    if (divisionOnlyMode) {
+      const physicalCodeUp = (talhaoFisico.codigo || "").trim().toUpperCase();
+      if (parts.length < 2) {
+        toast.warning("Trace pelo menos um corte no mapa para dividir o pivô antes de salvar.");
+        return;
+      }
+      if (parts.some((p) => p.codigo.trim().toUpperCase() === physicalCodeUp)) {
+        toast.warning(
+          `Não é permitido salvar uma divisão com o código do pivô inteiro (${physicalCodeUp}). Trace o corte para gerar as subdivisões (ex: ${formatDivisionCode(physicalCodeUp, "A")}, ${formatDivisionCode(physicalCodeUp, "B")}).`
+        );
+        return;
+      }
+    }
+
+    // 1. Validação obrigatória do Código do Talhão (Nome do Talhão é sempre igual ao Código)
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
       if (!p) continue;
       if (!p.codigo.trim()) {
-        toast.error(`Informe o código do talhão para a Parte ${i + 1}.`);
-        setSelectedPartIndex(i);
-        return;
-      }
-      if (!p.nome || !p.nome.trim()) {
-        toast.error(`Informe obrigatoriamente o Nome do Talhão para a Parte ${i + 1} (${p.codigo}).`);
+        toast.error(`Informe ou atribua um planejamento/talhão para a Parte ${i + 1}.`);
         setSelectedPartIndex(i);
         return;
       }
@@ -1562,23 +1881,32 @@ export function CultureShapeModal({
     try {
       const fazendaId = talhaoFisico.fazenda;
 
-      // 3. Carrega lista mais recente de sub-talhões da fazenda e deste ciclo no banco para evitar colisão de chave única (fazenda + ciclo + codigo)
+      // 3. Carrega lista mais recente de sub-talhões da fazenda no banco (sem duplicar códigos existentes)
       let currentFarmPts: PivotTalhao[] = [];
       try {
         currentFarmPts = await api.getPivotsTalhao({
           fazenda: fazendaId,
-          ciclo: activeCicloId || undefined,
+          ciclo: divisionOnlyMode ? undefined : activeCicloId || undefined,
         });
       } catch {
         currentFarmPts = pivotsTalhao.filter((item) =>
-          activeCicloId ? String(item.ciclo || "") === String(activeCicloId) : !item.ciclo
+          divisionOnlyMode
+            ? String(item.fazenda) === String(fazendaId)
+            : activeCicloId
+            ? String(item.ciclo || "") === String(activeCicloId)
+            : !item.ciclo
         );
       }
 
       const matchesActiveCycle = (item: PivotTalhao) =>
-        activeCicloId ? String(item.ciclo || "") === String(activeCicloId) : !item.ciclo;
+        divisionOnlyMode
+          ? true
+          : activeCicloId
+          ? String(item.ciclo || "") === String(activeCicloId)
+          : !item.ciclo;
 
       const updatedPlanIds = new Set<string>();
+      const savedPtIds = new Set<string>();
 
       // Se existir no banco um sub-talhão gravado com o código exato do talhão físico neste ciclo (ex: PIVO 1),
       // e os novos talhões divididos forem sub-talhões (ex: PIVO 1-A e PIVO 1-B),
@@ -1645,6 +1973,14 @@ export function CultureShapeModal({
           isPhysicalFieldCode &&
           isRingEqualToPhysical(part.geojson_geometria?.coordinates?.[0]);
 
+        const assignedPlan = part.planId
+          ? assignablePlans.find((ap) => ap.id === part.planId)
+          : undefined;
+        // Preserva sempre a área original do planejamento atribuído (sem sobrescrever)
+        const lockedPlanArea = assignedPlan?.area_planejada_ha
+          ? Number(assignedPlan.area_planejada_ha)
+          : safePlanArea;
+
         if (isUnmodifiedPhysicalShape) {
           // Shape idêntico ao contorno físico original sem subdivisão -> remove sub-talhão customizado residual deste ciclo
           if (targetPtId) {
@@ -1654,23 +1990,17 @@ export function CultureShapeModal({
             targetPtId = null;
           }
         } else {
-          const shortDescription = [
-            cleanCode,
-            part.cultura_nome,
-            part.variedade_descricao,
-            cicloNome,
-          ]
-            .map((item) => (item || "").trim())
-            .filter(Boolean)
-            .join(" - ");
+          const shortDescription = fazendaNome
+            ? `${cleanCode} - ${fazendaNome}`
+            : cleanCode;
 
           const talhaoPayload: Partial<PivotTalhao> = {
             fazenda: fazendaId,
             pivo_fisico: talhaoFisico.id,
-            ciclo: activeCicloId,
+            ciclo: divisionOnlyMode ? null : activeCicloId,
             codigo: cleanCode,
             nome: cleanCode,
-            area_ha: safePlanArea,
+            area_ha: lockedPlanArea,
             geojson_geometria: part.geojson_geometria,
             descricao: shortDescription,
           };
@@ -1682,18 +2012,18 @@ export function CultureShapeModal({
             targetPtId = created.id;
             currentFarmPts.push(created);
           }
+          if (targetPtId) {
+            savedPtIds.add(String(targetPtId));
+          }
         }
 
-        // Atualização e Associação dos Planos Agronômicos
+        // Atualização e Associação dos Planos Agronômicos (mantendo área, cultura e variedade originais)
         if (part.planId) {
           await api.updatePlan(part.planId, {
             talhao: talhaoFisico.id,
             pivo_talhao: isUnmodifiedPhysicalShape ? null : targetPtId,
-            area_planejada_ha: safePlanArea,
-            cultura: part.cultura_id || null,
-            variedade: part.variedade_id || null,
             permite_sobreposicao: true,
-            justificativa_sobreposicao: `Ajuste de shape / Divisão agronômica (${safePlanArea} ha)`,
+            justificativa_sobreposicao: `Ajuste de shape / Divisão agronômica (${lockedPlanArea} ha)`,
           });
           updatedPlanIds.add(part.planId);
         } else if (part.cultura_id && part.cultura_id.trim() !== "") {
@@ -1738,6 +2068,41 @@ export function CultureShapeModal({
           }
         }
         // Se a cultura não estiver informada (talhão sobrando), NÃO cria plano!
+      }
+
+      // No modo Ajustar Divisão, limpa apenas a geometria ativa dos sub-talhões deste pivô que foram
+      // retirados da divisão atual (ex: removeu P1C e manteve só P1A e P1B).
+      // O cadastro de P1C continua existindo e os planejamentos antigos preservam o geojson_snapshot no Mapa!
+      if (divisionOnlyMode) {
+        const physicalCodeUp = (talhaoFisico.codigo || "").trim().toUpperCase();
+        const removedActiveDivisions = currentFarmPts.filter((item) => {
+          if (savedPtIds.has(String(item.id))) return false;
+          const belongsToThisPivot =
+            (item.pivo_fisico && String(item.pivo_fisico) === String(talhaoFisico.id)) ||
+            (item.pivo_fisico_codigo &&
+              item.pivo_fisico_codigo.trim().toUpperCase() === physicalCodeUp);
+          if (!belongsToThisPivot) return false;
+          return Boolean(
+            item.geojson_geometria?.coordinates?.[0] &&
+              Array.isArray(item.geojson_geometria.coordinates[0]) &&
+              item.geojson_geometria.coordinates[0].length >= 3
+          );
+        });
+
+        for (const removedPt of removedActiveDivisions) {
+          try {
+            await api.updatePivotTalhao(removedPt.id, {
+              geojson_geometria: null,
+              kml_conteudo: "",
+              kml_nome: "",
+              area_kml_ha: null,
+              centroide_lat: null,
+              centroide_lon: null,
+            });
+          } catch (e) {
+            console.warn("Falha ao desativar geometria da divisão removida:", removedPt.codigo, e);
+          }
+        }
       }
 
       toast.success(
@@ -2040,8 +2405,8 @@ export function CultureShapeModal({
                 </h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {parts.length > 1
-                    ? "Nome e código obrigatórios para cada área subdividida."
-                    : "Geometria e dados agronômicos vinculados à cultura."}
+                    ? "Clique em uma parte no mapa ou abaixo para atribuir o planejamento correspondente."
+                    : "Geometria vinculada ao planejamento e talhão selecionado."}
                 </p>
               </div>
 
@@ -2067,10 +2432,19 @@ export function CultureShapeModal({
               {parts.map((part, index) => {
                 const isSelected = index === selectedPartIndex;
                 const partColor = part.color || PART_COLORS[index % PART_COLORS.length] || "#10b981";
+                const assignedPlanObj = part.planId
+                  ? assignablePlans.find((ap) => ap.id === part.planId)
+                  : undefined;
+                const displayAreaHa = assignedPlanObj?.area_planejada_ha
+                  ? Number(assignedPlanObj.area_planejada_ha)
+                  : Number(part.area_ha || 0);
 
                 return (
                   <Card
                     key={part.id || index}
+                    ref={(el) => {
+                      partCardRefs.current[index] = el;
+                    }}
                     onClick={() => setSelectedPartIndex(index)}
                     className={`border transition-all cursor-pointer overflow-hidden ${
                       isSelected
@@ -2111,156 +2485,187 @@ export function CultureShapeModal({
                           </Button>
                         )}
                         <span className="font-mono text-xs font-bold text-foreground">
-                          {Number(part.area_ha || 0).toFixed(2)} ha
+                          {displayAreaHa.toFixed(2)} ha
                         </span>
                       </div>
                     </div>
 
                     <CardContent className="p-3.5 space-y-3 text-xs">
+                      {/* Seletor para atribuir qual planejamento pertence a esta parte */}
+                      {assignablePlans.length > 0 && (
+                        <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+                          <Label className="text-[11px] font-semibold text-primary flex items-center gap-1">
+                            <Layers className="size-3" />
+                            Planejamento Atribuído a esta Parte
+                          </Label>
+                          <SearchableFilterSelect
+                            label="Planejamento"
+                            placeholder="Selecione o planejamento..."
+                            searchPlaceholder="Buscar por talhão, cultura ou variedade..."
+                            singleSelect={true}
+                            hideAllOption={true}
+                            options={assignablePlans.map((ap) => {
+                              const pt = ap.pivo_talhao
+                                ? pivotsTalhao.find((item) => item.id === ap.pivo_talhao)
+                                : undefined;
+                              const codeLabel =
+                                pt?.codigo || ap.pivo_talhao_codigo || ap.talhao_codigo || talhaoFisico?.codigo || "Talhão";
+                              const varLabel = ap.variedade_descricao ? ` · ${ap.variedade_descricao}` : "";
+                              const areaLabel = ap.area_planejada_ha
+                                ? ` (${Number(ap.area_planejada_ha).toFixed(2)} ha)`
+                                : "";
+                              return {
+                                id: ap.id,
+                                label: `${codeLabel} — ${ap.cultura_nome || "Cultura"}${varLabel}${areaLabel}`,
+                              };
+                            })}
+                            selectedIds={part.planId ? [part.planId] : []}
+                            onChange={(ids) => handleAssignPlanToPart(index, ids[0] || "")}
+                            className="h-8 text-xs w-full"
+                          />
+                        </div>
+                      )}
+
                       {/* Código do Talhão e Área em Hectares */}
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div className="space-y-1">
-                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Código do Talhão <span className="text-destructive font-bold">*</span>
-                          </Label>
-                          <Input
-                            value={part.codigo}
-                            onChange={(e) => updatePartField(index, "codigo", e.target.value.toUpperCase())}
-                            className="h-8 text-xs font-mono font-bold bg-background"
-                            placeholder="Ex: PIVO 1-A"
-                            required
-                          />
-                        </div>
+                      {(() => {
+                        const existingPivotDivisions = divisionOnlyMode
+                          ? pivotsTalhao
+                              .filter(
+                                (pt) =>
+                                  String(pt.fazenda) === String(talhaoFisico?.fazenda) &&
+                                  ((pt.pivo_fisico && String(pt.pivo_fisico) === String(talhaoFisico?.id)) ||
+                                    (pt.pivo_fisico_codigo &&
+                                      pt.pivo_fisico_codigo.trim().toUpperCase() ===
+                                        (talhaoFisico?.codigo || "").trim().toUpperCase()))
+                              )
+                              .sort((a, b) =>
+                                (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", {
+                                  numeric: true,
+                                  sensitivity: "base",
+                                })
+                              )
+                          : [];
 
-                        <div className="space-y-1">
-                          <Label className="text-[11px] font-semibold text-muted-foreground">
-                            Área (ha) *
-                          </Label>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            value={part.area_ha}
-                            onChange={(e) => {
-                              const val = Number(e.target.value) || 0;
-                              updatePartField(index, "area_ha", val);
-                              if (physicalArea > 0) {
-                                updatePartField(index, "percentual", Math.round((val / physicalArea) * 100));
-                              }
-                            }}
-                            className="h-8 text-xs font-mono font-bold bg-background text-right"
-                          />
-                        </div>
-                      </div>
+                        return (
+                          <>
+                            {divisionOnlyMode && parts.length >= 2 && existingPivotDivisions.length > 0 && (
+                              <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+                                <Label className="text-[11px] font-semibold text-primary flex items-center gap-1">
+                                  <Grid3x3 className="size-3" />
+                                  Vincular a Talhão Existente ou Criar Novo
+                                </Label>
+                                <SearchableFilterSelect
+                                  label="Talhão"
+                                  placeholder="Novo talhão (sequência automática)"
+                                  searchPlaceholder="Buscar divisão existente..."
+                                  singleSelect={true}
+                                  hideAllOption={true}
+                                  options={[
+                                    { id: "__NEW__", label: "+ Novo Talhão (sequência automática)" },
+                                    ...existingPivotDivisions.map((pt) => ({
+                                      id: pt.id,
+                                      label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""}`,
+                                    })),
+                                  ]}
+                                  selectedIds={[part.pivo_talhao_id || "__NEW__"]}
+                                  onChange={(ids) => {
+                                    const chosen = ids[0] || "__NEW__";
+                                    if (chosen === "__NEW__") {
+                                      const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
+                                      const seqCode = formatDivisionCode(
+                                        talhaoFisico?.codigo || "PIVO",
+                                        suffixLetters[index] || `${index + 1}`
+                                      );
+                                      updatePartField(index, "pivo_talhao_id", null);
+                                      updatePartField(index, "codigo", seqCode);
+                                      updatePartField(index, "nome", seqCode);
+                                      return;
+                                    }
+                                    const pt = existingPivotDivisions.find((item) => item.id === chosen);
+                                    if (pt) {
+                                      updatePartField(index, "pivo_talhao_id", pt.id);
+                                      updatePartField(index, "codigo", pt.codigo.trim().toUpperCase());
+                                      updatePartField(index, "nome", pt.codigo.trim().toUpperCase());
+                                      if (pt.area_ha) {
+                                        updatePartField(index, "area_ha", Number(pt.area_ha));
+                                      }
+                                    }
+                                  }}
+                                  className="h-8 text-xs w-full"
+                                />
+                              </div>
+                            )}
 
-                      {/* Nome do Talhão (Obrigatório conforme solicitado) */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            Nome do Talhão Formado <span className="text-destructive font-bold">*</span>
-                          </Label>
-                          {!part.nome?.trim() && (
-                            <span className="text-[10px] text-destructive font-bold uppercase tracking-wider">
-                              Obrigatório
-                            </span>
-                          )}
-                        </div>
-                        <Input
-                          value={part.nome}
-                          onChange={(e) => updatePartField(index, "nome", e.target.value)}
-                          className={`h-8 text-xs bg-background font-medium ${
-                            !part.nome?.trim()
-                              ? "border-destructive ring-1 ring-destructive/40 focus-visible:ring-destructive"
-                              : ""
-                          }`}
-                          placeholder="Informe o nome da área"
-                          required
-                        />
-                        {!part.nome?.trim() && (
-                          <p className="text-[10px] text-destructive font-medium">
-                            Preenchimento obrigatório para salvar a divisão.
-                          </p>
-                        )}
-                      </div>
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+                                <Label className="text-[11px] font-semibold text-muted-foreground">
+                                  Código do Talhão
+                                </Label>
+                                <div className="h-8 px-2.5 rounded-md border border-border/70 bg-muted/50 flex items-center text-xs font-mono font-bold text-foreground select-none">
+                                  {part.codigo || "—"}
+                                </div>
+                              </div>
 
-                      {/* Cultura e Variedade Vinculadas */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div className="space-y-1">
-                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            <Sprout className="size-3 text-primary" />
-                            Cultura <span className="text-destructive font-bold">*</span>
-                          </Label>
-                          {crops.length > 0 ? (
-                            <SearchableFilterSelect
-                              label="Cultura"
-                              placeholder="Selecione..."
-                              searchPlaceholder="Buscar cultura..."
-                              singleSelect={true}
-                              options={[
-                                { id: "", label: "(Sem Cultura / Talhão Sobrando)" },
-                                ...crops.map((c) => ({ id: c.id, label: c.descricao })),
-                              ]}
-                              selectedIds={part.cultura_id ? [part.cultura_id] : []}
-                              onChange={(ids) => {
-                                const cropId = ids[0] || "";
-                                const selectedCrop = crops.find((c) => c.id === cropId);
-                                updatePartField(index, "cultura_id", cropId);
-                                if (selectedCrop) {
-                                  updatePartField(index, "cultura_nome", selectedCrop.descricao);
-                                  if (selectedCrop.cor) {
-                                    updatePartField(index, "color", selectedCrop.cor);
-                                  }
-                                } else {
-                                  updatePartField(index, "cultura_nome", "(Sem Cultura / Talhão Sobrando)");
-                                  updatePartField(index, "color", "#64748b");
-                                  updatePartField(index, "variedade_id", "");
-                                  updatePartField(index, "variedade_descricao", "");
-                                }
-                              }}
-                              className="h-8 text-xs w-full"
-                            />
-                          ) : (
-                            <Input
-                              value={part.cultura_nome || ""}
-                              onChange={(e) => updatePartField(index, "cultura_nome", e.target.value)}
-                              className="h-8 text-xs bg-background"
-                              placeholder="Cultura"
-                              required
-                            />
-                          )}
-                        </div>
+                              <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+                                <Label className="text-[11px] font-semibold text-muted-foreground">
+                                  Área (ha)
+                                </Label>
+                                {divisionOnlyMode ? (
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={part.area_ha}
+                                    onChange={(e) => {
+                                      const val = Number(e.target.value) || 0;
+                                      updatePartField(index, "area_ha", val);
+                                      if (physicalArea > 0) {
+                                        updatePartField(index, "percentual", Math.round((val / physicalArea) * 100));
+                                      }
+                                    }}
+                                    className="h-8 text-xs font-mono font-bold bg-background text-right"
+                                  />
+                                ) : (
+                                  <div className="h-8 px-2.5 rounded-md border border-border/70 bg-muted/50 flex items-center justify-end text-xs font-mono font-bold text-foreground select-none">
+                                    {displayAreaHa.toFixed(2)} ha
+                                  </div>
+                                )}
+                              </div>
+                            </div>
 
-                        <div className="space-y-1">
-                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                            <Dna className="size-3 text-muted-foreground" />
-                            Variedade
-                          </Label>
-                          {variedades.length > 0 ? (
-                            <SearchableFilterSelect
-                              label="Variedade"
-                              placeholder="Selecione..."
-                              searchPlaceholder="Buscar variedade..."
-                              singleSelect={true}
-                              options={variedades
-                                .filter((v) => !part.cultura_id || v.cultura === part.cultura_id)
-                                .map((v) => ({ id: v.id, label: v.descricao }))}
-                              selectedIds={part.variedade_id ? [part.variedade_id] : []}
-                              onChange={(ids) => {
-                                const selV = variedades.find((v) => v.id === ids[0]);
-                                updatePartField(index, "variedade_id", ids[0] || "");
-                                updatePartField(index, "variedade_descricao", selV?.descricao || "");
-                              }}
-                              className="h-8 text-xs w-full"
-                            />
-                          ) : (
-                            <Input
-                              value={part.variedade_descricao || ""}
-                              onChange={(e) => updatePartField(index, "variedade_descricao", e.target.value)}
-                              className="h-8 text-xs bg-background"
-                              placeholder="Variedade"
-                            />
-                          )}
-                        </div>
-                      </div>
+                            {/* Cultura e Variedade Vinculadas (Somente Leitura — exibidas quando há planejamento) */}
+                            {!divisionOnlyMode && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div className="space-y-1">
+                                  <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                                    <Sprout className="size-3 text-primary" />
+                                    Cultura
+                                  </Label>
+                                  <div
+                                    className="h-8 px-2.5 rounded-md border border-border/70 bg-muted/50 flex items-center text-xs font-semibold text-foreground truncate select-none"
+                                    title={part.cultura_nome || "Sem cultura"}
+                                  >
+                                    <span className="truncate">{part.cultura_nome || "—"}</span>
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                                    <Dna className="size-3 text-muted-foreground" />
+                                    Variedade
+                                  </Label>
+                                  <div
+                                    className="h-8 px-2.5 rounded-md border border-border/70 bg-muted/50 flex items-center text-xs font-medium text-foreground truncate select-none"
+                                    title={part.variedade_descricao || "Sem variedade"}
+                                  >
+                                    <span className="truncate">{part.variedade_descricao || "—"}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       {/* Upload de KML próprio */}
                       <div className="pt-1 flex items-center justify-between text-[11px]">
@@ -2313,14 +2718,25 @@ export function CultureShapeModal({
               type="button"
               size="sm"
               onClick={handleSaveAll}
-              disabled={isSubmitting}
-              className="font-semibold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer"
+              disabled={
+                isSubmitting ||
+                (divisionOnlyMode &&
+                  (parts.length < 2 ||
+                    parts.some(
+                      (p) =>
+                        p.codigo.trim().toUpperCase() ===
+                        (talhaoFisico?.codigo || "").trim().toUpperCase()
+                    )))
+              }
+              className="font-semibold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer disabled:opacity-50"
             >
               <Check className="size-4" />
               {isSubmitting
-                ? "Salvando e Criando Talhões..."
+                ? "Salvando Divisões..."
+                : divisionOnlyMode && parts.length < 2
+                ? "Trace um Corte para Dividir"
                 : parts.length > 1
-                ? `Confirmar e Criar ${parts.length} Talhões`
+                ? `Confirmar e Salvar ${parts.length} Talhões`
                 : "Salvar Shape da Cultura"}
             </Button>
           </div>

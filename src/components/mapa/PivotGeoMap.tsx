@@ -27,8 +27,11 @@ import {
   RotateCcw,
   Eye,
   EyeOff,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
+import type { CockpitSharedFilters } from "@/components/planejamento/PivotPlanningGantt";
 
 export interface PivoFeatureProperties {
   fazenda_codigo: string;
@@ -59,6 +62,8 @@ interface GeoJSONFeature {
 export interface PivotGeoMapProps {
   referenceDate?: string;
   onReferenceDateChange?: (date: string) => void;
+  externalFilters?: CockpitSharedFilters | undefined;
+  hideFilters?: boolean;
 }
 
 // Paleta de cores e configurações por fazenda
@@ -194,7 +199,12 @@ function getCropIconCornerPosition(feat: GeoJSONFeature): [number, number] {
   return [iconLat, iconLng];
 }
 
-export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMapProps = {}) {
+export function PivotGeoMap({
+  referenceDate,
+  onReferenceDateChange,
+  externalFilters,
+  hideFilters = false,
+}: PivotGeoMapProps = {}) {
   const todayIso = useMemo(() => getTodayIso(), []);
   const effectiveRefDate = referenceDate || todayIso;
   const isTimeTravelActive = Boolean(referenceDate && referenceDate !== todayIso);
@@ -213,7 +223,55 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
+  // No Mapa, o padrão é sempre "logico" para exibir as divisões reais (KML cortado) no território
   const [viewMode, setViewMode] = useState<"logico" | "fisico">("logico");
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  const useExternalFilters = Boolean(externalFilters && !isFullscreen);
+  const effectiveShowUnplanned = useExternalFilters ? externalFilters!.showUnplanned : showUnplanned;
+  const effectiveViewMode = viewMode;
+  const effectiveColorMode = useExternalFilters ? externalFilters!.colorMode : colorMode;
+
+  // Ao abrir a tela cheia do mapa, sincroniza "mostrar sem planejamento" e modo de cores com o filtro global
+  useEffect(() => {
+    if (isFullscreen && externalFilters) {
+      setShowUnplanned(externalFilters.showUnplanned);
+      setColorMode(externalFilters.colorMode);
+    }
+  }, [isFullscreen, externalFilters]);
+
+  // Tela cheia CSS segura para Leaflet (sem alterar className do container do Leaflet) + tecla Esc
+  useEffect(() => {
+    const refreshMap = () => {
+      mapRef.current?.invalidateSize({ animate: false });
+    };
+
+    if (isFullscreen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") setIsFullscreen(false);
+      };
+      window.addEventListener("keydown", handleKeyDown);
+      const t1 = window.requestAnimationFrame(refreshMap);
+      const t2 = window.setTimeout(refreshMap, 120);
+      const t3 = window.setTimeout(refreshMap, 300);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener("keydown", handleKeyDown);
+        window.cancelAnimationFrame(t1);
+        window.clearTimeout(t2);
+        window.clearTimeout(t3);
+      };
+    } else {
+      const t1 = window.requestAnimationFrame(refreshMap);
+      const t2 = window.setTimeout(refreshMap, 150);
+      return () => {
+        window.cancelAnimationFrame(t1);
+        window.clearTimeout(t2);
+      };
+    }
+  }, [isFullscreen]);
   const [selectedPivo, setSelectedPivo] = useState<PivoFeatureProperties | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [, setBaseLayer] = useState<BaseLayerType>("satellite");
@@ -269,15 +327,25 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     // Identifica quais planos estão ativos na data de referência (`effectiveRefDate`)
     const activePlansOnDate = validPlans.filter((p) => isPlanActiveOnDate(p, effectiveRefDate));
 
-    // Conjunto de IDs de sub-talhões e ciclos ativos em cada pivô físico na data de referência
+    // Conjunto de IDs de sub-talhões, snapshots históricos de geometria e ciclos ativos na data de referência
     const activePtIds = new Set<string>();
     const activeCicloByPhysicalPivot = new Map<string, Set<string>>();
     const activeUndividedFieldIds = new Set<string>();
+    const snapshotGeomByPtId = new Map<string, { type: string; coordinates: number[][][] }>();
 
     for (const p of activePlansOnDate) {
       if (p.pivo_talhao) {
-        activePtIds.add(String(p.pivo_talhao));
-        const ptObj = pivotsTalhao.find((item) => String(item.id) === String(p.pivo_talhao));
+        const ptKey = String(p.pivo_talhao);
+        activePtIds.add(ptKey);
+        if (
+          p.geojson_snapshot?.coordinates?.[0] &&
+          Array.isArray(p.geojson_snapshot.coordinates[0]) &&
+          p.geojson_snapshot.coordinates[0].length >= 3 &&
+          !snapshotGeomByPtId.has(ptKey)
+        ) {
+          snapshotGeomByPtId.set(ptKey, p.geojson_snapshot);
+        }
+        const ptObj = pivotsTalhao.find((item) => String(item.id) === ptKey);
         const pfId = ptObj?.pivo_fisico || p.talhao;
         const cicloId = p.ciclo || ptObj?.ciclo;
         if (pfId && cicloId) {
@@ -295,14 +363,15 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     const features: GeoJSONFeature[] = [];
     const coveredPhysicalPivotIds = new Set<string>();
 
-    // 1. Sub-talhões (`PivotTalhao`) que pertencem estritamente ao ciclo ativo na data de referência
-    // (exibidos somente no modo "Talhão Lógico"; no modo "Talhão Físico", consolidamos nos polígonos físicos abaixo)
-    if (viewMode === "logico") {
+    // 1. Sub-talhões (`PivotTalhao`) ativos na data de referência, priorizando o snapshot histórico daquela safra
+    if (effectiveViewMode === "logico") {
       pivotsTalhao.forEach((pt) => {
+      const snapshotGeom = snapshotGeomByPtId.get(String(pt.id));
+      const effectiveGeom = snapshotGeom || pt.geojson_geometria;
       if (
-        !pt.geojson_geometria ||
-        !pt.geojson_geometria.coordinates ||
-        pt.geojson_geometria.coordinates.length === 0
+        !effectiveGeom ||
+        !effectiveGeom.coordinates ||
+        effectiveGeom.coordinates.length === 0
       ) {
         return;
       }
@@ -324,14 +393,26 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       }
 
       const farmCode = resolveFarmCode(pt.fazenda_nome);
-      let lat = Number(pt.centroide_lat);
-      let lon = Number(pt.centroide_lon);
+      let lat = snapshotGeom ? NaN : Number(pt.centroide_lat);
+      let lon = snapshotGeom ? NaN : Number(pt.centroide_lon);
       if (isNaN(lat) || isNaN(lon) || !lat || !lon) {
         try {
-          const firstPoint = pt.geojson_geometria.coordinates[0]?.[0];
-          if (Array.isArray(firstPoint) && firstPoint.length >= 2) {
-            lon = Number(firstPoint[0]);
-            lat = Number(firstPoint[1]);
+          const ring = effectiveGeom.coordinates[0];
+          if (Array.isArray(ring) && ring.length > 0) {
+            let sumLat = 0;
+            let sumLon = 0;
+            let count = 0;
+            for (const ptCoord of ring) {
+              if (Array.isArray(ptCoord) && ptCoord.length >= 2) {
+                sumLon += Number(ptCoord[0]);
+                sumLat += Number(ptCoord[1]);
+                count += 1;
+              }
+            }
+            if (count > 0) {
+              lat = sumLat / count;
+              lon = sumLon / count;
+            }
           }
         } catch {
           lat = farmCode === "FFA" ? -18.078 : -18.445;
@@ -360,7 +441,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
           ciclo_id: pt.ciclo || null,
           ciclo_descricao: pt.ciclo_descricao || "",
         },
-        geometry: pt.geojson_geometria as any,
+        geometry: effectiveGeom as any,
       });
     });
     }
@@ -381,7 +462,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
 
     fields.forEach((f) => {
       if (coveredPhysicalPivotIds.has(String(f.id))) return;
-      if (!showUnplanned && !plannedPhysicalPivotIds.has(String(f.id)) && !activeUndividedFieldIds.has(String(f.id))) {
+      if (!effectiveShowUnplanned && !plannedPhysicalPivotIds.has(String(f.id)) && !activeUndividedFieldIds.has(String(f.id))) {
         return;
       }
       if (
@@ -432,7 +513,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     });
 
     return features;
-  }, [pivotsTalhao, fields, plans, effectiveRefDate, showUnplanned, viewMode]);
+  }, [pivotsTalhao, fields, plans, effectiveRefDate, effectiveShowUnplanned, effectiveViewMode]);
 
   // Estatísticas calculadas exclusivamente dos pivôs/talhões visíveis na data de referência
   const totalPivosCount = activeFeatures.length;
@@ -514,7 +595,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       const talhaoId = props.id_talhao;
 
       // No modo Talhão Físico, consolida todos os planos do talhão físico + todas as suas subdivisões lógicas
-      if (viewMode === "fisico" && talhaoId) {
+      if (effectiveViewMode === "fisico" && talhaoId) {
         const childPtIds = new Set(
           pivotsTalhao
             .filter((pt) => String(pt.pivo_fisico) === String(talhaoId))
@@ -565,7 +646,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         );
       });
     },
-    [plans, viewMode, pivotsTalhao]
+    [plans, effectiveViewMode, pivotsTalhao]
   );
 
   // Busca todos os planos em cultivo ativo na data de referência (`effectiveRefDate`)
@@ -632,7 +713,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       const activePlan = getActivePlanForFeature(props);
       if (!activePlan) return DEFAULT_EMPTY_COLOR;
 
-      if (colorMode === "cultura") {
+      if (effectiveColorMode === "cultura") {
         if (activePlan.cultura_cor) return activePlan.cultura_cor;
         const cropObj = crops.find(
           (c) =>
@@ -642,7 +723,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         if (cropObj?.cor) return cropObj.cor;
         return "#10B981";
       } else {
-        // colorMode === "parceiro"
+        // effectiveColorMode === "parceiro"
         const partnerObj = getPartnerForPlan(activePlan);
         if (activePlan.parceiro_cor) return activePlan.parceiro_cor;
         if (partnerObj?.cor) return partnerObj.cor;
@@ -653,7 +734,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         return "#10B981";
       }
     },
-    [getActivePlanForFeature, crops, getPartnerForPlan, colorMode]
+    [getActivePlanForFeature, crops, getPartnerForPlan, effectiveColorMode]
   );
 
   // Verifica se o planejamento ativo no pivô está em status RASCUNHO (para aplicar borda pontilhada)
@@ -766,14 +847,17 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                     <div style="font-size: 9.5px; color: #cbd5e1; margin-top: 1px;">
                       Plantio: ${new Date(p.data_plantio + "T00:00:00").toLocaleDateString("pt-BR")} &rarr; Colheita: ${new Date(p.data_colheita_prevista + "T00:00:00").toLocaleDateString("pt-BR")}
                     </div>
-                    ${p.parceiro_nome ? `<div style="font-size: 9px; color: ${partnerColor}; font-weight: 600; margin-top: 1px;">🤝 Parceria: ${p.parceiro_nome}</div>` : ""}
+                    ${p.parceiro_nome ? (() => {
+                      const pLogo = p.parceiro_logo || partnerObj?.logo;
+                      return `<div style="font-size: 9.5px; color: #f8fafc; font-weight: 700; margin-top: 3px; display: inline-flex; align-items: center; gap: 4px; background: rgba(255,255,255,0.12); border-left: 3px solid ${partnerColor}; padding: 1px 6px; border-radius: 4px;">${pLogo ? `<img src="${pLogo}" style="width: 12px; height: 12px; border-radius: 2px; object-fit: contain; background: #fff; padding: 1px;" />` : `🤝`}<span>Parceria: ${p.parceiro_nome}</span></div>`;
+                    })() : ""}
                   </div>
                 `;
               }).join("")}
             </div>
           `
               : activePlan
-              ? colorMode === "cultura"
+              ? effectiveColorMode === "cultura"
                 ? (() => {
                     const cropObj = crops.find(
                       (c) =>
@@ -783,6 +867,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                     const cropImg = activePlan?.cultura_imagem || cropObj?.imagem;
                     const partnerObj = getPartnerForPlan(activePlan);
                     const partnerColor = activePlan?.parceiro_cor || partnerObj?.cor || "#3B82F6";
+                    const partnerLogo = activePlan?.parceiro_logo || partnerObj?.logo;
                     return `
                       <div style="font-size: 11px; font-weight: 700; color: ${
                         isLightColor(pivoColor) ? "#38bdf8" : pivoColor
@@ -805,7 +890,11 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                       </div>
                       ${
                         activePlan.parceiro_nome
-                          ? `<div style="font-size: 10px; font-weight: 700; color: ${partnerColor}; margin-top: 2px;">🤝 Parceria: ${activePlan.parceiro_nome}</div>`
+                          ? `<div style="font-size: 10px; font-weight: 700; color: #f8fafc; margin-top: 4px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.12); border-left: 3px solid ${partnerColor}; padding: 2px 6px; border-radius: 4px;">${
+                              partnerLogo
+                                ? `<img src="${partnerLogo}" style="width: 14px; height: 14px; border-radius: 2px; object-fit: contain; background: #fff; padding: 1px;" />`
+                                : `<span>🤝</span>`
+                            }<span>Parceria: ${activePlan.parceiro_nome}</span></div>`
                           : `<div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">Produção Própria</div>`
                       }
                     `;
@@ -815,12 +904,10 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                     const partnerLogo = activePlan?.parceiro_logo || partnerObj?.logo;
                     const isOwn = !activePlan?.parceiro_nome && !activePlan?.parceiro && !activePlan?.parceiro_id;
                     return `
-                      <div style="font-size: 11px; font-weight: 700; color: ${
-                        isLightColor(pivoColor) ? "#38bdf8" : pivoColor
-                      }; margin-top: 4px; display: flex; align-items: center; gap: 4px;">
+                      <div style="font-size: 11px; font-weight: 700; color: #f8fafc; margin-top: 4px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.12); border-left: 3px solid ${pivoColor}; padding: 2px 6px; border-radius: 4px;">
                         ${
                           partnerLogo
-                            ? `<img src="${partnerLogo}" style="width: 14px; height: 14px; border-radius: 2px; object-fit: contain; background: #fff;" />`
+                            ? `<img src="${partnerLogo}" style="width: 14px; height: 14px; border-radius: 2px; object-fit: contain; background: #fff; padding: 1px;" />`
                             : `<span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background-color: ${pivoColor};"></span>`
                         }
                         <span>${isOwn ? "Produção Própria" : `Parceiro: ${activePlan.parceiro_nome}`}</span>
@@ -849,18 +936,94 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         </div>
       `;
     },
-    [getActivePlansForFeature, getPivoColor, getPartnerForPlan, crops, colorMode, effectiveRefDate]
+    [getActivePlansForFeature, getPivoColor, getPartnerForPlan, crops, effectiveColorMode, effectiveRefDate]
   );
 
-  // Função unificada para verificar correspondência com filtros de Fazenda, Cultura e Parceiro
+  // Função unificada para verificar correspondência com filtros de Fazenda, Talhão, Safra, Cultura e Parceiro
   const isFeatureMatch = useCallback(
     (props: PivoFeatureProperties): boolean => {
-      // 1. Filtro de Fazenda
+      const activePlans = getActivePlansForFeature(props);
+
+      // Quando conectado ao filtro global unificado do Cockpit (fora da tela cheia do Mapa)
+      if (useExternalFilters && externalFilters) {
+        // 1. Filial / Fazenda
+        if (externalFilters.farmIds.length > 0) {
+          const propFarmUpper = (props.fazenda_nome || "").trim().toUpperCase();
+          const matchedField = props.id_talhao
+            ? fields.find((f) => String(f.id) === String(props.id_talhao))
+            : undefined;
+          const matchedPt = props.id_talhao
+            ? pivotsTalhao.find((pt) => String(pt.id) === String(props.id_talhao))
+            : undefined;
+          const featFarmId = String(matchedField?.fazenda || matchedPt?.fazenda || "");
+          const matchesFarm =
+            (featFarmId && externalFilters.farmIds.includes(featFarmId)) ||
+            (propFarmUpper && externalFilters.farmNames.includes(propFarmUpper));
+          if (!matchesFarm) return false;
+        }
+
+        // 2. Talhão (Físico e/ou Divisões)
+        if (externalFilters.unitKeys.length > 0) {
+          const propCode = (props.pivo_talhao || "").trim().toUpperCase();
+          const propPhys = (props.pivo_fisico || "").trim().toUpperCase();
+          const matchedField = props.id_talhao
+            ? fields.find((f) => String(f.id) === String(props.id_talhao))
+            : undefined;
+          const matchedPt = props.id_talhao
+            ? pivotsTalhao.find((pt) => String(pt.id) === String(props.id_talhao))
+            : undefined;
+          const featFarmId = String(matchedField?.fazenda || matchedPt?.fazenda || "");
+
+          const matchesKey = (code: string) => {
+            const c = code.trim().toUpperCase();
+            if (!c) return false;
+            if (featFarmId && externalFilters.unitKeys.includes(`${featFarmId}::${c}`)) {
+              return true;
+            }
+            return !featFarmId && externalFilters.unitCodes.includes(c);
+          };
+
+          const matchesSelf = matchesKey(propCode) || (effectiveViewMode === "fisico" && matchesKey(propPhys));
+          const matchesPlanDiv = activePlans.some((p) => {
+            const pFarm = String(p.fazenda || featFarmId || "");
+            const divCode = (p.pivo_talhao_codigo || p.talhao_codigo || "").trim().toUpperCase();
+            if (!divCode) return false;
+            if (pFarm && externalFilters.unitKeys.includes(`${pFarm}::${divCode}`)) return true;
+            return !pFarm && externalFilters.unitCodes.includes(divCode);
+          });
+          if (!matchesSelf && !matchesPlanDiv) return false;
+        }
+
+        // 3. Safra
+        if (externalFilters.seasonIds.length > 0) {
+          if (!activePlans.length) return false;
+          const matchSeason = activePlans.some(
+            (p) => p.safra && externalFilters.seasonIds.includes(String(p.safra))
+          );
+          if (!matchSeason) return false;
+        }
+
+        // 4. Cultura
+        if (externalFilters.cropIds.length > 0) {
+          if (!activePlans.length) return false;
+          const matchCrop = activePlans.some((p) => {
+            const cId = String(p.cultura || "");
+            const cName = String(p.cultura_nome || "").trim().toUpperCase();
+            return (
+              (cId && externalFilters.cropIds.includes(cId)) ||
+              (cName && externalFilters.cropNames.includes(cName))
+            );
+          });
+          if (!matchCrop) return false;
+        }
+
+        return true;
+      }
+
+      // 1. Filtro de Fazenda (modo autônomo)
       if (selectedFarms.length > 0 && !selectedFarms.includes(props.fazenda_codigo)) {
         return false;
       }
-
-      const activePlans = getActivePlansForFeature(props);
 
       // 1.5 Filtro Hierárquico de Talhão (Talhão Físico e/ou Divisões)
       if (selectedFields.length > 0) {
@@ -907,7 +1070,19 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
 
       return true;
     },
-    [selectedFarms, selectedFields, selectedCrops, selectedPartners, getActivePlansForFeature, getPartnerForPlan]
+    [
+      useExternalFilters,
+      externalFilters,
+      effectiveViewMode,
+      fields,
+      pivotsTalhao,
+      selectedFarms,
+      selectedFields,
+      selectedCrops,
+      selectedPartners,
+      getActivePlansForFeature,
+      getPartnerForPlan,
+    ]
   );
 
   // Mantém referências sempre frescas para evitar stale closures em eventos do Leaflet
@@ -955,7 +1130,8 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
       {
         maxZoom: 19,
         maxNativeZoom: 17,
-        keepBuffer: 4,
+        keepBuffer: 6,
+        updateWhenIdle: false,
         attribution:
           "Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP",
       }
@@ -1097,7 +1273,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         layer.bringToFront();
       }
     });
-  }, [selectedFarms, selectedCrops, selectedPartners, colorMode, selectedPivo, getPivoColor, getPolygonStyle, buildTooltipHtml, isFeatureMatch, isFeatureDraft, effectiveRefDate]);
+  }, [selectedFarms, selectedCrops, selectedPartners, effectiveColorMode, selectedPivo, getPivoColor, getPolygonStyle, buildTooltipHtml, isFeatureMatch, isFeatureDraft, effectiveRefDate]);
 
   // Renderiza marcadores visuais (Cultura ou Parceiro) para os cultivos ATIVOS na data de referência
   useEffect(() => {
@@ -1137,10 +1313,27 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         const maxIcons = 3;
         const shownPlans = plansToRender.slice(0, maxIcons);
         const extraCount = plansToRender.length - shownPlans.length;
-        iconWidth = shownPlans.length * 24 + (extraCount > 0 ? 22 : 8);
+        // Parceiros únicos presentes nos planos ativos deste polígono
+        const uniquePartners: Array<{ nome: string; logo?: string | null | undefined; cor: string }> = [];
+        for (const p of activePlans) {
+          if (!p.parceiro_nome && !p.parceiro && !p.parceiro_id) continue;
+          const pObj = getPartnerForPlan(p);
+          const pNome = pObj?.nome || p.parceiro_nome || "";
+          if (!pNome || uniquePartners.some((up) => up.nome.toUpperCase() === pNome.toUpperCase())) continue;
+          uniquePartners.push({
+            nome: pNome,
+            logo: p.parceiro_logo || pObj?.logo,
+            cor: p.parceiro_cor || pObj?.cor || "#3B82F6",
+          });
+        }
+        const shownPartners = uniquePartners.slice(0, 2);
+        iconWidth =
+          shownPlans.length * 24 +
+          shownPartners.length * 22 +
+          (extraCount > 0 ? 22 : 8);
         iconHeight = 28;
 
-        // Marcador Composto para 2 ou mais culturas no mesmo pivô físico
+        // Marcador Composto para 2 ou mais culturas (com selo da marca do parceiro quando houver)
         badgeHtml = `
           <div class="crop-area-badge multi-crops active" style="
             display: inline-flex;
@@ -1180,6 +1373,22 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                 </div>
               `;
             }).join("")}
+            ${shownPartners.map((ptn) => `
+              <div title="Parceiro: ${ptn.nome}" style="
+                width: 20px;
+                height: 20px;
+                flex-shrink: 0;
+                border-radius: 50%;
+                border: 1.5px solid ${ptn.cor};
+                overflow: hidden;
+                background: #ffffff;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+              ">
+                ${ptn.logo ? `<img src="${ptn.logo}" alt="${ptn.nome}" style="width: 100%; height: 100%; object-fit: contain; padding: 1px;" />` : `<span style="color: ${ptn.cor}; font-weight: 800; font-size: 7px;">${ptn.nome.slice(0, 2).toUpperCase()}</span>`}
+              </div>
+            `).join("")}
             ${extraCount > 0 ? `<span style="font-size: 9px; font-weight: 800; color: #38bdf8; padding: 0 2px;">+${extraCount}</span>` : ""}
           </div>
         `;
@@ -1199,39 +1408,93 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
         const isOwn = !activePlan.parceiro_nome && !activePlan.parceiro && !activePlan.parceiro_id;
         const badgeBorderStyle = activePlan.status === "RASCUNHO" ? "dashed" : "solid";
 
-        if (colorMode === "cultura") {
-          badgeHtml = `
-            <div class="crop-area-badge active" style="
-              position: relative;
-              width: 22px;
-              height: 22px;
-              border-radius: 50%;
-              border: 1.5px ${badgeBorderStyle} ${cropColor};
-              background-color: #0f172a;
-              box-shadow: 0 1px 4px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.25);
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              cursor: pointer;
-              overflow: hidden;
-            ">
-              ${
-                cropImg
-                  ? `<img src="${cropImg}" alt="${activePlan.cultura_nome || ""}" style="
-                      width: 100%;
-                      height: 100%;
-                      object-fit: cover;
-                      border-radius: 50%;
-                    " />`
-                  : `<span style="
-                      color: ${cropColor};
-                      font-weight: 800;
-                      font-size: 8px;
-                      line-height: 1;
-                    ">${(activePlan.cultura_nome || "").slice(0, 2).toUpperCase()}</span>`
-              }
-            </div>
-          `;
+        if (effectiveColorMode === "cultura") {
+          const hasPartner = !isOwn;
+          if (hasPartner) {
+            iconWidth = 48;
+            iconHeight = 26;
+          }
+          badgeHtml = hasPartner
+            ? `
+              <div class="crop-area-badge active" style="
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 2px 3px;
+                border-radius: 9999px;
+                background: rgba(15, 23, 42, 0.92);
+                border: 1.5px ${badgeBorderStyle} ${cropColor};
+                box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+                cursor: pointer;
+              ">
+                <div style="
+                  width: 20px;
+                  height: 20px;
+                  border-radius: 50%;
+                  border: 1.5px solid ${cropColor};
+                  overflow: hidden;
+                  background: #0f172a;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                ">
+                  ${
+                    cropImg
+                      ? `<img src="${cropImg}" alt="${activePlan.cultura_nome || ""}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;" />`
+                      : `<span style="color: ${cropColor}; font-weight: 800; font-size: 7px;">${(activePlan.cultura_nome || "").slice(0, 2).toUpperCase()}</span>`
+                  }
+                </div>
+                <div title="Parceiro: ${partnerObj?.nome || activePlan.parceiro_nome || ""}" style="
+                  width: 20px;
+                  height: 20px;
+                  border-radius: 50%;
+                  border: 1.5px solid ${partnerColor};
+                  overflow: hidden;
+                  background: #ffffff;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                ">
+                  ${
+                    partnerLogo
+                      ? `<img src="${partnerLogo}" alt="${partnerObj?.nome || activePlan.parceiro_nome || ""}" style="width: 100%; height: 100%; object-fit: contain; padding: 1px;" />`
+                      : `<span style="color: ${partnerColor}; font-weight: 800; font-size: 7px;">${(partnerObj?.nome || activePlan.parceiro_nome || "PA").slice(0, 2).toUpperCase()}</span>`
+                  }
+                </div>
+              </div>
+            `
+            : `
+              <div class="crop-area-badge active" style="
+                position: relative;
+                width: 22px;
+                height: 22px;
+                border-radius: 50%;
+                border: 1.5px ${badgeBorderStyle} ${cropColor};
+                background-color: #0f172a;
+                box-shadow: 0 1px 4px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.25);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                overflow: hidden;
+              ">
+                ${
+                  cropImg
+                    ? `<img src="${cropImg}" alt="${activePlan.cultura_nome || ""}" style="
+                        width: 100%;
+                        height: 100%;
+                        object-fit: cover;
+                        border-radius: 50%;
+                      " />`
+                    : `<span style="
+                        color: ${cropColor};
+                        font-weight: 800;
+                        font-size: 8px;
+                        line-height: 1;
+                      ">${(activePlan.cultura_nome || "").slice(0, 2).toUpperCase()}</span>`
+                }
+              </div>
+            `;
         } else {
           // colorMode === "parceiro"
           const borderCol = isOwn ? "#10B981" : partnerColor;
@@ -1307,7 +1570,7 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
     plans,
     crops,
     partners,
-    colorMode,
+    effectiveColorMode,
     isFeatureMatch,
     getActivePlanForFeature,
     getPartnerForPlan,
@@ -1583,9 +1846,15 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
   return (
     <div className="w-full space-y-4">
       {/* Card Principal do Mapa */}
-      <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition-all duration-300">
+      <div
+        className={
+          isFullscreen
+            ? "fixed inset-0 !m-0 h-dvh w-screen z-[48] bg-card flex flex-col overflow-hidden shadow-2xl"
+            : "rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition-all duration-300"
+        }
+      >
         {/* Cabeçalho do Mapa com Controles */}
-        <div className="p-4 sm:p-5 border-b border-border bg-card/60 backdrop-blur-sm">
+        <div className="p-4 sm:p-5 border-b border-border bg-card/60 backdrop-blur-sm shrink-0">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             {/* Título e Subtítulo */}
             <div className="flex items-start gap-3">
@@ -1616,71 +1885,75 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
               </div>
             </div>
 
-            {/* Barra de Ações: Troca de Visualização (Lógico vs Físico, Cultura vs Parceiro), Busca e Reset */}
+            {/* Barra de Ações: Troca de Visualização, Busca, Visão Geral e Tela Cheia */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
-              <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode("logico");
-                    setSelectedFields([]);
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                    viewMode === "logico"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Exibir polígonos das subdivisões (talhões lógicos) quando disponíveis"
-                >
-                  Talhão Lógico
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode("fisico");
-                    setSelectedFields([]);
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                    viewMode === "fisico"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Consolidar a visualização pelos polígonos dos talhões físicos (pivôs)"
-                >
-                  Talhão Físico
-                </button>
-              </div>
+              {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico (visível fora do Cockpit ou em Tela Cheia) */}
+              {(!hideFilters || isFullscreen) && (
+                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode("logico");
+                      setSelectedFields([]);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      effectiveViewMode === "logico"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Exibir polígonos das subdivisões (talhões lógicos) quando disponíveis"
+                  >
+                    Talhão Lógico
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode("fisico");
+                      setSelectedFields([]);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      effectiveViewMode === "fisico"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Consolidar a visualização pelos polígonos dos talhões físicos (pivôs)"
+                  >
+                    Talhão Físico
+                  </button>
+                </div>
+              )}
 
-              {/* Alternador de Modo de Cores */}
-              <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setColorMode("cultura")}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                    colorMode === "cultura"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Visualizar cores do mapa por cultura agrícola"
-                >
-                  <Sprout className="size-3.5 text-emerald-500" />
-                  <span>Cores por Cultura</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setColorMode("parceiro")}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                    colorMode === "parceiro"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Visualizar cores do mapa por parceiro comercial"
-                >
-                  <Handshake className="size-3.5 text-blue-500" />
-                  <span>Cores por Parceiro</span>
-                </button>
-              </div>
+              {/* Alternador de Modo de Cores (oculto fora da tela cheia quando controlado pelo filtro global do Cockpit) */}
+              {(!hideFilters || isFullscreen) && (
+                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setColorMode("cultura")}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      effectiveColorMode === "cultura"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Visualizar cores do mapa por cultura agrícola"
+                  >
+                    <Sprout className="size-3.5 text-emerald-500" />
+                    <span>Cores por Cultura</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setColorMode("parceiro")}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      effectiveColorMode === "parceiro"
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Visualizar cores do mapa por parceiro comercial"
+                  >
+                    <Handshake className="size-3.5 text-blue-500" />
+                    <span>Cores por Parceiro</span>
+                  </button>
+                </div>
+              )}
 
               {/* Busca de Pivô */}
               <div className="relative min-w-[150px] max-w-[200px]">
@@ -1705,10 +1978,33 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                 <Crosshair className="size-3.5 text-primary" />
                 <span className="hidden sm:inline">Visão Geral</span>
               </Button>
+
+              {/* Botão Tela Cheia do Mapa */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                className="h-8 text-xs gap-1.5 cursor-pointer"
+                title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Mapa em tela cheia"}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="size-3.5 text-primary" />
+                    <span className="hidden sm:inline">Sair (Esc)</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="size-3.5 text-primary" />
+                    <span className="hidden sm:inline">Tela Cheia</span>
+                  </>
+                )}
+              </Button>
             </div>
           </div>
 
-          {/* Linha de Filtros: Fazendas, Talhões, Culturas, Parceiros e Sem Planejamento */}
+          {/* Linha de Filtros: exibida fora do Cockpit unificado ou quando o Mapa estiver em Tela Cheia */}
+          {(!hideFilters || isFullscreen) && (
+          <>
           <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
             <div>
               <SearchableFilterSelect
@@ -1802,14 +2098,22 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
               </button>
             </div>
           )}
+          </>
+          )}
         </div>
 
-        {/* Área do Mapa Leaflet */}
-        <div className="relative w-full">
+        {/* Área do Mapa Leaflet (o tamanho varia no wrapper pai; o div do Leaflet mantém className estático) */}
+        <div
+          className={
+            isFullscreen
+              ? "relative z-0 isolate w-full flex-1 min-h-0"
+              : "relative z-0 isolate w-full h-[540px] lg:h-[580px]"
+          }
+          style={isFullscreen ? undefined : { minHeight: "440px" }}
+        >
           <div
             ref={containerRef}
-            className="w-full h-[540px] lg:h-[580px] bg-muted/20"
-            style={{ minHeight: "440px" }}
+            className="w-full h-full bg-muted/20"
           />
 
           {/* Overlay de carregamento */}
@@ -1943,13 +2247,32 @@ export function PivotGeoMap({ referenceDate, onReferenceDateChange }: PivotGeoMa
                           </span>
                         </div>
 
-                        {(planItem.variedade_descricao || planItem.parceiro_nome) && (
-                          <div className="text-[10px] text-muted-foreground truncate">
-                            {planItem.variedade_descricao || ""}
-                            {planItem.variedade_descricao && planItem.parceiro_nome ? " · " : ""}
-                            {planItem.parceiro_nome ? `Parceria: ${planItem.parceiro_nome}` : ""}
-                          </div>
-                        )}
+                        {(planItem.variedade_descricao || planItem.parceiro_nome || planItem.parceiro) && (() => {
+                          const pObj = getPartnerForPlan(planItem);
+                          const pLogo = planItem.parceiro_logo || pObj?.logo;
+                          const pNome = pObj?.nome || planItem.parceiro_nome || "";
+                          return (
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground pt-0.5">
+                              <span className="truncate">
+                                {planItem.variedade_descricao || ""}
+                              </span>
+                              {pNome && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-background/90 border border-border/70 text-[10px] font-semibold text-foreground shrink-0">
+                                  {pLogo ? (
+                                    <img
+                                      src={pLogo}
+                                      alt={pNome}
+                                      className="size-3.5 rounded-sm object-contain bg-white shrink-0"
+                                    />
+                                  ) : (
+                                    <Handshake className="size-3 text-blue-500 shrink-0" />
+                                  )}
+                                  <span>{pNome}</span>
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}

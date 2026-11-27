@@ -29,6 +29,7 @@ import {
   ChevronDown,
   X,
   Handshake,
+  CheckCircle2,
 } from "lucide-react";
 
 interface PeriodFilterSelectProps {
@@ -236,8 +237,20 @@ export function PlanningIndicators() {
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
+
+  const statusOptions = useMemo(
+    () => [
+      { id: "RASCUNHO", label: "Rascunho" },
+      { id: "PLANEJADO", label: "Planejado" },
+      { id: "FINALIZADO", label: "Plantado" },
+      { id: "COLHIDO", label: "Colhido" },
+      { id: "CANCELADO", label: "Cancelado" },
+    ],
+    []
+  );
 
   useEffect(() => {
     Promise.all([
@@ -306,6 +319,7 @@ export function PlanningIndicators() {
         fazenda: selectedFarms.length > 0 ? selectedFarms.join(",") : undefined,
         cultura: selectedCrops.length > 0 ? selectedCrops.join(",") : undefined,
         parceiro: selectedPartners.length > 0 ? selectedPartners.join(",") : undefined,
+        status: selectedStatuses.length > 0 ? selectedStatuses.join(",") : undefined,
         data_inicio: startDate || undefined,
         data_fim: endDate || undefined,
       });
@@ -315,7 +329,7 @@ export function PlanningIndicators() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, startDate, endDate]);
+  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, startDate, endDate]);
 
   useEffect(() => {
     loadIndicators();
@@ -326,6 +340,7 @@ export function PlanningIndicators() {
     selectedSeasons.length > 0 ||
     selectedCrops.length > 0 ||
     selectedPartners.length > 0 ||
+    selectedStatuses.length > 0 ||
     Boolean(startDate) ||
     Boolean(endDate);
 
@@ -334,6 +349,7 @@ export function PlanningIndicators() {
     setSelectedSeasons([]);
     setSelectedCrops([]);
     setSelectedPartners([]);
+    setSelectedStatuses([]);
     setStartDate("");
     setEndDate("");
   };
@@ -389,8 +405,8 @@ export function PlanningIndicators() {
           )}
         </div>
 
-        {/* Grade de Filtros com Busca e Seleção Específica + Período */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-3 border-t border-border/60">
+        {/* Grade de Filtros com Busca e Seleção Específica + Status + Período */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-3 border-t border-border/60">
           <SearchableFilterSelect
             label="Filiais"
             allLabel="Todas as Filiais com Planejamento"
@@ -429,6 +445,16 @@ export function PlanningIndicators() {
             options={partnerOptions}
             selectedIds={selectedPartners}
             onChange={setSelectedPartners}
+          />
+
+          <SearchableFilterSelect
+            label="Status"
+            allLabel="Todos os Status"
+            searchPlaceholder="Pesquisar status..."
+            icon={<CheckCircle2 className="size-3.5 text-muted-foreground" />}
+            options={statusOptions}
+            selectedIds={selectedStatuses}
+            onChange={setSelectedStatuses}
           />
 
           <PeriodFilterSelect

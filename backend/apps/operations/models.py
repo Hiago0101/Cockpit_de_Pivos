@@ -314,6 +314,11 @@ class PlanoOperacional(models.Model):
     justificativa_sobreposicao = models.TextField(blank=True, default="", help_text="Justificativa auditável para autorização de sobreposição")
     autorizado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="planos_autorizados")
     observacoes = models.TextField(blank=True, default="")
+    geojson_snapshot = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="Cópia histórica da geometria GeoJSON do talhão no momento do planejamento (preserva o formato da safra no Mapa)",
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
 
@@ -340,6 +345,12 @@ class PlanoOperacional(models.Model):
                 self.fazenda = self.pivo.fazenda
             elif self.talhao:
                 self.fazenda = self.talhao.fazenda
+        # Congela o snapshot histórico da geometria na primeira gravação (preserva divisões passadas no Mapa)
+        if not self.geojson_snapshot:
+            if self.pivo_talhao and self.pivo_talhao.geojson_geometria:
+                self.geojson_snapshot = self.pivo_talhao.geojson_geometria
+            elif not self.pivo_talhao and self.talhao and self.talhao.geojson_geometria:
+                self.geojson_snapshot = self.talhao.geojson_geometria
         super().save(*args, **kwargs)
 
     def __str__(self):
