@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Optional
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from apps.core.models import AuditLog
+from apps.core.permissions import is_user_admin, check_user_module_permission
 
 # Máquina de estados oficial do planejamento agrícola
 VALID_STATUS_TRANSITIONS = {
@@ -48,20 +49,6 @@ def validar_transicao_status(plano, novo_status: str, user=None) -> None:
             "status": f"O plano já foi 'CANCELADO' e não pode ser transicionado para '{novo_status}'."
         })
 
-    is_admin = bool(
-        user and (
-            getattr(user, "is_superuser", False)
-            or getattr(user, "is_staff", False)
-            or (hasattr(user, "profile") and user.profile.role == "ADMIN")
-        )
-    )
-    is_gestor = bool(
-        user and hasattr(user, "profile") and user.profile.role == "GESTOR"
-    )
-    is_operador = bool(
-        user and hasattr(user, "profile") and user.profile.role == "OPERADOR"
-    )
-
     # Transições proibidas pelas regras do grafo
     permitidos = VALID_STATUS_TRANSITIONS.get(antigo_status, [])
     if novo_status not in permitidos:
@@ -69,14 +56,13 @@ def validar_transicao_status(plano, novo_status: str, user=None) -> None:
             "status": f"Transição de status inválida de '{antigo_status}' para '{novo_status}'."
         })
 
-    # Restrição de permissão por papel operacional:
-    # Operadores só podem iniciar plantio (PLANEJADO -> EM_ANDAMENTO) ou concluir colheita (EM_ANDAMENTO -> CONCLUIDO)
-    if is_operador and not (is_admin or is_gestor):
-        if (antigo_status, novo_status) not in OPERATOR_ALLOWED_TRANSITIONS:
-            raise PermissionDenied(
-                f"Operadores de campo não têm permissão para a transição '{antigo_status}' -> '{novo_status}'. "
-                "Apenas início de plantio (EM_ANDAMENTO) e conclusão de colheita (CONCLUIDO) são permitidos."
-            )
+    # Validação centralizada no Grupo de Permissões (RBAC):
+    # Se o usuário for Administrador (is_admin_padrao / superuser) ou o seu grupo possuir
+    # permissão de 'alterar' no módulo 'planejamento', todas as transições válidas são permitidas.
+    if user and getattr(user, "is_authenticated", False):
+        can_edit_plan = is_user_admin(user) or check_user_module_permission(user, "planejamento", "alterar")
+        if not can_edit_plan:
+            raise PermissionDenied("Você não tem permissão no seu grupo para alterar o status do planejamento.")
 
 
 def executar_transicao_status(
@@ -526,9 +512,15 @@ def validar_transicao_oportunidade(janela, novo_status: str, user=None, justific
             "status": f"Transição de status inválida de '{antigo_status}' para '{novo_status}'."
         })
 
-    # Perfis: Consultores são somente leitura
-    if user and hasattr(user, "profile") and user.profile.role == "CONSULTOR":
-        raise PermissionDenied("Usuários com perfil CONSULTOR possuem acesso somente de leitura.")
+    # Validação centralizada no Grupo de Permissões: exige permissão de alterar ou incluir em planejamento
+    if user and getattr(user, "is_authenticated", False):
+        can_manage = (
+            is_user_admin(user)
+            or check_user_module_permission(user, "planejamento", "alterar")
+            or check_user_module_permission(user, "planejamento", "incluir")
+        )
+        if not can_manage:
+            raise PermissionDenied("Seu grupo de permissões possui acesso somente de leitura neste módulo.")
 
     if novo_status == "DESCARTADA" and not justificativa.strip():
         raise ValidationError({

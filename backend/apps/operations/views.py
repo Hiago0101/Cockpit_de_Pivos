@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
 from apps.pivots.models import Pivo, Fazenda
-from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove
+from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove, is_user_admin
 from .models import (
     Cultura,
     Variedade,
@@ -55,6 +55,7 @@ class CulturaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Cultura.objects.all()
     serializer_class = CulturaSerializer
     audit_tabela_nome = "Cultura"
+    permission_module = "culturas"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -64,9 +65,9 @@ class CulturaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(Q(fazenda__in=profile.fazendas.all()) | Q(fazenda__isnull=True))
         fazenda = self.request.query_params.get("fazenda")
         if fazenda:
@@ -111,6 +112,7 @@ class VariedadeViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Variedade.objects.select_related("cultura").all()
     serializer_class = VariedadeSerializer
     audit_tabela_nome = "Variedade"
+    permission_module = "variedades"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -158,6 +160,7 @@ class SafraViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Safra.objects.all()
     serializer_class = SafraSerializer
     audit_tabela_nome = "Safra"
+    permission_module = "safras"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -167,9 +170,9 @@ class SafraViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(Q(fazenda__in=profile.fazendas.all()) | Q(fazenda__isnull=True))
 
         ativa = self.request.query_params.get("ativa")
@@ -197,6 +200,7 @@ class CicloViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Ciclo.objects.all()
     serializer_class = CicloSerializer
     audit_tabela_nome = "Ciclo"
+    permission_module = "ciclos"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -218,6 +222,7 @@ class ParceiroViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Parceiro.objects.all()
     serializer_class = ParceiroSerializer
     audit_tabela_nome = "Parceiro"
+    permission_module = "parceiros"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -432,6 +437,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         "parceiro",
     ).all()
     serializer_class = PlanoOperacionalSerializer
+    permission_module = "planejamento"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve", "calendario", "indicadores", "alertas_datas", "historico_auditoria"]:
@@ -443,9 +449,9 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         user = self.request.user
 
         # Isolamento por Fazenda autorizado ao perfil
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
 
         # Filtros relacionais e dimensionais
@@ -679,9 +685,9 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         # Base restrita ao RBAC do usuário e ao período visível (para filtros contextuais)
         period_base = PlanoOperacional.objects.exclude(status="CANCELADO")
         user = request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 period_base = period_base.filter(fazenda__in=profile.fazendas.all())
         period_base = apply_period_filter(period_base)
 
@@ -1013,13 +1019,14 @@ class RegistroIrrigacaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     serializer_class = RegistroIrrigacaoSerializer
     permission_classes = [IsFieldOperatorOrAbove]
     audit_tabela_nome = "RegistroIrrigacao"
+    permission_module = "planejamento"
 
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(pivo__fazenda__in=profile.fazendas.all())
         return qs
 
@@ -1038,13 +1045,14 @@ class AlertaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     serializer_class = AlertaSerializer
     permission_classes = [IsFieldOperatorOrAbove]
     audit_tabela_nome = "Alerta"
+    permission_module = "planejamento"
 
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(pivo__fazenda__in=profile.fazendas.all())
         return qs
 
@@ -1089,6 +1097,7 @@ class JanelaOportunidadeViewSet(viewsets.ModelViewSet):
         "autor", "reconhecido_por", "resolvido_por", "descartado_por"
     ).all()
     serializer_class = JanelaOportunidadeSerializer
+    permission_module = "planejamento"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve", "indicadores", "historico_auditoria"]:
@@ -1102,9 +1111,9 @@ class JanelaOportunidadeViewSet(viewsets.ModelViewSet):
         user = self.request.user
 
         # Isolamento e controle de acesso baseado no perfil do usuário
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(Q(fazenda__in=profile.fazendas.all()) | Q(fazenda__isnull=True))
 
         # Filtros relacionais estruturais e agrícolas

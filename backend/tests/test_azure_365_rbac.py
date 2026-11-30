@@ -245,3 +245,143 @@ class Azure365AndRBACGranularTestCase(TestCase):
         novo_grupo = GrupoPermissao.objects.get(id=novo_grupo_id)
         self.assertIn("Cópia", novo_grupo.nome)
         self.assertEqual(novo_grupo.permissoes.count(), self.operador_group.permissoes.count())
+
+    # -------------------------------------------------------------------------
+    # 4. PERMISSÕES GRANULARES POR GRUPO NO PLANEJAMENTO E CADASTROS
+    # -------------------------------------------------------------------------
+    def test_gestor_agricola_group_can_create_edit_and_delete_planning_without_admin_flag(self):
+        """
+        Usuário pertencente a um grupo não-admin (ex: 'Gestor Agrícola', is_admin_padrao=False)
+        que possui pode_incluir=True, pode_alterar=True e pode_excluir=True em 'planejamento'
+        consegue criar, editar (inclusive alterando status para Plantado/FINALIZADO) e excluir
+        um planejamento, mesmo que seu profile.role seja 'OPERADOR'.
+        E se em 'ciclos' ele tiver pode_excluir=False, não consegue excluir um ciclo.
+        """
+        from datetime import date
+        from apps.pivots.models import Fazenda, Talhao, PivoTalhao
+        from apps.operations.models import Safra, Ciclo, Cultura, Variedade
+
+        gestor_group = GrupoPermissao.objects.create(
+            nome="Gestor Agrícola",
+            descricao="Gestão agronômica, planejamento de safras e controle de pivôs.",
+            is_admin_padrao=False,
+            ativo=True,
+        )
+        # Planejamento: Completo (Acessar, Incluir, Alterar, Excluir)
+        PermissaoModulo.objects.create(
+            grupo=gestor_group,
+            modulo=ModuloSistema.PLANEJAMENTO,
+            pode_acessar_tela=True,
+            pode_visualizar_completo=True,
+            pode_incluir=True,
+            pode_alterar=True,
+            pode_excluir=True,
+        )
+        # Ciclos: Acessar, Incluir, Alterar, mas SEM Excluir
+        PermissaoModulo.objects.create(
+            grupo=gestor_group,
+            modulo=ModuloSistema.CICLOS,
+            pode_acessar_tela=True,
+            pode_visualizar_completo=True,
+            pode_incluir=True,
+            pode_alterar=True,
+            pode_excluir=False,
+        )
+
+        # Cria usuário vinculado ao grupo Gestor Agrícola (com profile.role="OPERADOR" como no serializer)
+        luiz_user = User.objects.create_user(
+            username="luiz.sousa",
+            email="luiz.sousa@grupofarroupilha.com",
+            first_name="Luiz",
+            last_name="Sousa",
+        )
+        UserProfile.objects.create(
+            user=luiz_user,
+            grupo=gestor_group,
+            role="OPERADOR",
+            cargo="Gestor Agrícola",
+        )
+        luiz_token = Token.objects.create(user=luiz_user)
+
+        fazenda = Fazenda.objects.create(nome="FAZENDA PIRULITO", filial="010101")
+        talhao_fisico = Talhao.objects.create(fazenda=fazenda, codigo="PIVO 2", nome="PIVO 2", area_ha=45.77)
+        pivo_talhao = PivoTalhao.objects.create(
+            fazenda=fazenda,
+            pivo_fisico=talhao_fisico,
+            codigo="P2B",
+            nome="P2B",
+            area_ha=23.16,
+        )
+        safra = Safra.objects.create(nome="26/27", data_inicio=date(2026, 4, 1), data_fim=date(2027, 3, 31))
+        ciclo = Ciclo.objects.create(descricao="VERÃO")
+        cultura = Cultura.objects.create(descricao="MILHO SEMENTE")
+        variedade = Variedade.objects.create(cultura=cultura, descricao="GDM")
+
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Token {luiz_token.key}")
+
+        # 1. Criar planejamento (pode_incluir=True)
+        create_res = client.post(
+            "/api/v1/operations/planos/",
+            {
+                "safra": str(safra.id),
+                "ciclo": str(ciclo.id),
+                "fazenda": str(fazenda.id),
+                "talhao": str(talhao_fisico.id),
+                "pivo_talhao": str(pivo_talhao.id),
+                "cultura": str(cultura.id),
+                "variedade": str(variedade.id),
+                "data_plantio": "2026-09-08",
+                "data_colheita_prevista": "2026-12-26",
+                "area_planejada_ha": 23.16,
+                "status": "PLANEJADO",
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED, create_res.content)
+        plano_id = create_res.json()["id"]
+
+        # 2. Alterar planejamento e mudar status para FINALIZADO / Plantado (pode_alterar=True)
+        patch_res = client.patch(
+            f"/api/v1/operations/planos/{plano_id}/",
+            {
+                "ciclo": str(ciclo.id),
+                "pivo_talhao": str(pivo_talhao.id),
+                "cultura": str(cultura.id),
+                "variedade": str(variedade.id),
+                "area_planejada_ha": 23.16,
+                "data_plantio": "2026-09-08",
+                "data_colheita_prevista": "2026-12-26",
+                "status": "FINALIZADO",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK, patch_res.content)
+        self.assertEqual(patch_res.json()["status"], "FINALIZADO")
+
+        # 3. Transicionar status para COLHIDO via endpoint dedicado (pode_alterar=True)
+        trans_res = client.post(
+            f"/api/v1/operations/planos/{plano_id}/transicionar-status/",
+            {"status": "COLHIDO", "motivo": "Colheita finalizada"},
+            format="json",
+        )
+        self.assertEqual(trans_res.status_code, status.HTTP_200_OK, trans_res.content)
+        self.assertEqual(trans_res.json()["status"], "COLHIDO")
+
+        # 4. Alterar Ciclo funciona (ciclos.pode_alterar=True), mas Excluir Ciclo é bloqueado (ciclos.pode_excluir=False)
+        novo_ciclo_res = client.post("/api/v1/operations/ciclos/", {"descricao": "INVERNO"}, format="json")
+        self.assertEqual(novo_ciclo_res.status_code, status.HTTP_201_CREATED)
+        novo_ciclo_id = novo_ciclo_res.json()["id"]
+
+        del_ciclo_res = client.delete(f"/api/v1/operations/ciclos/{novo_ciclo_id}/")
+        self.assertEqual(del_ciclo_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 5. Se removermos pode_alterar de planejamento no grupo, a edição passa a ser bloqueada imediatamente com 403
+        PermissaoModulo.objects.filter(grupo=gestor_group, modulo=ModuloSistema.PLANEJAMENTO).update(pode_alterar=False)
+        blocked_patch = client.patch(
+            f"/api/v1/operations/planos/{plano_id}/",
+            {"area_planejada_ha": 20.0},
+            format="json",
+        )
+        self.assertEqual(blocked_patch.status_code, status.HTTP_403_FORBIDDEN)
+

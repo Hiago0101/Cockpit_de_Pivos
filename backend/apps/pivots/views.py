@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from apps.core.models import AuditLog
 from apps.core.audit import AuditedModelViewSetMixin, registrar_log
-from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove
+from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove, is_user_admin
 from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao
 from .serializers import EmpresaSerializer, FazendaSerializer, TalhaoSerializer, PivoSerializer, PivoTalhaoSerializer
 
@@ -13,6 +13,7 @@ class EmpresaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Empresa.objects.all()
     serializer_class = EmpresaSerializer
     audit_tabela_nome = "Empresa"
+    permission_module = "fazendas"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -24,6 +25,7 @@ class FazendaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Fazenda.objects.all()
     serializer_class = FazendaSerializer
     audit_tabela_nome = "Fazenda"
+    permission_module = "fazendas"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -33,9 +35,9 @@ class FazendaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(id__in=profile.fazendas.values_list("id", flat=True))
         return qs
 
@@ -94,6 +96,7 @@ class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     filterset_fields = ["fazenda"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial"]
     audit_tabela_nome = "Talhao"
+    permission_module = "talhoes"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -106,9 +109,9 @@ class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         fazenda_id = self.request.query_params.get("fazenda")
         if fazenda_id:
             qs = qs.filter(fazenda_id=fazenda_id)
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
         return qs
 
@@ -142,6 +145,7 @@ class PivoTalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     filterset_fields = ["fazenda", "pivo_fisico", "ciclo"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial", "id_externo", "id_externo_fisico"]
     audit_tabela_nome = "PivoTalhao"
+    permission_module = "pivos_talhao"
 
     def get_permissions(self):
         if self.action in ["list", "retrieve"]:
@@ -160,9 +164,9 @@ class PivoTalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         pivo_fisico_id = self.request.query_params.get("pivo_fisico")
         if pivo_fisico_id:
             qs = qs.filter(pivo_fisico_id=pivo_fisico_id)
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
         return qs
 
@@ -192,13 +196,13 @@ class PivoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     queryset = Pivo.objects.select_related("fazenda").filter(ativo=True)
     serializer_class = PivoSerializer
     audit_tabela_nome = "pivos_pivo"
+    permission_module = "talhoes"
 
     def get_permissions(self):
         """
-        Permissões granulares:
+        Permissões granulares baseadas na Matriz do Grupo de Permissões:
         - Leitura (list/retrieve): Exige autenticação (IsAuthenticated).
-        - Comando rápido: Exige papel de Operador ou superior (IsFieldOperatorOrAbove).
-        - Mutações estruturais (create/update/destroy): Exige Administrador ou Gestor (IsAdminOrManager).
+        - Comando rápido e Mutações: Exige Administrador ou permissão correspondente no Grupo.
         """
         if self.action in ["list", "retrieve"]:
             return [IsAuthenticated()]
@@ -209,9 +213,9 @@ class PivoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
-        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+        if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
-            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+            if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
         fazenda_id = self.request.query_params.get("fazenda")
         status_op = self.request.query_params.get("status")

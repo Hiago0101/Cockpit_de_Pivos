@@ -449,6 +449,7 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     serializer_class = GrupoPermissaoSerializer
     permission_classes = [IsAdminUserOnly]
     audit_tabela_nome = "GrupoPermissao"
+    permission_module = "usuarios_grupos"
 
     def _capturar_estado_grupo(self, grupo: GrupoPermissao) -> dict:
         estado = {
@@ -604,6 +605,7 @@ class UserViewSet(viewsets.ModelViewSet):
     """Gestão corporativa de usuários via Microsoft 365 (restrita a Administradores do Sistema)."""
     queryset = User.objects.select_related("profile", "profile__grupo").prefetch_related("profile__fazendas", "profile__grupo__permissoes").all().order_by("-date_joined")
     permission_classes = [IsAdminUserOnly]
+    permission_module = "usuarios_grupos"
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -739,11 +741,12 @@ class UserViewSet(viewsets.ModelViewSet):
         })
 
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
-    """Trilha de auditoria de alterações e de acessos executados no sistema (restrita a gestores/admins)."""
+    """Trilha de auditoria de alterações e de acessos executados no sistema."""
     queryset = AuditLog.objects.select_related("usuario").all().order_by("-criado_em")
     serializer_class = AuditLogSerializer
     permission_classes = [IsAdminOrManager]
     pagination_class = CatalogPagination
+    permission_module = "usuarios_grupos"
 
     def get_queryset(self):
         qs = super().get_queryset()

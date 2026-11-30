@@ -99,10 +99,18 @@ class GrupoPermissaoSimpleSerializer(serializers.ModelSerializer):
         fields = ["id", "nome", "descricao", "is_admin_padrao", "ativo"]
 
 class UserProfileSerializer(serializers.ModelSerializer):
-    role_display = serializers.CharField(source="get_role_display", read_only=True)
+    role_display = serializers.SerializerMethodField()
     fazendas_ids = serializers.PrimaryKeyRelatedField(many=True, read_only=True, source="fazendas")
     fazendas = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     grupo = GrupoPermissaoSimpleSerializer(read_only=True)
+
+    @extend_schema_field(serializers.CharField)
+    def get_role_display(self, obj):
+        if obj.grupo:
+            return obj.grupo.nome
+        if obj.role == "ADMIN":
+            return "Administrador do Sistema"
+        return obj.get_role_display()
 
     class Meta:
         model = UserProfile
@@ -195,24 +203,63 @@ class UserSerializer(serializers.ModelSerializer):
         return perm_map
 
 def get_default_group_for_role(role_name: str):
-    """Localiza ou cria grupo equivalente para um papel de usuário."""
+    """Localiza ou cria grupo equivalente com permissões padrão para um perfil."""
+    role_clean = (role_name or "OPERADOR").upper()
     name_map = {
         "ADMIN": "Administrador",
         "GESTOR": "Gestor Agrícola",
         "OPERADOR": "Operador de Pivô",
         "CONSULTOR": "Auditor / Consulta",
     }
-    target_name = name_map.get((role_name or "OPERADOR").upper(), "Operador de Pivô")
+    target_name = name_map.get(role_clean, "Operador de Pivô")
     group = GrupoPermissao.objects.filter(nome__iexact=target_name).first()
     if not group and target_name == "Administrador":
         group = GrupoPermissao.objects.filter(nome__iexact="Administrador Geral").first()
     if not group:
+        is_admin = (role_clean == "ADMIN")
         group = GrupoPermissao.objects.create(
             nome=target_name,
             descricao=f"Grupo corporativo padrão para {target_name}",
-            is_admin_padrao=((role_name or "").upper() == "ADMIN"),
-            ativo=True
+            is_admin_padrao=is_admin,
+            ativo=True,
         )
+
+    # Garante que o grupo possua registros de permissão inicializados caso esteja vazio
+    if not group.permissoes.exists():
+        all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
+        is_admin = group.is_admin_padrao
+        is_gestor = role_clean == "GESTOR" or "gestor" in group.nome.lower()
+        is_operador = role_clean == "OPERADOR" or "operador" in group.nome.lower()
+        for mod in all_modules:
+            is_cad = (mod != ModuloSistema.COCKPIT.value)
+            is_users_mod = (mod == ModuloSistema.USUARIOS_GRUPOS.value)
+            if is_admin:
+                can_access = True
+                can_write = is_cad
+            elif is_gestor:
+                can_access = not is_users_mod
+                can_write = is_cad and not is_users_mod
+            elif is_operador:
+                can_access = not is_users_mod
+                can_write = mod in (
+                    ModuloSistema.PLANEJAMENTO.value,
+                    ModuloSistema.TALHOES.value,
+                    ModuloSistema.PIVOS_TALHAO.value,
+                )
+            else:
+                # Consultor / Leitura
+                can_access = not is_users_mod
+                can_write = False
+
+            PermissaoModulo.objects.create(
+                grupo=group,
+                modulo=mod,
+                pode_acessar_tela=can_access,
+                pode_visualizar_completo=can_access,
+                pode_incluir=can_write,
+                pode_alterar=can_write,
+                pode_excluir=is_admin if is_cad else (is_gestor and mod == ModuloSistema.PLANEJAMENTO.value),
+            )
     return group
 
 class UserCreateSerializer(serializers.Serializer):
@@ -342,7 +389,7 @@ class UserUpdateSerializer(serializers.Serializer):
             if grupo:
                 profile.grupo = grupo
                 instance.is_staff = grupo.is_admin_padrao
-                profile.role = "ADMIN" if grupo.is_admin_padrao else "OPERADOR"
+                profile.role = "ADMIN" if grupo.is_admin_padrao else validated_data.get("role", profile.role)
         elif "role" in validated_data:
             role = validated_data["role"]
             profile.role = role
