@@ -146,9 +146,8 @@ function FazendasPage() {
       const isAdmin =
         u.is_superuser ||
         u.is_staff ||
-        u.profile?.role === "ADMIN" ||
         u.profile?.grupo?.is_admin_padrao ||
-        (u.profile?.grupo?.nome || "").toLowerCase().includes("admin");
+      (!u.profile?.grupo && u.profile?.role === "ADMIN");
       return !isAdmin;
     })
     .map((u) => {
@@ -487,81 +486,81 @@ function FazendasPage() {
               />
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
-                  <tr>
-                    <th className="px-6 py-3.5">Filial</th>
-                    <th className="px-6 py-3.5">Nome Fazenda</th>
-                    <th className="px-6 py-3.5 text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {paginatedFarms.map((farm) => {
-                    const filialDisplay = farm.filial || farm.codigo || "—";
-                    return (
-                      <tr key={farm.id} className="hover:bg-muted/30 transition-colors">
-                        {/* Coluna Filial */}
-                        <td className="px-6 py-4">
-                          <Badge variant="outline" className="font-mono font-semibold bg-primary/5 text-primary border-primary/20 text-xs">
-                            {filialDisplay}
-                          </Badge>
-                        </td>
+                  <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
+                    <tr>
+                      <th className="px-6 py-3.5">Filial</th>
+                      <th className="px-6 py-3.5">Nome Fazenda</th>
+                      <th className="px-6 py-3.5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {paginatedFarms.map((farm) => {
+                      const filialDisplay = farm.filial || farm.codigo || "—";
+                      return (
+                        <tr key={farm.id} className="hover:bg-muted/30 transition-colors">
+                          {/* Coluna Filial */}
+                          <td className="px-6 py-4">
+                            <Badge variant="outline" className="font-mono font-semibold bg-primary/5 text-primary border-primary/20 text-xs">
+                              {filialDisplay}
+                            </Badge>
+                          </td>
 
-                        {/* Coluna Nome Fazenda */}
-                        <td className="px-6 py-4">
-                          <div className="font-semibold text-foreground text-sm">
-                            {farm.nome}
-                          </div>
-                          {(farm.municipio || farm.uf) && (
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              {farm.municipio} {farm.uf ? `— ${farm.uf}` : ""}
+                          {/* Coluna Nome Fazenda */}
+                          <td className="px-6 py-4">
+                            <div className="font-semibold text-foreground text-sm">
+                              {farm.nome}
                             </div>
-                          )}
-                        </td>
+                            {(farm.municipio || farm.uf) && (
+                              <div className="text-xs text-muted-foreground mt-0.5">
+                                {farm.municipio} {farm.uf ? `— ${farm.uf}` : ""}
+                              </div>
+                            )}
+                          </td>
 
-                        {/* Coluna Ações */}
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setViewingFarm(farm)}
-                              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                              title="Visualizar Fazenda"
-                            >
-                              <Eye className="size-3.5 text-primary" />
-                            </Button>
-
-                            {canEdit("fazendas") && (
+                          {/* Coluna Ações */}
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => handleOpenEdit(farm)}
-                                className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
-                                title="Editar Fazenda"
+                                onClick={() => setViewingFarm(farm)}
+                                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                                title="Visualizar Fazenda"
                               >
-                                <Edit2 className="size-3.5" />
+                                <Eye className="size-3.5 text-primary" />
                               </Button>
-                            )}
-                            {canDelete("fazendas") && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleOpenDelete(farm)}
-                                className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                                title="Excluir Fazenda"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
+
+                              {canEdit("fazendas") && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleOpenEdit(farm)}
+                                  className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
+                                  title="Editar Fazenda"
+                                >
+                                  <Edit2 className="size-3.5" />
+                                </Button>
+                              )}
+                              {canDelete("fazendas") && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleOpenDelete(farm)}
+                                  className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                                  title="Excluir Fazenda"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -699,11 +698,10 @@ function FazendasPage() {
                           return (
                             <label
                               key={u.id}
-                              className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-all select-none ${
-                                isChecked
+                              className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-all select-none ${isChecked
                                   ? "border-primary/60 bg-primary/8 shadow-2xs"
                                   : "border-border/70 bg-card hover:bg-muted/40"
-                              }`}
+                                }`}
                             >
                               <input
                                 type="checkbox"

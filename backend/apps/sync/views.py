@@ -23,7 +23,7 @@ from .serializers import SyncPushBatchSerializer
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 
-from apps.core.permissions import IsFieldOperatorOrAbove
+from apps.core.permissions import IsFieldOperatorOrAbove, is_user_admin
 from rest_framework.permissions import IsAuthenticated
 
 class SyncConflictError(Exception):
@@ -107,9 +107,9 @@ class SyncPushView(APIView):
 
                         # Verificação de escopo de fazenda para usuário autenticado
                         user = request.user
-                        if user.is_authenticated and not (user.is_superuser or user.is_staff):
+                        if user.is_authenticated and not is_user_admin(user):
                             profile = getattr(user, "profile", None)
-                            if profile and profile.role != "ADMIN" and profile.fazendas.exists():
+                            if profile and profile.fazendas.exists():
                                 if plano.fazenda and not profile.fazendas.filter(id=plano.fazenda_id).exists():
                                     raise PermissionDenied(f"Usuário não possui acesso à fazenda '{plano.fazenda.nome}'.")
 

@@ -1,73 +1,58 @@
 """
-Controle de Acesso Baseado em Papéis (RBAC) e Grupos de Permissões Granulares para o Cockpit de Pivôs.
-Permissões seguras por padrão: nenhum dado agrícola privado é acessível anonimamente.
+Controle de Acesso Baseado em Grupos de Permissões Granulares (RBAC) para o Cockpit de Pivôs.
+Centraliza 100% da autorização em:
+1. Acesso Total Irrestrito (Perfil Administrador): is_superuser, is_staff ou grupo.is_admin_padrao.
+2. Matriz de Permissões do Grupo (PermissaoModulo): pode_acessar_tela, pode_incluir, pode_alterar, pode_excluir.
 """
 
 from rest_framework import permissions
 
-class IsAuthenticatedAndStaff(permissions.BasePermission):
-    """Exige autenticação obrigatória para leitura e escrita."""
-    def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated)
 
-class IsAdminUserOnly(permissions.BasePermission):
-    """Apenas Administradores do Sistema têm acesso a administração de contas e usuários."""
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.is_superuser or request.user.is_staff:
-            return True
-        profile = getattr(request.user, "profile", None)
-        if profile and profile.grupo and profile.grupo.is_admin_padrao:
-            return True
-        return bool(profile and profile.role == "ADMIN")
-
-class IsAdminOrManager(permissions.BasePermission):
-    """Administradores ou Gestores Agrícolas podem gerenciar infraestrutura operacional."""
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.is_superuser or request.user.is_staff:
-            return True
-        profile = getattr(request.user, "profile", None)
-        if profile and profile.grupo:
-            if profile.grupo.is_admin_padrao:
-                return True
-            # Verifica se possui permissão de inclusão ou alteração no módulo correspondente
-            modulo_target = getattr(view, "permission_module", None)
-            if modulo_target:
-                p = profile.grupo.permissoes.filter(modulo=modulo_target).first()
-                if p and (p.pode_incluir or p.pode_alterar):
-                    return True
-        return bool(profile and profile.role in ["ADMIN", "GESTOR"])
-
-class IsFieldOperatorOrAbove(permissions.BasePermission):
-    """Operadores de campo, Gestores e Admins podem enviar comandos e apontamentos."""
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.user.is_superuser or request.user.is_staff:
-            return True
-        profile = getattr(request.user, "profile", None)
-        if profile and profile.grupo and profile.grupo.is_admin_padrao:
-            return True
-        return bool(profile and profile.role in ["ADMIN", "GESTOR", "OPERADOR"])
-
-def check_user_module_permission(user, modulo_slug: str, acao: str = "acessar_tela") -> bool:
-    """Função utilitária para checar permissão granular do usuário em um módulo específico."""
-    if not (user and user.is_authenticated):
+def is_user_admin(user) -> bool:
+    """
+    Verifica se o usuário possui perfil de Administrador Irrestrito:
+    - superuser ou staff do Django;
+    - vinculado a um GrupoPermissao ativo com is_admin_padrao=True;
+    - fallback legado: usuário sem grupo vinculado mas com profile.role == 'ADMIN'.
+    """
+    if not (user and getattr(user, "is_authenticated", False)):
         return False
-    if user.is_superuser or user.is_staff:
+    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
         return True
     profile = getattr(user, "profile", None)
-    if not profile or not profile.ativo:
+    if not profile or not getattr(profile, "ativo", True):
         return False
-    if profile.grupo and profile.grupo.is_admin_padrao:
+    grupo = getattr(profile, "grupo", None)
+    if grupo is not None:
+        return bool(grupo.ativo and grupo.is_admin_padrao)
+    return bool(getattr(profile, "role", None) == "ADMIN")
+
+
+def check_user_module_permission(user, modulo_slug: str, acao: str = "acessar_tela") -> bool:
+    """
+    Checa permissão granular do usuário em um módulo específico com base exclusivamente
+    no status de Administrador ou na matriz PermissaoModulo do seu Grupo de Permissões.
+    """
+    if not (user and getattr(user, "is_authenticated", False)):
+        return False
+    if not getattr(user, "is_active", True):
+        return False
+    if is_user_admin(user):
         return True
-    if not profile.grupo or not profile.grupo.ativo:
+
+    profile = getattr(user, "profile", None)
+    if not profile or not getattr(profile, "ativo", True):
         return False
 
-    perm = profile.grupo.permissoes.filter(modulo=modulo_slug).first()
+    grupo = getattr(profile, "grupo", None)
+    if not grupo:
+        return False
+    if not grupo.ativo:
+        return False
+    if grupo.is_admin_padrao:
+        return True
+
+    perm = grupo.permissoes.filter(modulo=modulo_slug).first()
     if not perm:
         return False
 
@@ -79,3 +64,111 @@ def check_user_module_permission(user, modulo_slug: str, acao: str = "acessar_te
         "excluir": perm.pode_excluir,
     }
     return bool(field_map.get(acao, False))
+
+
+def _resolve_required_actions_for_request(request, view) -> list[str]:
+    """
+    Determina quais ações da matriz de permissões ('acessar_tela', 'incluir', 'alterar', 'excluir')
+    satisfazem a requisição atual no ViewSet/APIView.
+    """
+    method = (request.method or "GET").upper()
+    action = getattr(view, "action", None)
+
+    if method in permissions.SAFE_METHODS:
+        return ["acessar_tela"]
+
+    if action == "destroy" or method == "DELETE":
+        return ["excluir"]
+
+    if action in ("update", "partial_update", "transicionar_status", "toggle_ativo", "restaurar_padrao"):
+        return ["alterar"]
+
+    if action == "create":
+        return ["incluir"]
+
+    if method in ("PUT", "PATCH"):
+        return ["alterar"]
+
+    # Para custom actions POST (ex: sincronização, divisão de talhão, comandos operacionais),
+    # aceita tanto permissão de inclusão quanto de alteração no módulo.
+    return ["incluir", "alterar"]
+
+
+def _check_view_module_access(request, view, default_module: str | None = None) -> bool:
+    """
+    Valida o acesso à view considerando Administrador ou a Matriz do Grupo de Permissões.
+    """
+    user = getattr(request, "user", None)
+    if not (user and user.is_authenticated):
+        return False
+    if is_user_admin(user):
+        return True
+
+    modulo_target = getattr(view, "permission_module", None) or default_module
+    required_actions = _resolve_required_actions_for_request(request, view)
+
+    if modulo_target:
+        for act in required_actions:
+            if check_user_module_permission(user, modulo_target, act):
+                return True
+
+        # Permissão cruzada: usuários com permissão de incluir/alterar em 'planejamento'
+        # também podem criar/atualizar subdivisões em 'pivos_talhao' ao dividir shapes no planejamento.
+        if modulo_target == "pivos_talhao" and any(a in ("incluir", "alterar") for a in required_actions):
+            if (
+                check_user_module_permission(user, "planejamento", "incluir")
+                or check_user_module_permission(user, "planejamento", "alterar")
+            ):
+                return True
+
+        return False
+
+    # Se a view não especificou módulo, verifica se o grupo possui permissão da ação em algum módulo ativo
+    profile = getattr(user, "profile", None)
+    grupo = getattr(profile, "grupo", None) if profile else None
+    if grupo and grupo.ativo:
+        qs = grupo.permissoes.all()
+        if "excluir" in required_actions:
+            return qs.filter(pode_excluir=True).exists()
+        if "alterar" in required_actions and "incluir" not in required_actions:
+            return qs.filter(pode_alterar=True).exists()
+        if "incluir" in required_actions and "alterar" not in required_actions:
+            return qs.filter(pode_incluir=True).exists()
+        return qs.filter(pode_incluir=True).exists() or qs.filter(pode_alterar=True).exists()
+
+    return False
+
+
+class IsAuthenticatedAndStaff(permissions.BasePermission):
+    """Exige autenticação obrigatória para leitura e escrita."""
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated)
+
+
+class IsAdminUserOnly(permissions.BasePermission):
+    """
+    Controla o acesso ao módulo administrativo (Usuários, Permissões & Integrações).
+    Permite acesso a Administradores (is_admin_padrao / is_superuser) ou a grupos que
+    possuam a permissão correspondente habilitada no módulo 'usuarios_grupos'.
+    """
+    def has_permission(self, request, view):
+        return _check_view_module_access(request, view, default_module="usuarios_grupos")
+
+
+class IsAdminOrManager(permissions.BasePermission):
+    """
+    Controla mutações e acessos nos módulos operacionais e cadastros do sistema.
+    Respeita integralmente o perfil Administrador (is_admin_padrao) ou a matriz
+    PermissaoModulo do Grupo de Permissões do usuário para o `permission_module` da View.
+    """
+    def has_permission(self, request, view):
+        return _check_view_module_access(request, view)
+
+
+class IsFieldOperatorOrAbove(permissions.BasePermission):
+    """
+    Controla operações de campo, apontamentos, alertas e sincronização mobile.
+    Respeita Administrador (is_admin_padrao) ou a matriz de permissões do grupo no módulo da View.
+    """
+    def has_permission(self, request, view):
+        return _check_view_module_access(request, view, default_module="planejamento")

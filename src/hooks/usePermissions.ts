@@ -6,10 +6,10 @@ import { getStoredUser, type ModuloPermissao, type UserData } from "@/services/a
 export function usePermissions() {
   const user: UserData | null = getStoredUser();
   const isAdmin = Boolean(
-    user?.profile?.role === "ADMIN" ||
     user?.is_superuser ||
     user?.is_staff ||
-    user?.profile?.grupo?.is_admin_padrao
+    user?.profile?.grupo?.is_admin_padrao ||
+    (!user?.profile?.grupo && user?.profile?.role === "ADMIN")
   );
 
   const getModulePermission = (modulo: string): ModuloPermissao => {

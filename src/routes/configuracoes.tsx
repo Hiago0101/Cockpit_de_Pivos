@@ -178,11 +178,14 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
 
 function ConfiguracoesPage() {
   const currentUser = getStoredUser();
-  const isAdmin =
-    currentUser?.profile?.role === "ADMIN" ||
-    currentUser?.is_superuser ||
-    currentUser?.is_staff ||
-    currentUser?.profile?.grupo?.is_admin_padrao;
+  const isAdmin = Boolean(
+      currentUser?.is_superuser ||
+      currentUser?.is_staff ||
+  currentUser?.profile?.grupo?.is_admin_padrao ||
+    (!currentUser?.profile?.grupo && currentUser?.profile?.role === "ADMIN") ||
+    currentUser?.permissoes?.["usuarios_grupos"]?.pode_alterar ||
+    currentUser?.permissoes?.["usuarios_grupos"]?.pode_incluir
+  );
 
   const initialTab = (() => {
     if (typeof window !== "undefined") {
@@ -439,8 +442,8 @@ function ConfiguracoesPage() {
         const headersInit = currentCfg.headers_requisicao && currentCfg.headers_requisicao.length > 0
           ? currentCfg.headers_requisicao
           : currentCfg.header_autenticacao || currentCfg.token_autenticacao
-          ? [{ chave: currentCfg.header_autenticacao || "client_id", valor: currentCfg.token_autenticacao || "" }]
-          : [{ chave: "client_id", valor: "" }];
+            ? [{ chave: currentCfg.header_autenticacao || "client_id", valor: currentCfg.token_autenticacao || "" }]
+            : [{ chave: "client_id", valor: "" }];
 
         setEditIntegracao({
           ...currentCfg,
@@ -488,8 +491,8 @@ function ConfiguracoesPage() {
       const headersInit = found.headers_requisicao && found.headers_requisicao.length > 0
         ? found.headers_requisicao
         : found.header_autenticacao || found.token_autenticacao
-        ? [{ chave: found.header_autenticacao || "client_id", valor: found.token_autenticacao || "" }]
-        : [{ chave: "client_id", valor: "" }];
+          ? [{ chave: found.header_autenticacao || "client_id", valor: found.token_autenticacao || "" }]
+          : [{ chave: "client_id", valor: "" }];
 
       setEditIntegracao({
         ...found,
@@ -562,7 +565,7 @@ function ConfiguracoesPage() {
         setMappedResultPreview([updated.exemplo_payload_gravacao]);
       }
       setSuccessMessage(`Configuração de API e Amarra de Payload para '${updated.entidade_display}' salva com sucesso.`);
-      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => {});
+      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => { });
     } catch (err: any) {
       setError(err?.message || "Erro ao salvar configuração de integração.");
     } finally {
@@ -586,7 +589,7 @@ function ConfiguracoesPage() {
         restored.exemplo_payload_gravacao ? [restored.exemplo_payload_gravacao] : null
       );
       setSuccessMessage(`Mapeamento de payload padrão restaurado para '${restored.entidade_display}'.`);
-      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => {});
+      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => { });
     } catch (err: any) {
       setError(err?.message || "Erro ao restaurar mapeamento padrão.");
     } finally {
@@ -1850,11 +1853,10 @@ function ConfiguracoesPage() {
                                 <td className="py-3 px-4">
                                   <Badge
                                     variant="outline"
-                                    className={`text-[10px] font-bold ${
-                                      u.profile?.grupo?.is_admin_padrao || u.profile?.role === "ADMIN"
+                                    className={`text-[10px] font-bold ${u.profile?.grupo?.is_admin_padrao || u.profile?.role === "ADMIN"
                                         ? "border-primary/40 bg-primary/10 text-primary"
                                         : "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                    }`}
+                                      }`}
                                   >
                                     <Shield className="mr-1 size-2.5 inline" />
                                     {grupoName}
@@ -1906,11 +1908,10 @@ function ConfiguracoesPage() {
                                       size="sm"
                                       disabled={isSelf}
                                       onClick={() => handleToggleUserActive(u)}
-                                      className={`h-8 px-2 text-xs cursor-pointer gap-1 ${
-                                        isUserActive
+                                      className={`h-8 px-2 text-xs cursor-pointer gap-1 ${isUserActive
                                           ? "text-destructive hover:bg-destructive/10"
                                           : "text-emerald-600 hover:bg-emerald-50"
-                                      }`}
+                                        }`}
                                       title={isUserActive ? "Desativar Conta" : "Ativar Conta"}
                                     >
                                       {isUserActive ? <PowerOff className="size-3.5" /> : <Power className="size-3.5" />}
@@ -2126,11 +2127,10 @@ function ConfiguracoesPage() {
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectEntidadeIntegracao(item.entidade)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                      isSelected
+                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${isSelected
                         ? "bg-primary text-primary-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                    }`}
+                      }`}
                   >
                     {item.entidade_display}
                   </button>
@@ -2325,11 +2325,10 @@ function ConfiguracoesPage() {
 
                     {apiTestResult && (
                       <div
-                        className={`p-3.5 rounded-lg border text-xs space-y-1.5 transition-all ${
-                          apiTestResult.sucesso
+                        className={`p-3.5 rounded-lg border text-xs space-y-1.5 transition-all ${apiTestResult.sucesso
                             ? "bg-emerald-500/10 border-emerald-500/30 text-foreground"
                             : "bg-destructive/10 border-destructive/30 text-foreground"
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 font-semibold text-sm">
@@ -2663,23 +2662,23 @@ function ConfiguracoesPage() {
                     logAltUsuario !== "TODOS" ||
                     logAltDataInicio ||
                     logAltDataFim) && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setLogAltSearch("");
-                        setLogAltTabela("TODAS");
-                        setLogAltAcao("TODAS");
-                        setLogAltUsuario("TODOS");
-                        setLogAltDataInicio("");
-                        setLogAltDataFim("");
-                      }}
-                      className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      Limpar Filtros
-                    </Button>
-                  )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setLogAltSearch("");
+                          setLogAltTabela("TODAS");
+                          setLogAltAcao("TODAS");
+                          setLogAltUsuario("TODOS");
+                          setLogAltDataInicio("");
+                          setLogAltDataFim("");
+                        }}
+                        className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Limpar Filtros
+                      </Button>
+                    )}
                 </div>
 
                 <Button
@@ -2746,10 +2745,10 @@ function ConfiguracoesPage() {
                         const badgeClass = isCreate
                           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                           : isDelete
-                          ? "border-destructive/30 bg-destructive/10 text-destructive"
-                          : isSync
-                          ? "border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400"
-                          : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400";
+                            ? "border-destructive/30 bg-destructive/10 text-destructive"
+                            : isSync
+                              ? "border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400"
+                              : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400";
 
                         return (
                           <tr key={entry.id} className="hover:bg-muted/25 transition-colors align-top">
@@ -2800,25 +2799,25 @@ function ConfiguracoesPage() {
                                     const deText = formatAuditValue(chg.de);
                                     const paraText = formatAuditValue(chg.para);
                                     return (
-                                    <div
-                                      key={`${chg.campo}-${idx}`}
-                                      className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px]"
-                                    >
-                                      <span className="font-semibold text-foreground">
-                                        {chg.rotulo || chg.campo}:
-                                      </span>
-                                      {!isCreate && !isDelete && deText !== "—" && (
-                                        <>
-                                          <span className="line-through text-rose-600/80 dark:text-rose-400/80 max-w-[140px] truncate" title={deText}>
-                                            {deText}
-                                          </span>
-                                          <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
-                                        </>
-                                      )}
-                                      <span className="font-medium text-emerald-700 dark:text-emerald-400 max-w-[180px] truncate" title={isDelete ? deText : paraText}>
-                                        {isDelete ? deText : paraText}
-                                      </span>
-                                    </div>
+                                      <div
+                                        key={`${chg.campo}-${idx}`}
+                                        className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px]"
+                                      >
+                                        <span className="font-semibold text-foreground">
+                                          {chg.rotulo || chg.campo}:
+                                        </span>
+                                        {!isCreate && !isDelete && deText !== "—" && (
+                                          <>
+                                            <span className="line-through text-rose-600/80 dark:text-rose-400/80 max-w-[140px] truncate" title={deText}>
+                                              {deText}
+                                            </span>
+                                            <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
+                                          </>
+                                        )}
+                                        <span className="font-medium text-emerald-700 dark:text-emerald-400 max-w-[180px] truncate" title={isDelete ? deText : paraText}>
+                                          {isDelete ? deText : paraText}
+                                        </span>
+                                      </div>
                                     );
                                   })}
                                   {altList.length > 4 && (
@@ -2996,22 +2995,22 @@ function ConfiguracoesPage() {
                     logAccUsuario !== "TODOS" ||
                     logAccDataInicio ||
                     logAccDataFim) && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setLogAccSearch("");
-                        setLogAccAcao("TODAS");
-                        setLogAccUsuario("TODOS");
-                        setLogAccDataInicio("");
-                        setLogAccDataFim("");
-                      }}
-                      className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      Limpar Filtros
-                    </Button>
-                  )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setLogAccSearch("");
+                          setLogAccAcao("TODAS");
+                          setLogAccUsuario("TODOS");
+                          setLogAccDataInicio("");
+                          setLogAccDataFim("");
+                        }}
+                        className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Limpar Filtros
+                      </Button>
+                    )}
                 </div>
 
                 <Button
@@ -3078,10 +3077,10 @@ function ConfiguracoesPage() {
                         const badgeClass = isDenied
                           ? "border-destructive/40 bg-destructive/10 text-destructive"
                           : isLogout
-                          ? "border-border bg-muted text-muted-foreground"
-                          : isAzure
-                          ? "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
+                            ? "border-border bg-muted text-muted-foreground"
+                            : isAzure
+                              ? "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
 
                         return (
                           <tr key={entry.id} className="hover:bg-muted/25 transition-colors">
@@ -3109,8 +3108,8 @@ function ConfiguracoesPage() {
                                 (isAzure
                                   ? "Microsoft 365 (SSO)"
                                   : isLogout
-                                  ? "Encerramento de Sessão"
-                                  : "Credenciais Locais")}
+                                    ? "Encerramento de Sessão"
+                                    : "Credenciais Locais")}
                             </td>
                             <td className="py-3 px-4 font-mono text-[11px] text-foreground">
                               {getIpFromLog(entry) || "—"}
@@ -3356,18 +3355,16 @@ function ConfiguracoesPage() {
                         key={farm.id}
                         type="button"
                         onClick={() => handleToggleFarm(farm.id)}
-                        className={`flex items-center gap-2.5 p-2 rounded-md border text-left text-xs transition-all cursor-pointer ${
-                          isSelected
+                        className={`flex items-center gap-2.5 p-2 rounded-md border text-left text-xs transition-all cursor-pointer ${isSelected
                             ? "border-primary/50 bg-primary/10 text-foreground font-medium shadow-xs ring-1 ring-primary/20"
                             : "border-border/60 bg-background/80 text-muted-foreground hover:text-foreground hover:border-border hover:bg-muted/50"
-                        }`}
+                          }`}
                       >
                         <div
-                          className={`size-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                            isSelected
+                          className={`size-4 rounded flex items-center justify-center shrink-0 border transition-colors ${isSelected
                               ? "bg-primary border-primary text-primary-foreground"
                               : "border-muted-foreground/40 bg-background"
-                          }`}
+                            }`}
                         >
                           {isSelected && <Check className="size-3 stroke-[3]" />}
                         </div>
@@ -3798,8 +3795,8 @@ function ConfiguracoesPage() {
               selectedAuditLog.acao === "DELETE"
                 ? `Dados do Registro Excluído (${altList.length})`
                 : selectedAuditLog.acao === "CREATE"
-                ? `Dados Cadastrados (${altList.length})`
-                : `Campos Alterados (${altList.length})`;
+                  ? `Dados Cadastrados (${altList.length})`
+                  : `Campos Alterados (${altList.length})`;
 
             return (
               <div className="min-w-0 space-y-4">
