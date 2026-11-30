@@ -20,15 +20,6 @@ VALID_STATUS_TRANSITIONS = {
     "CANCELADO": [],
 }
 
-# Transições autorizadas para o perfil OPERADOR (apontamentos de campo no mobile)
-OPERATOR_ALLOWED_TRANSITIONS = {
-    ("PLANEJADO", "EM_ANDAMENTO"),
-    ("PLANEJADO", "FINALIZADO"),
-    ("FINALIZADO", "COLHIDO"),
-    ("EM_ANDAMENTO", "COLHIDO"),
-    ("EM_ANDAMENTO", "CONCLUIDO"),
-}
-
 
 def validar_transicao_status(plano, novo_status: str, user=None) -> None:
     """

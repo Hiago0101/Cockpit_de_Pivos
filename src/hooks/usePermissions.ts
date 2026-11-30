@@ -8,8 +8,7 @@ export function usePermissions() {
   const isAdmin = Boolean(
     user?.is_superuser ||
     user?.is_staff ||
-    user?.profile?.grupo?.is_admin_padrao ||
-    (!user?.profile?.grupo && user?.profile?.role === "ADMIN")
+    user?.profile?.grupo?.is_admin_padrao
   );
 
   const getModulePermission = (modulo: string): ModuloPermissao => {

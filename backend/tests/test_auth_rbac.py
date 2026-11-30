@@ -4,12 +4,38 @@ from django.contrib.auth.models import User
 from rest_framework.test import APIClient
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from apps.core.models import UserProfile, UserRole, AuditLog
+from apps.core.models import UserProfile, GrupoPermissao, PermissaoModulo, ModuloSistema, AuditLog
 from apps.pivots.models import Fazenda, Pivo
 
 class AuthAndRBACTestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
+
+        # Grupos de Permissões
+        self.admin_group = GrupoPermissao.objects.create(
+            nome="Administrador",
+            cor="#10B981",
+            is_admin_padrao=True,
+            ativo=True,
+        )
+        self.gestor_group = GrupoPermissao.objects.create(
+            nome="Gestor Agrícola",
+            cor="#3B82F6",
+            is_admin_padrao=False,
+            ativo=True,
+        )
+        self.operador_group = GrupoPermissao.objects.create(
+            nome="Operador de Pivô",
+            cor="#F59E0B",
+            is_admin_padrao=False,
+            ativo=True,
+        )
+        self.consultor_group = GrupoPermissao.objects.create(
+            nome="Auditor / Consulta",
+            cor="#8B5CF6",
+            is_admin_padrao=False,
+            ativo=True,
+        )
 
         # 1. Usuário Administrador
         self.admin_user = User.objects.create_user(
@@ -22,7 +48,7 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.admin_profile = UserProfile.objects.create(
             user=self.admin_user,
-            role=UserRole.ADMIN,
+            grupo=self.admin_group,
             departamento="Diretor de Tecnologia",
             telefone="(64) 99999-1001",
         )
@@ -38,7 +64,7 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.gestor_profile = UserProfile.objects.create(
             user=self.gestor_user,
-            role=UserRole.GESTOR,
+            grupo=self.gestor_group,
             departamento="Gerência Operacional",
             telefone="(64) 99999-1002",
         )
@@ -54,7 +80,7 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.operador_profile = UserProfile.objects.create(
             user=self.operador_user,
-            role=UserRole.OPERADOR,
+            grupo=self.operador_group,
             departamento="Operações de Campo",
             telefone="(64) 99999-1003",
         )
@@ -70,7 +96,7 @@ class AuthAndRBACTestCase(TestCase):
         )
         self.consultor_profile = UserProfile.objects.create(
             user=self.consultor_user,
-            role=UserRole.CONSULTOR,
+            grupo=self.consultor_group,
             departamento="Consultoria Hídrica",
             telefone="(64) 99999-1004",
         )
@@ -115,7 +141,7 @@ class AuthAndRBACTestCase(TestCase):
     # 1. LOGIN VÁLIDO E INVÁLIDO
     # -------------------------------------------------------------------------
     def test_login_valid_with_username(self):
-        """Autenticação com username válido retorna Token e dados do usuário com role."""
+        """Autenticação com username válido retorna Token e dados do usuário com grupo."""
         response = self.client.post("/api/v1/core/auth/login/", {
             "username": "admin_rbac",
             "password": "StrongPassword123!",
@@ -124,7 +150,7 @@ class AuthAndRBACTestCase(TestCase):
         data = response.json()
         self.assertIn("token", data)
         self.assertEqual(data["user"]["username"], "admin_rbac")
-        self.assertEqual(data["user"]["profile"]["role"], "ADMIN")
+        self.assertEqual(data["user"]["profile"]["grupo"]["nome"], "Administrador")
 
     def test_login_valid_with_email(self):
         """Autenticação com e-mail corporativo válido retorna Token e perfil."""
@@ -136,7 +162,7 @@ class AuthAndRBACTestCase(TestCase):
         data = response.json()
         self.assertIn("token", data)
         self.assertEqual(data["user"]["username"], "gestor_fazenda")
-        self.assertEqual(data["user"]["profile"]["role"], "GESTOR")
+        self.assertEqual(data["user"]["profile"]["grupo"]["nome"], "Gestor Agrícola")
 
     def test_login_invalid_password_returns_401(self):
         """Tentativa de login com senha incorreta é rejeitada com 401."""
@@ -269,7 +295,7 @@ class AuthAndRBACTestCase(TestCase):
             "password": "SenhaSegura456!",
             "first_name": "Marcos",
             "last_name": "Sousa",
-            "role": "OPERADOR",
+            "grupo_id": str(self.operador_group.id),
             "departamento": "Técnico Agrícola",
             "telefone": "(64) 99999-5555",
             "is_active": True,
@@ -282,10 +308,10 @@ class AuthAndRBACTestCase(TestCase):
         # 3. Atualização
         update_res = client.patch(f"/api/v1/core/users/{created_id}/", {
             "departamento": "Técnico Sênior",
-            "role": "GESTOR",
+            "grupo_id": str(self.gestor_group.id),
         }, format="json")
         self.assertEqual(update_res.status_code, status.HTTP_200_OK)
-        self.assertEqual(update_res.json()["profile"]["role"], "GESTOR")
+        self.assertEqual(update_res.json()["profile"]["grupo"]["nome"], "Gestor Agrícola")
         self.assertEqual(update_res.json()["profile"]["departamento"], "Técnico Sênior")
 
         # 4. Alternar status (toggle ativo)

@@ -103,26 +103,15 @@ class GrupoPermissaoSimpleSerializer(serializers.ModelSerializer):
         fields = ["id", "nome", "descricao", "cor", "is_admin_padrao", "ativo"]
 
 class UserProfileSerializer(serializers.ModelSerializer):
-    role_display = serializers.SerializerMethodField()
     fazendas_ids = serializers.PrimaryKeyRelatedField(many=True, read_only=True, source="fazendas")
     fazendas = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
     grupo = GrupoPermissaoSimpleSerializer(read_only=True)
-
-    @extend_schema_field(serializers.CharField)
-    def get_role_display(self, obj):
-        if obj.grupo:
-            return obj.grupo.nome
-        if obj.role == "ADMIN":
-            return "Administrador do Sistema"
-        return obj.get_role_display()
 
     class Meta:
         model = UserProfile
         fields = [
             "id",
             "grupo",
-            "role",
-            "role_display",
             "ad_oid",
             "ad_upn",
             "cargo",
@@ -206,66 +195,6 @@ class UserSerializer(serializers.ModelSerializer):
 
         return perm_map
 
-def get_default_group_for_role(role_name: str):
-    """Localiza ou cria grupo equivalente com permissões padrão para um perfil."""
-    role_clean = (role_name or "OPERADOR").upper()
-    name_map = {
-        "ADMIN": "Administrador",
-        "GESTOR": "Gestor Agrícola",
-        "OPERADOR": "Operador de Pivô",
-        "CONSULTOR": "Auditor / Consulta",
-    }
-    target_name = name_map.get(role_clean, "Operador de Pivô")
-    group = GrupoPermissao.objects.filter(nome__iexact=target_name).first()
-    if not group and target_name == "Administrador":
-        group = GrupoPermissao.objects.filter(nome__iexact="Administrador Geral").first()
-    if not group:
-        is_admin = (role_clean == "ADMIN")
-        group = GrupoPermissao.objects.create(
-            nome=target_name,
-            descricao=f"Grupo corporativo padrão para {target_name}",
-            is_admin_padrao=is_admin,
-            ativo=True,
-        )
-
-    # Garante que o grupo possua registros de permissão inicializados caso esteja vazio
-    if not group.permissoes.exists():
-        all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
-        is_admin = group.is_admin_padrao
-        is_gestor = role_clean == "GESTOR" or "gestor" in group.nome.lower()
-        is_operador = role_clean == "OPERADOR" or "operador" in group.nome.lower()
-        for mod in all_modules:
-            is_cad = (mod != ModuloSistema.COCKPIT.value)
-            is_users_mod = (mod == ModuloSistema.USUARIOS_GRUPOS.value)
-            if is_admin:
-                can_access = True
-                can_write = is_cad
-            elif is_gestor:
-                can_access = not is_users_mod
-                can_write = is_cad and not is_users_mod
-            elif is_operador:
-                can_access = not is_users_mod
-                can_write = mod in (
-                    ModuloSistema.PLANEJAMENTO.value,
-                    ModuloSistema.TALHOES.value,
-                    ModuloSistema.PIVOS_TALHAO.value,
-                )
-            else:
-                # Consultor / Leitura
-                can_access = not is_users_mod
-                can_write = False
-
-            PermissaoModulo.objects.create(
-                grupo=group,
-                modulo=mod,
-                pode_acessar_tela=can_access,
-                pode_visualizar_completo=can_access,
-                pode_incluir=can_write,
-                pode_alterar=can_write,
-                pode_excluir=is_admin if is_cad else (is_gestor and mod == ModuloSistema.PLANEJAMENTO.value),
-            )
-    return group
-
 class UserCreateSerializer(serializers.Serializer):
     """Cadastro corporativo integrado ao Active Directory (Microsoft 365) sem obrigatoriedade de senhas locais."""
     email = serializers.EmailField(required=True)
@@ -274,7 +203,6 @@ class UserCreateSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150, required=False, allow_blank=True)
     password = serializers.CharField(max_length=128, required=False, allow_blank=True, write_only=True)
     grupo_id = serializers.UUIDField(required=False)
-    role = serializers.ChoiceField(choices=UserProfile._meta.get_field("role").choices, required=False, default="OPERADOR")
     cargo = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
     departamento = serializers.CharField(max_length=100, required=False, allow_blank=True, default="Operações Agrícolas")
     empresa_nome = serializers.CharField(max_length=150, required=False, allow_blank=True, default="Grupo Farroupilha")
@@ -304,16 +232,11 @@ class UserCreateSerializer(serializers.Serializer):
 
         first_name = validated_data.get("first_name", "").strip()
         last_name = validated_data.get("last_name", "").strip()
-        
+
         grupo_id = validated_data.get("grupo_id")
-        role = validated_data.get("role", "OPERADOR")
+        grupo = GrupoPermissao.objects.filter(id=grupo_id).first() if grupo_id else None
 
-        if grupo_id:
-            grupo = GrupoPermissao.objects.filter(id=grupo_id).first()
-        else:
-            grupo = get_default_group_for_role(role)
-
-        is_admin = bool(grupo and grupo.is_admin_padrao) or (role == "ADMIN")
+        is_admin = bool(grupo and grupo.is_admin_padrao)
         is_active = validated_data.get("is_active", True)
         fazendas_ids = validated_data.pop("fazendas", [])
 
@@ -333,7 +256,6 @@ class UserCreateSerializer(serializers.Serializer):
 
         profile, _ = UserProfile.objects.get_or_create(user=user)
         profile.grupo = grupo
-        profile.role = "ADMIN" if is_admin else role
         profile.cargo = validated_data.get("cargo", "")
         profile.departamento = validated_data.get("departamento", "Operações Agrícolas")
         profile.empresa_nome = validated_data.get("empresa_nome", "Grupo Farroupilha")
@@ -356,8 +278,7 @@ class UserUpdateSerializer(serializers.Serializer):
     password = serializers.CharField(max_length=128, required=False, allow_blank=True, write_only=True)
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    grupo_id = serializers.UUIDField(required=False)
-    role = serializers.ChoiceField(choices=UserProfile._meta.get_field("role").choices, required=False)
+    grupo_id = serializers.UUIDField(required=False, allow_null=True)
     cargo = serializers.CharField(max_length=150, required=False, allow_blank=True)
     departamento = serializers.CharField(max_length=100, required=False, allow_blank=True)
     empresa_nome = serializers.CharField(max_length=150, required=False, allow_blank=True)
@@ -389,16 +310,9 @@ class UserUpdateSerializer(serializers.Serializer):
         profile, _ = UserProfile.objects.get_or_create(user=instance)
 
         if "grupo_id" in validated_data:
-            grupo = GrupoPermissao.objects.filter(id=validated_data["grupo_id"]).first()
-            if grupo:
-                profile.grupo = grupo
-                instance.is_staff = grupo.is_admin_padrao
-                profile.role = "ADMIN" if grupo.is_admin_padrao else "OPERADOR"
-        elif "role" in validated_data:
-            role = validated_data["role"]
-            profile.role = role
-            profile.grupo = get_default_group_for_role(role)
-            instance.is_staff = (role == "ADMIN")
+            grupo = GrupoPermissao.objects.filter(id=validated_data["grupo_id"]).first() if validated_data["grupo_id"] else None
+            profile.grupo = grupo
+            instance.is_staff = bool(grupo and grupo.is_admin_padrao)
 
         if "cargo" in validated_data:
             profile.cargo = validated_data["cargo"]

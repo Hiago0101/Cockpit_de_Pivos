@@ -71,7 +71,6 @@ class Azure365AndRBACGranularTestCase(TestCase):
         self.admin_profile = UserProfile.objects.create(
             user=self.admin_user,
             grupo=self.admin_group,
-            role="ADMIN",
             cargo="Gerente de TI e Automação",
             departamento="Tecnologia da Informação",
         )
@@ -89,7 +88,6 @@ class Azure365AndRBACGranularTestCase(TestCase):
         self.operador_profile = UserProfile.objects.create(
             user=self.operador_user,
             grupo=self.operador_group,
-            role="OPERADOR",
             cargo="Operador de Pivô Central",
             departamento="Operações Agrícolas",
         )
@@ -288,7 +286,7 @@ class Azure365AndRBACGranularTestCase(TestCase):
             pode_excluir=False,
         )
 
-        # Cria usuário vinculado ao grupo Gestor Agrícola (com profile.role="OPERADOR" como no serializer)
+        # Cria usuário vinculado ao grupo Gestor Agrícola
         luiz_user = User.objects.create_user(
             username="luiz.sousa",
             email="luiz.sousa@grupofarroupilha.com",
@@ -298,7 +296,6 @@ class Azure365AndRBACGranularTestCase(TestCase):
         UserProfile.objects.create(
             user=luiz_user,
             grupo=gestor_group,
-            role="OPERADOR",
             cargo="Gestor Agrícola",
         )
         luiz_token = Token.objects.create(user=luiz_user)

@@ -688,8 +688,6 @@ export interface OpportunityWindow {
   aproveitada: boolean;
 }
 
-export type UserRole = "ADMIN" | "GESTOR" | "OPERADOR" | "CONSULTOR";
-
 export interface ModuloPermissao {
   pode_acessar_tela: boolean;
   pode_visualizar_completo: boolean;
@@ -775,8 +773,6 @@ export interface AzureUserInfo {
 export interface UserProfileData {
   id?: string;
   grupo?: GrupoPermissao | null;
-  role: UserRole;
-  role_display: string;
   ad_oid?: string;
   ad_upn?: string;
   empresa_nome: string;
@@ -814,7 +810,6 @@ export interface CreateUserData {
   username?: string;
   password?: string;
   grupo_id?: string;
-  role?: UserRole;
   cargo?: string;
   telefone?: string;
   departamento?: string;
@@ -832,7 +827,6 @@ export interface UpdateUserData {
   username?: string;
   password?: string;
   grupo_id?: string;
-  role?: UserRole;
   cargo?: string;
   telefone?: string;
   departamento?: string;

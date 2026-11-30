@@ -159,7 +159,6 @@ class Command(BaseCommand):
 
         sys_profile, _ = UserProfile.objects.get_or_create(user=sys_user)
         sys_profile.grupo = admin_group
-        sys_profile.role = "ADMIN"
         sys_profile.cargo = "Administrador de Sistemas"
         sys_profile.departamento = "Tecnologia da Informação"
         sys_profile.empresa_nome = "Grupo Farroupilha"
@@ -173,7 +172,6 @@ class Command(BaseCommand):
             profile, _ = UserProfile.objects.get_or_create(user=user)
             if not profile.grupo or user.is_superuser:
                 profile.grupo = admin_group
-                profile.role = "ADMIN"
                 profile.save()
                 self.stdout.write(f"Usuário @{user.username} vinculado ao grupo '{admin_group.nome}'.")
 

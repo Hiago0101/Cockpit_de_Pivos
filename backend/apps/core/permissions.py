@@ -12,8 +12,7 @@ def is_user_admin(user) -> bool:
     """
     Verifica se o usuário possui perfil de Administrador Irrestrito:
     - superuser ou staff do Django;
-    - vinculado a um GrupoPermissao ativo com is_admin_padrao=True;
-    - fallback legado: usuário sem grupo vinculado mas com profile.role == 'ADMIN'.
+    - vinculado a um GrupoPermissao ativo com is_admin_padrao=True.
     """
     if not (user and getattr(user, "is_authenticated", False)):
         return False
@@ -23,9 +22,7 @@ def is_user_admin(user) -> bool:
     if not profile or not getattr(profile, "ativo", True):
         return False
     grupo = getattr(profile, "grupo", None)
-    if grupo is not None:
-        return bool(grupo.ativo and grupo.is_admin_padrao)
-    return bool(getattr(profile, "role", None) == "ADMIN")
+    return bool(grupo is not None and grupo.ativo and grupo.is_admin_padrao)
 
 
 def check_user_module_permission(user, modulo_slug: str, acao: str = "acessar_tela") -> bool:
