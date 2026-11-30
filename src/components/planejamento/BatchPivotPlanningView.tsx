@@ -77,6 +77,7 @@ export function BatchPivotPlanningView() {
   const [crops, setCrops] = useState<Crop[]>([]);
   const [variedades, setVariedades] = useState<Variedade[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
+  const [defaultCicloColheitaDias, setDefaultCicloColheitaDias] = useState<number>(120);
 
   // Filtros Padronizados (com multiselect) - safra inicia vazia sem auto-seleção
   const [safraFilters, setSafraFilters] = useState<string[]>([]);
@@ -115,6 +116,8 @@ export function BatchPivotPlanningView() {
   const [formParceiroId, setFormParceiroId] = useState("");
   const [formAreaHa, setFormAreaHa] = useState("");
   const [formDataPlantio, setFormDataPlantio] = useState("");
+  const [formDiasColheita, setFormDiasColheita] = useState("");
+  const [formDiasOrigem, setFormDiasOrigem] = useState<string>("");
   const [formDataColheita, setFormDataColheita] = useState("");
   const [formStatus, setFormStatus] = useState<CropPlanStatus>("PLANEJADO");
   const [formSubmitting, setFormSubmitting] = useState(false);
@@ -132,6 +135,8 @@ export function BatchPivotPlanningView() {
         parceiroId: string;
         areaHa: string;
         dataPlantio: string;
+        diasColheita: string;
+        diasOrigem: string;
         dataColheita: string;
         status: CropPlanStatus;
       }[]
@@ -148,11 +153,49 @@ export function BatchPivotPlanningView() {
     fazendaNome?: string | null | undefined;
   } | null>(null);
 
+  // Funções auxiliares de cálculo de dias e datas (ordem: Variedade -> Cultura -> Parâmetro do Sistema)
+  const resolveDiasColheitaInfo = (culturaId?: string, variedadeId?: string): { dias: number; origem: string } => {
+    if (variedadeId) {
+      const varObj = variedades.find((v) => v.id === variedadeId);
+      if (varObj?.dias_ciclo && varObj.dias_ciclo > 0) {
+        return { dias: varObj.dias_ciclo, origem: "Variedade" };
+      }
+    }
+    if (culturaId) {
+      const cropObj = crops.find((c) => c.id === culturaId);
+      if (cropObj?.dias_ciclo && cropObj.dias_ciclo > 0) {
+        return { dias: cropObj.dias_ciclo, origem: "Cultura" };
+      }
+    }
+    return { dias: defaultCicloColheitaDias || 120, origem: "Parâmetro" };
+  };
+
+  const addDaysToIsoDate = (dateIso: string, days: number): string => {
+    if (!dateIso || isNaN(days)) return "";
+    const parts = dateIso.split("-").map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return "";
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().split("T")[0] || "";
+  };
+
+  const diffDaysBetweenIsoDates = (startIso: string, endIso: string): number | null => {
+    if (!startIso || !endIso) return null;
+    const sParts = startIso.split("-").map(Number);
+    const eParts = endIso.split("-").map(Number);
+    if (sParts.length !== 3 || eParts.length !== 3 || !sParts[0] || !sParts[1] || !sParts[2] || !eParts[0] || !eParts[1] || !eParts[2]) {
+      return null;
+    }
+    const sDate = Date.UTC(sParts[0], sParts[1] - 1, sParts[2]);
+    const eDate = Date.UTC(eParts[0], eParts[1] - 1, eParts[2]);
+    return Math.round((eDate - sDate) / 86400000);
+  };
+
   // Carrega catálogos iniciais
   useEffect(() => {
     async function loadCatalogs() {
       try {
-        const [farmsData, seasonsData, ciclosData, cropsData, variedadesData, partnersData] =
+        const [farmsData, seasonsData, ciclosData, cropsData, variedadesData, partnersData, parametrosData] =
           await Promise.all([
             api.getFarms(),
             api.getSeasons({ ativa: true }),
@@ -160,6 +203,7 @@ export function BatchPivotPlanningView() {
             api.getCrops(),
             api.getVariedades({ ativo: true }),
             api.getPartners({ ativo: true }),
+            api.getParametros().catch(() => []),
           ]);
 
         setFarms(farmsData);
@@ -168,6 +212,11 @@ export function BatchPivotPlanningView() {
         setCrops(cropsData);
         setVariedades(variedadesData);
         setPartners(partnersData);
+
+        const paramCiclo = parametrosData.find((p) => p.chave === "dias_ciclo_colheita_padrao");
+        if (paramCiclo && Number(paramCiclo.valor) > 0) {
+          setDefaultCicloColheitaDias(Number(paramCiclo.valor));
+        }
 
         // A safra inicial deve vir vazia: não seleciona automaticamente
         setSafraFilters([]);
@@ -388,18 +437,30 @@ export function BatchPivotPlanningView() {
     setEditingPlan(planToEdit || null);
 
     if (planToEdit) {
+      const plantio = planToEdit.data_plantio || "";
+      const colheita = planToEdit.data_colheita_prevista || "";
       setFormCicloId(planToEdit.ciclo || "");
       setFormPivoTalhaoId(planToEdit.pivo_talhao || "");
       setFormCulturaId(planToEdit.cultura || "");
       setFormVariedadeId(planToEdit.variedade || "");
       setFormParceiroId(planToEdit.parceiro || "");
       setFormAreaHa(String(planToEdit.area_planejada_ha || ""));
-      setFormDataPlantio(planToEdit.data_plantio || "");
-      setFormDataColheita(planToEdit.data_colheita_prevista || "");
+      setFormDataPlantio(plantio);
+      setFormDataColheita(colheita);
+      const diff = diffDaysBetweenIsoDates(plantio, colheita);
+      if (diff !== null && diff >= 0) {
+        setFormDiasColheita(String(diff));
+        const resolved = resolveDiasColheitaInfo(planToEdit.cultura || "", planToEdit.variedade || "");
+        setFormDiasOrigem(diff === resolved.dias ? resolved.origem : "Manual");
+      } else {
+        const resolved = resolveDiasColheitaInfo(planToEdit.cultura || "", planToEdit.variedade || "");
+        setFormDiasColheita(String(resolved.dias));
+        setFormDiasOrigem(resolved.origem);
+      }
       setFormStatus((planToEdit.status as CropPlanStatus) || "PLANEJADO");
     } else {
       setFormCicloId(ciclos[0]?.id || "");
-      setFormCulturaId(crops[0]?.id || "");
+      setFormCulturaId("");
       setFormVariedadeId("");
       setFormParceiroId("");
       setFormStatus("PLANEJADO");
@@ -418,12 +479,10 @@ export function BatchPivotPlanningView() {
         setFormAreaHa(String(field.area_ha || ""));
       }
 
-      const today = new Date().toISOString().split("T")[0] || "";
-      const harvestDate = new Date(Date.now() + 120 * 86400000)
-        .toISOString()
-        .split("T")[0] || "";
-      setFormDataPlantio(today);
-      setFormDataColheita(harvestDate);
+      setFormDataPlantio("");
+      setFormDiasColheita("");
+      setFormDiasOrigem("");
+      setFormDataColheita("");
     }
   };
 
@@ -507,9 +566,6 @@ export function BatchPivotPlanningView() {
 
   // Adiciona nova linha de cultura em rascunho (permite clicar várias vezes para adicionar N linhas)
   const handleAddDraftRow = (field: Field, preferredCicloId?: string) => {
-    const today = new Date().toISOString().split("T")[0] || "";
-    const harvestDate = new Date(Date.now() + 120 * 86400000).toISOString().split("T")[0] || "";
-
     const newDraft = {
       tempId: `draft-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       cicloId: preferredCicloId || "",
@@ -518,8 +574,10 @@ export function BatchPivotPlanningView() {
       pivoTalhaoId: "",
       parceiroId: "",
       areaHa: "",
-      dataPlantio: today,
-      dataColheita: harvestDate,
+      dataPlantio: "",
+      diasColheita: "",
+      diasOrigem: "",
+      dataColheita: "",
       status: "PLANEJADO" as CropPlanStatus,
     };
 
@@ -557,9 +615,64 @@ export function BatchPivotPlanningView() {
             }
           }
         }
+
         if (key === "culturaId") {
           next.variedadeId = "";
+          if (value) {
+            const info = resolveDiasColheitaInfo(value, "");
+            next.diasColheita = String(info.dias);
+            next.diasOrigem = info.origem;
+            if (next.dataPlantio) {
+              next.dataColheita = addDaysToIsoDate(next.dataPlantio, info.dias);
+            }
+          } else {
+            next.diasColheita = "";
+            next.diasOrigem = "";
+          }
         }
+
+        if (key === "variedadeId") {
+          const info = resolveDiasColheitaInfo(next.culturaId, value);
+          next.diasColheita = String(info.dias);
+          next.diasOrigem = info.origem;
+          if (next.dataPlantio) {
+            next.dataColheita = addDaysToIsoDate(next.dataPlantio, info.dias);
+          }
+        }
+
+        if (key === "dataPlantio") {
+          if (value) {
+            let currentDias = parseInt(next.diasColheita, 10);
+            if (isNaN(currentDias) || currentDias <= 0) {
+              const info = resolveDiasColheitaInfo(next.culturaId, next.variedadeId);
+              currentDias = info.dias;
+              next.diasColheita = String(info.dias);
+              next.diasOrigem = info.origem;
+            }
+            next.dataColheita = addDaysToIsoDate(value, currentDias);
+          } else {
+            next.dataColheita = "";
+          }
+        }
+
+        if (key === "diasColheita") {
+          const parsed = parseInt(value, 10);
+          next.diasOrigem = "Manual";
+          if (!isNaN(parsed) && parsed >= 0 && next.dataPlantio) {
+            next.dataColheita = addDaysToIsoDate(next.dataPlantio, parsed);
+          }
+        }
+
+        if (key === "dataColheita") {
+          if (value && next.dataPlantio) {
+            const diff = diffDaysBetweenIsoDates(next.dataPlantio, value);
+            if (diff !== null) {
+              next.diasColheita = String(diff);
+              next.diasOrigem = "Manual";
+            }
+          }
+        }
+
         return next;
       });
       return { ...prev, [fieldId]: updated };
@@ -1346,6 +1459,32 @@ export function BatchPivotPlanningView() {
                                     />
                                   </div>
 
+                                  {/* Dias para Colheita (Bidirecional) */}
+                                  <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <Label className="text-[11px] font-semibold text-muted-foreground">
+                                        Dias Colheita
+                                      </Label>
+                                      {draft.diasOrigem && (
+                                        <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-primary/10 text-primary">
+                                          {draft.diasOrigem}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={1000}
+                                      placeholder="Ex: 120"
+                                      value={draft.diasColheita}
+                                      onChange={(e) =>
+                                        handleUpdateDraftRow(field.id, draft.tempId, "diasColheita", e.target.value)
+                                      }
+                                      title="Dias entre Data de Plantio e Previsão de Colheita (Variedade → Cultura → Parâmetro)"
+                                      className="h-9 text-xs font-mono font-semibold bg-background shadow-xs"
+                                    />
+                                  </div>
+
                                   {/* Previsão Colheita */}
                                   <div className="space-y-1 w-full sm:w-36 lg:w-40 shrink-0">
                                     <Label className="text-[11px] font-semibold text-muted-foreground">
@@ -1611,8 +1750,20 @@ export function BatchPivotPlanningView() {
                               options={allCropOptions}
                               selectedIds={formCulturaId ? [formCulturaId] : []}
                               onChange={(ids) => {
-                                setFormCulturaId(ids[0] || "");
+                                const newCropId = ids[0] || "";
+                                setFormCulturaId(newCropId);
                                 setFormVariedadeId("");
+                                if (newCropId) {
+                                  const info = resolveDiasColheitaInfo(newCropId, "");
+                                  setFormDiasColheita(String(info.dias));
+                                  setFormDiasOrigem(info.origem);
+                                  if (formDataPlantio) {
+                                    setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                                  }
+                                } else {
+                                  setFormDiasColheita("");
+                                  setFormDiasOrigem("");
+                                }
                               }}
                               className="h-9 w-full text-xs shadow-xs"
                             />
@@ -1646,7 +1797,16 @@ export function BatchPivotPlanningView() {
                               .filter((v) => !formCulturaId || v.cultura === formCulturaId)
                               .map((v) => ({ id: v.id, label: v.descricao }))}
                             selectedIds={formVariedadeId ? [formVariedadeId] : []}
-                            onChange={(ids) => setFormVariedadeId(ids[0] || "")}
+                            onChange={(ids) => {
+                              const newVarId = ids[0] || "";
+                              setFormVariedadeId(newVarId);
+                              const info = resolveDiasColheitaInfo(formCulturaId, newVarId);
+                              setFormDiasColheita(String(info.dias));
+                              setFormDiasOrigem(info.origem);
+                              if (formDataPlantio) {
+                                setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                              }
+                            }}
                             className="h-9 w-full text-xs shadow-xs"
                             disabled={!formCulturaId}
                           />
@@ -1699,8 +1859,55 @@ export function BatchPivotPlanningView() {
                           <Input
                             type="date"
                             value={formDataPlantio}
-                            onChange={(e) => setFormDataPlantio(e.target.value)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFormDataPlantio(val);
+                              if (val) {
+                                let currentDias = parseInt(formDiasColheita, 10);
+                                if (isNaN(currentDias) || currentDias <= 0) {
+                                  const info = resolveDiasColheitaInfo(formCulturaId, formVariedadeId);
+                                  currentDias = info.dias;
+                                  setFormDiasColheita(String(info.dias));
+                                  setFormDiasOrigem(info.origem);
+                                }
+                                setFormDataColheita(addDaysToIsoDate(val, currentDias));
+                              } else {
+                                setFormDataColheita("");
+                              }
+                            }}
                             className="h-9 text-xs bg-background shadow-xs font-medium"
+                          />
+                        </div>
+
+                        {/* Dias para Colheita (Bidirecional) */}
+                        <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0">
+                          <div className="flex items-center justify-between gap-1">
+                            <Label className="text-[11px] font-semibold text-muted-foreground">
+                              Dias Colheita
+                            </Label>
+                            {formDiasOrigem && (
+                              <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-primary/10 text-primary">
+                                {formDiasOrigem}
+                              </span>
+                            )}
+                          </div>
+                          <Input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            placeholder="Ex: 120"
+                            value={formDiasColheita}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFormDiasColheita(val);
+                              setFormDiasOrigem("Manual");
+                              const parsed = parseInt(val, 10);
+                              if (!isNaN(parsed) && parsed >= 0 && formDataPlantio) {
+                                setFormDataColheita(addDaysToIsoDate(formDataPlantio, parsed));
+                              }
+                            }}
+                            title="Dias entre Data de Plantio e Previsão de Colheita (Variedade → Cultura → Parâmetro)"
+                            className="h-9 text-xs font-mono font-semibold bg-background shadow-xs"
                           />
                         </div>
 
@@ -1712,7 +1919,17 @@ export function BatchPivotPlanningView() {
                           <Input
                             type="date"
                             value={formDataColheita}
-                            onChange={(e) => setFormDataColheita(e.target.value)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFormDataColheita(val);
+                              if (val && formDataPlantio) {
+                                const diff = diffDaysBetweenIsoDates(formDataPlantio, val);
+                                if (diff !== null) {
+                                  setFormDiasColheita(String(diff));
+                                  setFormDiasOrigem("Manual");
+                                }
+                              }
+                            }}
                             className="h-9 text-xs bg-background shadow-xs font-medium"
                           />
                         </div>

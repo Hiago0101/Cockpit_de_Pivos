@@ -88,6 +88,7 @@ FIELD_LABELS: Dict[str, str] = {
     "cpf_cnpj": "CPF / CNPJ",
     "cnpj": "CNPJ",
     "cor": "Cor",
+    "dias_ciclo": "Dias para Colheita",
     "imagem": "Imagem",
     "logo": "Logo",
     "municipio": "Município",

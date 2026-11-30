@@ -115,6 +115,7 @@ export interface Crop {
   descricao_abreviada?: string;
   cor?: string;
   imagem?: string;
+  dias_ciclo?: number | null;
   fazenda?: string | null;
   fazenda_nome?: string;
   fazenda_filial?: string;
@@ -165,6 +166,7 @@ export interface Variedade {
   cultura_descricao?: string;
   cultura_nome?: string;
   cultura_cor?: string;
+  dias_ciclo?: number | null;
   ativo?: boolean;
   criado_em?: string;
   atualizado_em?: string;

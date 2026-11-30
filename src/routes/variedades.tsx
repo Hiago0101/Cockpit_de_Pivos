@@ -89,6 +89,7 @@ function VariedadesPage() {
   const [formCulturaId, setFormCulturaId] = useState("");
   const [formDescricao, setFormDescricao] = useState("");
   const [formIdExterno, setFormIdExterno] = useState("");
+  const [formDiasCiclo, setFormDiasCiclo] = useState("");
 
   // Modal de Visualização (Somente Leitura)
   const [viewingVariedade, setViewingVariedade] = useState<Variedade | null>(null);
@@ -132,6 +133,7 @@ function VariedadesPage() {
     setFormCulturaId(selectedCropFilters.length === 1 && selectedCropFilters[0] ? selectedCropFilters[0] : crops.length === 1 && crops[0] ? crops[0].id : "");
     setFormDescricao("");
     setFormIdExterno("");
+    setFormDiasCiclo("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -141,6 +143,7 @@ function VariedadesPage() {
     setFormCulturaId(variedade.cultura || "");
     setFormDescricao(variedade.descricao || "");
     setFormIdExterno(variedade.id_externo || "");
+    setFormDiasCiclo(variedade.dias_ciclo != null ? String(variedade.dias_ciclo) : "");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -166,10 +169,12 @@ function VariedadesPage() {
     setIsSubmitting(true);
 
     try {
+      const parsedDias = formDiasCiclo.trim() ? parseInt(formDiasCiclo.trim(), 10) : null;
       const payload: Partial<Variedade> = {
         cultura: cleanCulturaId,
         descricao: cleanDescricao,
         id_externo: cleanIdExterno || "",
+        dias_ciclo: parsedDias && parsedDias > 0 ? parsedDias : null,
       };
 
       if (editingVariedade) {
@@ -428,6 +433,7 @@ function VariedadesPage() {
                     <tr>
                       <th className="px-6 py-3.5">Cultura Vinculada</th>
                       <th className="px-6 py-3.5">Descrição da Variedade</th>
+                      <th className="px-6 py-3.5">Dias Colheita</th>
                       <th className="px-6 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>
@@ -462,6 +468,21 @@ function VariedadesPage() {
                             <span className="font-bold text-foreground text-sm font-mono">
                               {v.descricao}
                             </span>
+                          </td>
+
+                          {/* Coluna Dias para Colheita */}
+                          <td className="px-6 py-4">
+                            {v.dias_ciclo ? (
+                              <Badge variant="outline" className="font-mono text-xs bg-primary/10 text-primary border-primary/30 font-semibold">
+                                {v.dias_ciclo} dias
+                              </Badge>
+                            ) : cropObj?.dias_ciclo ? (
+                              <span className="text-muted-foreground text-xs" title="Herdado da cultura vinculada">
+                                {cropObj.dias_ciclo} dias <span className="text-[10px] italic">(Cultura)</span>
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground text-xs italic">—</span>
+                            )}
                           </td>
 
                           {/* Coluna Ações */}
@@ -566,18 +587,36 @@ function VariedadesPage() {
               />
             </div>
 
-            {/* ID Externo */}
-            <div className="space-y-1">
-              <Label htmlFor="var-id-pims" className="text-xs font-semibold">
-                ID Externo (Opcional)
-              </Label>
-              <Input
-                id="var-id-pims"
-                placeholder="Ex: 10420, VAR-01"
-                value={formIdExterno}
-                onChange={(e) => setFormIdExterno(e.target.value)}
-                className="h-9 text-xs sm:text-sm font-mono"
-              />
+            {/* ID Externo e Dias para Colheita */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="var-id-pims" className="text-xs font-semibold">
+                  ID Externo (Opcional)
+                </Label>
+                <Input
+                  id="var-id-pims"
+                  placeholder="Ex: 10420, VAR-01"
+                  value={formIdExterno}
+                  onChange={(e) => setFormIdExterno(e.target.value)}
+                  className="h-9 text-xs sm:text-sm font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="var-dias-ciclo" className="text-xs font-semibold">
+                  Dias para Colheita <span className="text-muted-foreground font-normal">(opc.)</span>
+                </Label>
+                <Input
+                  id="var-dias-ciclo"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  placeholder="Ex: 115"
+                  value={formDiasCiclo}
+                  onChange={(e) => setFormDiasCiclo(e.target.value)}
+                  className="h-9 text-xs sm:text-sm font-mono font-semibold"
+                />
+              </div>
             </div>
 
             <DialogFooter className="pt-2 gap-2 sm:justify-end">
@@ -659,12 +698,27 @@ function VariedadesPage() {
                     ID Externo
                   </span>
                   <div>
-                    {viewingVariedade.id_externo || viewingVariedade.id_externo ? (
+                    {viewingVariedade.id_externo ? (
                       <Badge variant="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border">
-                        {viewingVariedade.id_externo || viewingVariedade.id_externo}
+                        {viewingVariedade.id_externo}
                       </Badge>
                     ) : (
                       <span className="text-muted-foreground italic text-xs">Sem ID Externo</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Dias para Colheita
+                  </span>
+                  <div>
+                    {viewingVariedade.dias_ciclo ? (
+                      <Badge variant="outline" className="font-mono text-xs bg-primary/10 text-primary border-primary/30 font-semibold">
+                        {viewingVariedade.dias_ciclo} dias
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Usa Cultura / Parâmetro</span>
                     )}
                   </div>
                 </div>

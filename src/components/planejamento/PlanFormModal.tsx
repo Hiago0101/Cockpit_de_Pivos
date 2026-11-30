@@ -72,6 +72,9 @@ export function PlanFormModal({
   const [pivots, setPivots] = useState<Pivot[]>([]);
   const [variedades, setVariedades] = useState<Variedade[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
+  const [defaultCicloColheitaDias, setDefaultCicloColheitaDias] = useState<number>(120);
+  const [diasColheita, setDiasColheita] = useState<string>("");
+  const [diasOrigem, setDiasOrigem] = useState<string>("");
 
   const [formData, setFormData] = useState({
     ciclo: "",
@@ -99,6 +102,49 @@ export function PlanFormModal({
   const [error, setError] = useState<string | null>(null);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
 
+  const resolveDiasColheitaInfo = (
+    culturaId?: string,
+    variedadeId?: string,
+    cropsList = crops,
+    variedadesList = variedades,
+    defaultDays = defaultCicloColheitaDias
+  ): { dias: number; origem: string } => {
+    if (variedadeId) {
+      const varObj = variedadesList.find((v) => v.id === variedadeId);
+      if (varObj?.dias_ciclo && varObj.dias_ciclo > 0) {
+        return { dias: varObj.dias_ciclo, origem: "Variedade" };
+      }
+    }
+    if (culturaId) {
+      const cropObj = cropsList.find((c) => c.id === culturaId);
+      if (cropObj?.dias_ciclo && cropObj.dias_ciclo > 0) {
+        return { dias: cropObj.dias_ciclo, origem: "Cultura" };
+      }
+    }
+    return { dias: defaultDays || 120, origem: "Parâmetro" };
+  };
+
+  const addDaysToIsoDate = (dateIso: string, days: number): string => {
+    if (!dateIso || isNaN(days)) return "";
+    const parts = dateIso.split("-").map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return "";
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().split("T")[0] || "";
+  };
+
+  const diffDaysBetweenIsoDates = (startIso: string, endIso: string): number | null => {
+    if (!startIso || !endIso) return null;
+    const sParts = startIso.split("-").map(Number);
+    const eParts = endIso.split("-").map(Number);
+    if (sParts.length !== 3 || eParts.length !== 3 || !sParts[0] || !sParts[1] || !sParts[2] || !eParts[0] || !eParts[1] || !eParts[2]) {
+      return null;
+    }
+    const sDate = Date.UTC(sParts[0], sParts[1] - 1, sParts[2]);
+    const eDate = Date.UTC(eParts[0], eParts[1] - 1, eParts[2]);
+    return Math.round((eDate - sDate) / 86400000);
+  };
+
   // Carrega catálogos de apoio
   useEffect(() => {
     if (!isOpen) return;
@@ -114,8 +160,9 @@ export function PlanFormModal({
       api.getPivots().catch(() => []),
       api.getVariedades({ ativo: true }).catch(() => []),
       api.getPartners({ ativo: true }).catch(() => []),
+      api.getParametros().catch(() => []),
     ])
-      .then(([cData, sData, cicData, fData, ptData, pData, vData, partData]) => {
+      .then(([cData, sData, cicData, fData, ptData, pData, vData, partData, paramData]) => {
         if (cancelled) return;
         setCrops(cData);
         setSeasons(sData);
@@ -125,6 +172,30 @@ export function PlanFormModal({
         setPivots(pData);
         setVariedades(vData);
         setPartners(partData);
+        const paramCiclo = paramData.find((p) => p.chave === "dias_ciclo_colheita_padrao");
+        const defDias = paramCiclo && Number(paramCiclo.valor) > 0 ? Number(paramCiclo.valor) : 120;
+        setDefaultCicloColheitaDias(defDias);
+
+        if (planToEdit) {
+          const diff = diffDaysBetweenIsoDates(
+            planToEdit.data_plantio || "",
+            planToEdit.data_colheita_prevista || ""
+          );
+          const resolved = resolveDiasColheitaInfo(
+            planToEdit.cultura || "",
+            planToEdit.variedade || "",
+            cData,
+            vData,
+            defDias
+          );
+          if (diff !== null && diff >= 0) {
+            setDiasColheita(String(diff));
+            setDiasOrigem(diff === resolved.dias ? resolved.origem : "Manual");
+          } else {
+            setDiasColheita(String(resolved.dias));
+            setDiasOrigem(resolved.origem);
+          }
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoadingCatalogs(false);
@@ -179,6 +250,8 @@ export function PlanFormModal({
         justificativa_sobreposicao: "Cultivo simultâneo / subdivisão de culturas no talhão",
         observacoes: "",
       });
+      setDiasColheita("");
+      setDiasOrigem("");
     }
     setError(null);
     setConflictWarning(null);
@@ -395,469 +468,565 @@ export function PlanFormModal({
             </div>
           </div>
         ) : (
-        <form onSubmit={handleSubmit} className="space-y-5 py-2">
-          {/* Alerta de erro geral */}
-          {error && (
-            <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Alerta de conflito de sobreposição com autorização auditável */}
-          {conflictWarning && (
-            <div className="rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-3">
-              <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
-                <ShieldAlert className="size-5 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-sm text-amber-900 dark:text-amber-100">
-                    Conflito de Sobreposição Detectado
-                  </h4>
-                  <p className="mt-1 leading-relaxed">{conflictWarning}</p>
-                </div>
+          <form onSubmit={handleSubmit} className="space-y-5 py-2">
+            {/* Alerta de erro geral */}
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs text-destructive">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{error}</span>
               </div>
-
-              <div className="border-t border-amber-200 dark:border-amber-900/40 pt-2 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-semibold text-amber-950 dark:text-amber-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.permite_sobreposicao}
-                    onChange={(e) => setFormData({ ...formData, permite_sobreposicao: e.target.checked })}
-                    className="rounded border-amber-400 text-primary focus:ring-primary size-4"
-                  />
-                  <span>Autorizar sobreposição de planejamento com justificativa técnica</span>
-                </label>
-
-                {formData.permite_sobreposicao && (
-                  <div className="space-y-1">
-                    <Label htmlFor="justificativa_sobreposicao" className="text-xs font-medium text-amber-900 dark:text-amber-300">
-                      Justificativa Auditável para Conflito *
-                    </Label>
-                    <Input
-                      id="justificativa_sobreposicao"
-                      placeholder="Ex: Autorizado pelo agrônomo responsável para transição escalonada."
-                      value={formData.justificativa_sobreposicao}
-                      onChange={(e) => setFormData({ ...formData, justificativa_sobreposicao: e.target.value })}
-                      className="text-xs h-8 bg-white dark:bg-card"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Avisos de Validação Local */}
-          {validationWarnings.length > 0 && (
-            <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
-              <div className="flex items-center gap-1.5 font-semibold">
-                <AlertCircle className="size-4" />
-                Avisos Agronômicos:
-              </div>
-              <ul className="list-disc pl-5 space-y-0.5">
-                {validationWarnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* SEÇÃO 1: IDENTIFICAÇÃO */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 pb-1 border-b border-border">
-              <Layers className="size-4 text-primary" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                1. Identificação da Unidade e Cultura
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Ciclo de Produção */}
-              <div className="col-span-1 sm:col-span-2 space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="form-ciclo" className="text-xs font-semibold">
-                    Ciclo
-                  </Label>
-                  <a
-                    href="/ciclos"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-primary hover:underline font-semibold"
-                    title="Acessar Ciclos em outra aba"
-                  >
-                    + Novo Ciclo
-                  </a>
-                </div>
-                <SearchableFilterSelect
-                  id="form-ciclo"
-                  label="Ciclo"
-                  placeholder="Selecione o ciclo de produção..."
-                  searchPlaceholder="Buscar ciclo por descrição..."
-                  icon={<CalendarRange className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={cicloOptions}
-                  selectedIds={formData.ciclo ? [formData.ciclo] : []}
-                  onChange={(ids) => handleCicloChange(ids[0] || "")}
-                  className="h-9 w-full"
-                />
-              </div>
-
-              {/* Safra */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">
-                    Safra / Ciclo Agrícola *
-                  </Label>
-                  <a
-                    href="/safras"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-primary hover:underline font-semibold"
-                    title="Cadastrar nova safra em outra aba"
-                  >
-                    + Nova Safra
-                  </a>
-                </div>
-                <SearchableFilterSelect
-                  label="Safra"
-                  placeholder="Selecione a safra..."
-                  searchPlaceholder="Buscar safra..."
-                  icon={<Calendar className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={seasonOptions}
-                  selectedIds={formData.safra ? [formData.safra] : []}
-                  onChange={(ids) => setFormData({ ...formData, safra: ids[0] || "" })}
-                  className="h-9 w-full"
-                />
-                {seasons.length === 0 && (
-                  <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                    Nenhuma safra cadastrada. Clique em "+ Nova Safra" para cadastrar.
-                  </p>
-                )}
-              </div>
-
-              {/* Cultura */}
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">
-                  Cultura Agrícola *
-                </Label>
-                <SearchableFilterSelect
-                  label="Cultura"
-                  placeholder="Selecione a cultura..."
-                  searchPlaceholder="Buscar cultura..."
-                  icon={<Sprout className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={cropOptions}
-                  selectedIds={formData.cultura ? [formData.cultura] : []}
-                  onChange={(ids) => setFormData({ ...formData, cultura: ids[0] || "", variedade: "" })}
-                  className="h-9 w-full"
-                />
-              </div>
-
-              {/* Variedade */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">
-                    Variedade da Cultura
-                  </Label>
-                  <a
-                    href="/variedades"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-primary hover:underline font-semibold"
-                    title="Cadastrar nova variedade em outra aba"
-                  >
-                    + Nova Variedade
-                  </a>
-                </div>
-                <SearchableFilterSelect
-                  label="Variedade"
-                  placeholder={formData.cultura ? "Selecione a variedade..." : "Selecione a cultura primeiro..."}
-                  searchPlaceholder="Buscar variedade..."
-                  icon={<Dna className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={variedades
-                    .filter((v) => !formData.cultura || v.cultura === formData.cultura)
-                    .map((v) => ({ id: v.id, label: v.descricao }))}
-                  selectedIds={formData.variedade ? [formData.variedade] : []}
-                  onChange={(ids) => setFormData({ ...formData, variedade: ids[0] || "" })}
-                  className="h-9 w-full"
-                  disabled={!formData.cultura}
-                />
-              </div>
-
-              {/* Parceiro Agrícola (Opcional) */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">
-                    Parceiro Agrícola (Opcional)
-                  </Label>
-                  <a
-                    href="/parceiros"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-primary hover:underline font-semibold"
-                    title="Cadastrar parceiro em outra aba"
-                  >
-                    + Novo Parceiro
-                  </a>
-                </div>
-                <SearchableFilterSelect
-                  label="Parceiro"
-                  placeholder="Selecione o parceiro (se houver)..."
-                  searchPlaceholder="Buscar parceiro..."
-                  icon={<Handshake className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={partners.map((p) => ({
-                    id: p.id,
-                    label: p.nome,
-                    badge: p.cpf_cnpj ? p.cpf_cnpj.slice(-6) : undefined,
-                  }))}
-                  selectedIds={formData.parceiro ? [formData.parceiro] : []}
-                  onChange={(ids) => setFormData({ ...formData, parceiro: ids[0] || "" })}
-                  className="h-9 w-full"
-                />
-              </div>
-
-              {/* Fazenda */}
-              <div className="space-y-1">
-                <Label htmlFor="form-fazenda" className="text-xs font-semibold">
-                  Fazenda / Filial *
-                </Label>
-                <SearchableFilterSelect
-                  id="form-fazenda"
-                  label="Fazenda"
-                  placeholder="Selecione uma fazenda..."
-                  searchPlaceholder="Buscar fazenda..."
-                  icon={<MapPin className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={farmOptions}
-                  selectedIds={formData.fazenda ? [formData.fazenda] : []}
-                  onChange={(ids) => setFormData({ ...formData, fazenda: ids[0] || "", talhao: "", pivo: "" })}
-                  className="h-9 w-full"
-                />
-              </div>
-
-              {/* Talhão de Cultivo - sempre visível buscando dos talhões cadastrados */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="form-talhao" className="text-xs font-semibold">
-                    Talhão de Cultivo *
-                  </Label>
-                  <a
-                    href="/pivos-talhao"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-primary hover:underline font-semibold"
-                    title="Acessar Cadastro de Talhões em outra aba"
-                  >
-                    + Novo Talhão
-                  </a>
-                </div>
-                <SearchableFilterSelect
-                  id="form-talhao"
-                  label="Talhão"
-                  placeholder="Selecione o talhão..."
-                  searchPlaceholder="Buscar talhão..."
-                  icon={<Layers className="size-3.5 text-muted-foreground" />}
-                  singleSelect={true}
-                  hideAllOption={true}
-                  options={pivotTalhaoOptions}
-                  selectedIds={formData.talhao ? [formData.talhao] : []}
-                  onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
-                  className="h-9 w-full"
-                />
-                {filteredPivotsTalhao.length === 0 && (
-                  <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                    Nenhum talhão cadastrado{formData.fazenda ? " nesta fazenda" : ""}. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
-                  </p>
-                )}
-                {selectedPivotTalhao && (
-                  <div className="rounded-md bg-muted/40 border border-border/60 p-2 text-[11px] text-muted-foreground flex flex-wrap items-center justify-between gap-1.5 mt-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-foreground">{selectedPivotTalhao.codigo}</span>
-                      {selectedPivotTalhao.descricao && selectedPivotTalhao.descricao !== selectedPivotTalhao.codigo && (
-                        <span>· {selectedPivotTalhao.descricao}</span>
-                      )}
-                      {selectedPivotTalhao.pivo_fisico_codigo && (
-                        <span>· Talhão Físico: <strong className="text-foreground">{selectedPivotTalhao.pivo_fisico_codigo}</strong></span>
-                      )}
-                    </div>
-                    {selectedPivotTalhao.area_ha ? (
-                      <span className="font-medium text-foreground bg-background px-1.5 py-0.5 rounded border border-border/40 text-[10px]">
-                        Capacidade: {selectedPivotTalhao.area_ha} ha
-                      </span>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-
-              {/* Área planejada */}
-              <div className="space-y-1">
-                <Label htmlFor="area_planejada_ha" className="text-xs font-semibold">
-                  Área Planejada (ha) *
-                </Label>
-                <Input
-                  id="area_planejada_ha"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  placeholder="Ex: 85.50"
-                  value={formData.area_planejada_ha}
-                  onChange={(e) => setFormData({ ...formData, area_planejada_ha: e.target.value })}
-                  className="text-xs h-9"
-                  required
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* SEÇÃO 2: DATAS */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 pb-1 border-b border-border">
-              <Calendar className="size-4 text-primary" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                2. Cronograma de Plantio e Colheita
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* Data Prevista de Plantio */}
-              <div className="space-y-1">
-                <Label htmlFor="data_plantio" className="text-xs font-semibold">
-                  Previsão de Plantio *
-                </Label>
-                <Input
-                  id="data_plantio"
-                  type="date"
-                  value={formData.data_plantio}
-                  onChange={(e) => setFormData({ ...formData, data_plantio: e.target.value })}
-                  className="text-xs h-9"
-                  required
-                />
-              </div>
-
-              {/* Data Real de Plantio */}
-              <div className="space-y-1">
-                <Label htmlFor="data_plantio_real" className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
-                  <span>Plantio Realizado</span>
-                  <span className="text-[10px] font-normal">Opcional</span>
-                </Label>
-                <Input
-                  id="data_plantio_real"
-                  type="date"
-                  value={formData.data_plantio_real}
-                  onChange={(e) => setFormData({ ...formData, data_plantio_real: e.target.value })}
-                  className="text-xs h-9"
-                />
-              </div>
-
-              {/* Data Prevista de Colheita */}
-              <div className="space-y-1">
-                <Label htmlFor="data_colheita_prevista" className="text-xs font-semibold">
-                  Previsão de Colheita *
-                </Label>
-                <Input
-                  id="data_colheita_prevista"
-                  type="date"
-                  value={formData.data_colheita_prevista}
-                  onChange={(e) => setFormData({ ...formData, data_colheita_prevista: e.target.value })}
-                  className="text-xs h-9"
-                  required
-                />
-              </div>
-
-              {/* Data Real de Colheita */}
-              <div className="space-y-1">
-                <Label htmlFor="data_colheita_real" className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
-                  <span>Colheita Realizada</span>
-                  <span className="text-[10px] font-normal">Opcional</span>
-                </Label>
-                <Input
-                  id="data_colheita_real"
-                  type="date"
-                  value={formData.data_colheita_real}
-                  onChange={(e) => setFormData({ ...formData, data_colheita_real: e.target.value })}
-                  className="text-xs h-9"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* SEÇÃO 3: INFORMAÇÕES COMPLEMENTARES */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 pb-1 border-b border-border">
-              <CircleDot className="size-4 text-primary" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                3. Informações Complementares
-              </h3>
-            </div>
-
-            {/* Status do Planejamento */}
-            <div className="space-y-1">
-              <Label htmlFor="status_plano" className="text-xs font-semibold">
-                Status do Planejamento
-              </Label>
-              <Select
-                value={formData.status}
-                onValueChange={(val) =>
-                  setFormData({ ...formData, status: val as CropPlanStatus })
-                }
-              >
-                <SelectTrigger id="status_plano" className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o status..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="RASCUNHO">Rascunho</SelectItem>
-                  <SelectItem value="PLANEJADO">Planejado</SelectItem>
-                  <SelectItem value="FINALIZADO">Plantado</SelectItem>
-                  <SelectItem value="COLHIDO">Colhido</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Observações */}
-            <div className="space-y-1">
-              <Label htmlFor="observacoes" className="text-xs font-semibold">
-                Observações Operacionais
-              </Label>
-              <Textarea
-                id="observacoes"
-                placeholder="Observações agronômicas, variedade de semente, manejo de solo..."
-                value={formData.observacoes}
-                onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
-                rows={2}
-                className="resize-none text-xs"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-2 pt-3 border-t border-border">
-            <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
-            </Button>
-            {!isEditing && (
-              <Button
-                variant="secondary"
-                size="sm"
-                type="button"
-                onClick={() => executeSave(true)}
-                disabled={isSubmitting}
-                className="text-xs"
-              >
-                Salvar e cadastrar outro
-              </Button>
             )}
-            <Button variant="default" size="sm" type="submit" disabled={isSubmitting} className="text-xs">
-              {isSubmitting ? "Gravando..." : "Salvar"}
-            </Button>
-          </DialogFooter>
-        </form>
+
+            {/* Alerta de conflito de sobreposição com autorização auditável */}
+            {conflictWarning && (
+              <div className="rounded-xl border border-amber-400 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-3">
+                <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+                  <ShieldAlert className="size-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="font-bold text-sm text-amber-900 dark:text-amber-100">
+                      Conflito de Sobreposição Detectado
+                    </h4>
+                    <p className="mt-1 leading-relaxed">{conflictWarning}</p>
+                  </div>
+                </div>
+
+                <div className="border-t border-amber-200 dark:border-amber-900/40 pt-2 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-amber-950 dark:text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.permite_sobreposicao}
+                      onChange={(e) => setFormData({ ...formData, permite_sobreposicao: e.target.checked })}
+                      className="rounded border-amber-400 text-primary focus:ring-primary size-4"
+                    />
+                    <span>Autorizar sobreposição de planejamento com justificativa técnica</span>
+                  </label>
+
+                  {formData.permite_sobreposicao && (
+                    <div className="space-y-1">
+                      <Label htmlFor="justificativa_sobreposicao" className="text-xs font-medium text-amber-900 dark:text-amber-300">
+                        Justificativa Auditável para Conflito *
+                      </Label>
+                      <Input
+                        id="justificativa_sobreposicao"
+                        placeholder="Ex: Autorizado pelo agrônomo responsável para transição escalonada."
+                        value={formData.justificativa_sobreposicao}
+                        onChange={(e) => setFormData({ ...formData, justificativa_sobreposicao: e.target.value })}
+                        className="text-xs h-8 bg-white dark:bg-card"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Avisos de Validação Local */}
+            {validationWarnings.length > 0 && (
+              <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertCircle className="size-4" />
+                  Avisos Agronômicos:
+                </div>
+                <ul className="list-disc pl-5 space-y-0.5">
+                  {validationWarnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* SEÇÃO 1: IDENTIFICAÇÃO */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 pb-1 border-b border-border">
+                <Layers className="size-4 text-primary" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  1. Identificação da Unidade e Cultura
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* Ciclo de Produção */}
+                <div className="col-span-1 sm:col-span-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="form-ciclo" className="text-xs font-semibold">
+                      Ciclo
+                    </Label>
+                    <a
+                      href="/ciclos"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Acessar Ciclos em outra aba"
+                    >
+                      + Novo Ciclo
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    id="form-ciclo"
+                    label="Ciclo"
+                    placeholder="Selecione o ciclo de produção..."
+                    searchPlaceholder="Buscar ciclo por descrição..."
+                    icon={<CalendarRange className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={cicloOptions}
+                    selectedIds={formData.ciclo ? [formData.ciclo] : []}
+                    onChange={(ids) => handleCicloChange(ids[0] || "")}
+                    className="h-9 w-full"
+                  />
+                </div>
+
+                {/* Safra */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold">
+                      Safra / Ciclo Agrícola *
+                    </Label>
+                    <a
+                      href="/safras"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Cadastrar nova safra em outra aba"
+                    >
+                      + Nova Safra
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    label="Safra"
+                    placeholder="Selecione a safra..."
+                    searchPlaceholder="Buscar safra..."
+                    icon={<Calendar className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={seasonOptions}
+                    selectedIds={formData.safra ? [formData.safra] : []}
+                    onChange={(ids) => setFormData({ ...formData, safra: ids[0] || "" })}
+                    className="h-9 w-full"
+                  />
+                  {seasons.length === 0 && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      Nenhuma safra cadastrada. Clique em "+ Nova Safra" para cadastrar.
+                    </p>
+                  )}
+                </div>
+
+                {/* Cultura */}
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">
+                    Cultura Agrícola *
+                  </Label>
+                  <SearchableFilterSelect
+                    label="Cultura"
+                    placeholder="Selecione a cultura..."
+                    searchPlaceholder="Buscar cultura..."
+                    icon={<Sprout className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={cropOptions}
+                    selectedIds={formData.cultura ? [formData.cultura] : []}
+                    onChange={(ids) => {
+                      const newCropId = ids[0] || "";
+                      if (newCropId) {
+                        const info = resolveDiasColheitaInfo(newCropId, "");
+                        setDiasColheita(String(info.dias));
+                        setDiasOrigem(info.origem);
+                        const nextColheita = formData.data_plantio
+                          ? addDaysToIsoDate(formData.data_plantio, info.dias)
+                          : formData.data_colheita_prevista;
+                        setFormData({
+                          ...formData,
+                          cultura: newCropId,
+                          variedade: "",
+                          data_colheita_prevista: nextColheita,
+                        });
+                      } else {
+                        setDiasColheita("");
+                        setDiasOrigem("");
+                        setFormData({ ...formData, cultura: "", variedade: "" });
+                      }
+                    }}
+                    className="h-9 w-full"
+                  />
+                </div>
+
+                {/* Variedade */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold">
+                      Variedade da Cultura
+                    </Label>
+                    <a
+                      href="/variedades"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Cadastrar nova variedade em outra aba"
+                    >
+                      + Nova Variedade
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    label="Variedade"
+                    placeholder={formData.cultura ? "Selecione a variedade..." : "Selecione a cultura primeiro..."}
+                    searchPlaceholder="Buscar variedade..."
+                    icon={<Dna className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={variedades
+                      .filter((v) => !formData.cultura || v.cultura === formData.cultura)
+                      .map((v) => ({ id: v.id, label: v.descricao }))}
+                    selectedIds={formData.variedade ? [formData.variedade] : []}
+                    onChange={(ids) => {
+                      const newVarId = ids[0] || "";
+                      const info = resolveDiasColheitaInfo(formData.cultura, newVarId);
+                      setDiasColheita(String(info.dias));
+                      setDiasOrigem(info.origem);
+                      const nextColheita = formData.data_plantio
+                        ? addDaysToIsoDate(formData.data_plantio, info.dias)
+                        : formData.data_colheita_prevista;
+                      setFormData({
+                        ...formData,
+                        variedade: newVarId,
+                        data_colheita_prevista: nextColheita,
+                      });
+                    }}
+                    className="h-9 w-full"
+                    disabled={!formData.cultura}
+                  />
+                </div>
+
+                {/* Parceiro Agrícola (Opcional) */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold">
+                      Parceiro Agrícola (Opcional)
+                    </Label>
+                    <a
+                      href="/parceiros"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Cadastrar parceiro em outra aba"
+                    >
+                      + Novo Parceiro
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    label="Parceiro"
+                    placeholder="Selecione o parceiro (se houver)..."
+                    searchPlaceholder="Buscar parceiro..."
+                    icon={<Handshake className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={partners.map((p) => ({
+                      id: p.id,
+                      label: p.nome,
+                      badge: p.cpf_cnpj ? p.cpf_cnpj.slice(-6) : undefined,
+                    }))}
+                    selectedIds={formData.parceiro ? [formData.parceiro] : []}
+                    onChange={(ids) => setFormData({ ...formData, parceiro: ids[0] || "" })}
+                    className="h-9 w-full"
+                  />
+                </div>
+
+                {/* Fazenda */}
+                <div className="space-y-1">
+                  <Label htmlFor="form-fazenda" className="text-xs font-semibold">
+                    Fazenda / Filial *
+                  </Label>
+                  <SearchableFilterSelect
+                    id="form-fazenda"
+                    label="Fazenda"
+                    placeholder="Selecione uma fazenda..."
+                    searchPlaceholder="Buscar fazenda..."
+                    icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={farmOptions}
+                    selectedIds={formData.fazenda ? [formData.fazenda] : []}
+                    onChange={(ids) => setFormData({ ...formData, fazenda: ids[0] || "", talhao: "", pivo: "" })}
+                    className="h-9 w-full"
+                  />
+                </div>
+
+                {/* Talhão de Cultivo - sempre visível buscando dos talhões cadastrados */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="form-talhao" className="text-xs font-semibold">
+                      Talhão de Cultivo *
+                    </Label>
+                    <a
+                      href="/pivos-talhao"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] text-primary hover:underline font-semibold"
+                      title="Acessar Cadastro de Talhões em outra aba"
+                    >
+                      + Novo Talhão
+                    </a>
+                  </div>
+                  <SearchableFilterSelect
+                    id="form-talhao"
+                    label="Talhão"
+                    placeholder="Selecione o talhão..."
+                    searchPlaceholder="Buscar talhão..."
+                    icon={<Layers className="size-3.5 text-muted-foreground" />}
+                    singleSelect={true}
+                    hideAllOption={true}
+                    options={pivotTalhaoOptions}
+                    selectedIds={formData.talhao ? [formData.talhao] : []}
+                    onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
+                    className="h-9 w-full"
+                  />
+                  {filteredPivotsTalhao.length === 0 && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      Nenhum talhão cadastrado{formData.fazenda ? " nesta fazenda" : ""}. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
+                    </p>
+                  )}
+                  {selectedPivotTalhao && (
+                    <div className="rounded-md bg-muted/40 border border-border/60 p-2 text-[11px] text-muted-foreground flex flex-wrap items-center justify-between gap-1.5 mt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold text-foreground">{selectedPivotTalhao.codigo}</span>
+                        {selectedPivotTalhao.descricao && selectedPivotTalhao.descricao !== selectedPivotTalhao.codigo && (
+                          <span>· {selectedPivotTalhao.descricao}</span>
+                        )}
+                        {selectedPivotTalhao.pivo_fisico_codigo && (
+                          <span>· Talhão Físico: <strong className="text-foreground">{selectedPivotTalhao.pivo_fisico_codigo}</strong></span>
+                        )}
+                      </div>
+                      {selectedPivotTalhao.area_ha ? (
+                        <span className="font-medium text-foreground bg-background px-1.5 py-0.5 rounded border border-border/40 text-[10px]">
+                          Capacidade: {selectedPivotTalhao.area_ha} ha
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                {/* Área planejada */}
+                <div className="space-y-1">
+                  <Label htmlFor="area_planejada_ha" className="text-xs font-semibold">
+                    Área Planejada (ha) *
+                  </Label>
+                  <Input
+                    id="area_planejada_ha"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    placeholder="Ex: 85.50"
+                    value={formData.area_planejada_ha}
+                    onChange={(e) => setFormData({ ...formData, area_planejada_ha: e.target.value })}
+                    className="text-xs h-9"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SEÇÃO 2: DATAS */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 pb-1 border-b border-border">
+                <Calendar className="size-4 text-primary" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  2. Cronograma de Plantio e Colheita
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                {/* Data Prevista de Plantio */}
+                <div className="space-y-1">
+                  <Label htmlFor="data_plantio" className="text-xs font-semibold">
+                    Previsão de Plantio *
+                  </Label>
+                  <Input
+                    id="data_plantio"
+                    type="date"
+                    value={formData.data_plantio}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) {
+                        let currentDias = parseInt(diasColheita, 10);
+                        if (isNaN(currentDias) || currentDias <= 0) {
+                          const info = resolveDiasColheitaInfo(formData.cultura, formData.variedade);
+                          currentDias = info.dias;
+                          setDiasColheita(String(info.dias));
+                          setDiasOrigem(info.origem);
+                        }
+                        setFormData({
+                          ...formData,
+                          data_plantio: val,
+                          data_colheita_prevista: addDaysToIsoDate(val, currentDias),
+                        });
+                      } else {
+                        setFormData({ ...formData, data_plantio: "", data_colheita_prevista: "" });
+                      }
+                    }}
+                    className="text-xs h-9"
+                    required
+                  />
+                </div>
+
+                {/* Dias para Colheita (Bidirecional) */}
+                <div className="space-y-1">
+                  <Label htmlFor="dias_colheita_modal" className="text-xs font-semibold flex items-center justify-between">
+                    <span>Dias para Colheita</span>
+                    {diasOrigem && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-primary/10 text-primary">
+                        {diasOrigem}
+                      </span>
+                    )}
+                  </Label>
+                  <Input
+                    id="dias_colheita_modal"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    placeholder="Ex: 120"
+                    value={diasColheita}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDiasColheita(val);
+                      setDiasOrigem("Manual");
+                      const parsed = parseInt(val, 10);
+                      if (!isNaN(parsed) && parsed >= 0 && formData.data_plantio) {
+                        setFormData({
+                          ...formData,
+                          data_colheita_prevista: addDaysToIsoDate(formData.data_plantio, parsed),
+                        });
+                      }
+                    }}
+                    className="text-xs h-9 font-mono font-semibold"
+                  />
+                </div>
+
+                {/* Data Prevista de Colheita */}
+                <div className="space-y-1">
+                  <Label htmlFor="data_colheita_prevista" className="text-xs font-semibold">
+                    Previsão de Colheita *
+                  </Label>
+                  <Input
+                    id="data_colheita_prevista"
+                    type="date"
+                    value={formData.data_colheita_prevista}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData({ ...formData, data_colheita_prevista: val });
+                      if (val && formData.data_plantio) {
+                        const diff = diffDaysBetweenIsoDates(formData.data_plantio, val);
+                        if (diff !== null) {
+                          setDiasColheita(String(diff));
+                          setDiasOrigem("Manual");
+                        }
+                      }
+                    }}
+                    className="text-xs h-9"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* Data Real de Plantio */}
+                <div className="space-y-1">
+                  <Label htmlFor="data_plantio_real" className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
+                    <span>Plantio Realizado</span>
+                    <span className="text-[10px] font-normal">Opcional</span>
+                  </Label>
+                  <Input
+                    id="data_plantio_real"
+                    type="date"
+                    value={formData.data_plantio_real}
+                    onChange={(e) => setFormData({ ...formData, data_plantio_real: e.target.value })}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                {/* Data Real de Colheita */}
+                <div className="space-y-1">
+                  <Label htmlFor="data_colheita_real" className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
+                    <span>Colheita Realizada</span>
+                    <span className="text-[10px] font-normal">Opcional</span>
+                  </Label>
+                  <Input
+                    id="data_colheita_real"
+                    type="date"
+                    value={formData.data_colheita_real}
+                    onChange={(e) => setFormData({ ...formData, data_colheita_real: e.target.value })}
+                    className="text-xs h-9"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* SEÇÃO 3: INFORMAÇÕES COMPLEMENTARES */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 pb-1 border-b border-border">
+                <CircleDot className="size-4 text-primary" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  3. Informações Complementares
+                </h3>
+              </div>
+
+              {/* Status do Planejamento */}
+              <div className="space-y-1">
+                <Label htmlFor="status_plano" className="text-xs font-semibold">
+                  Status do Planejamento
+                </Label>
+                <Select
+                  value={formData.status}
+                  onValueChange={(val) =>
+                    setFormData({ ...formData, status: val as CropPlanStatus })
+                  }
+                >
+                  <SelectTrigger id="status_plano" className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o status..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="RASCUNHO">Rascunho</SelectItem>
+                    <SelectItem value="PLANEJADO">Planejado</SelectItem>
+                    <SelectItem value="FINALIZADO">Plantado</SelectItem>
+                    <SelectItem value="COLHIDO">Colhido</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Observações */}
+              <div className="space-y-1">
+                <Label htmlFor="observacoes" className="text-xs font-semibold">
+                  Observações Operacionais
+                </Label>
+                <Textarea
+                  id="observacoes"
+                  placeholder="Observações agronômicas, variedade de semente, manejo de solo..."
+                  value={formData.observacoes}
+                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                  rows={2}
+                  className="resize-none text-xs"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-2 pt-3 border-t border-border">
+              <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={isSubmitting}>
+                Cancelar
+              </Button>
+              {!isEditing && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  type="button"
+                  onClick={() => executeSave(true)}
+                  disabled={isSubmitting}
+                  className="text-xs"
+                >
+                  Salvar e cadastrar outro
+                </Button>
+              )}
+              <Button variant="default" size="sm" type="submit" disabled={isSubmitting} className="text-xs">
+                {isSubmitting ? "Gravando..." : "Salvar"}
+              </Button>
+            </DialogFooter>
+          </form>
         )}
       </DialogContent>
     </Dialog>

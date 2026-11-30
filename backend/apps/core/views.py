@@ -1087,6 +1087,15 @@ class ParametroSistemaViewSet(viewsets.ModelViewSet):
                 valor="5",
                 categoria="PLANEJAMENTO",
             )
+        if not ParametroSistema.objects.filter(chave="dias_ciclo_colheita_padrao").exists():
+            ParametroSistema.objects.create(
+                chave="dias_ciclo_colheita_padrao",
+                nome="Dias Padrão para Previsão de Colheita",
+                descricao="Define a quantidade padrão de dias sugerida entre a data de plantio e a previsão de colheita no planejamento agrícola quando nem a variedade nem a cultura possuírem dias informados.",
+                tipo="INTEGER",
+                valor="120",
+                categoria="PLANEJAMENTO",
+            )
 
     def list(self, request, *args, **kwargs):
         self._garantir_parametros_padrao()
