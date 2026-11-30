@@ -12,7 +12,10 @@ import {
   type CockpitSharedFilters,
 } from "@/components/planejamento/PivotPlanningGantt";
 import { PlanningIndicators } from "@/components/planejamento/PlanningIndicators";
-import { PlanningAlertsView } from "@/components/planejamento/PlanningAlertsView";
+import {
+  PlanningAlertsView,
+  getDefaultCurrentSeasonIds,
+} from "@/components/planejamento/PlanningAlertsView";
 import { PivotGeoMap } from "@/components/mapa/PivotGeoMap";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -45,12 +48,28 @@ function CockpitPage() {
   const [activeTab, setActiveTab] = useState<string>("cronograma");
   const [referenceDate, setReferenceDate] = useState<string>(todayIso);
   const [sharedFilters, setSharedFilters] = useState<CockpitSharedFilters | undefined>(undefined);
+  const [customAlertsTotal, setCustomAlertsTotal] = useState<number | null>(null);
+
+  const { data: seasons = [] } = useQuery({
+    queryKey: ["safras-alertas"],
+    queryFn: () => api.getSeasons().catch(() => []),
+  });
 
   const { data: alertsData } = useQuery({
     queryKey: ["plan-date-alerts"],
     queryFn: () => api.getPlanDateAlerts(),
   });
-  const totalAlerts = alertsData?.resumo?.total ?? 0;
+
+  const defaultSeasonAlertsCount = useMemo(() => {
+    const items = alertsData?.itens ?? [];
+    if (seasons.length === 0) return alertsData?.resumo?.total ?? 0;
+    const defaultSafraIds = getDefaultCurrentSeasonIds(seasons, todayIso);
+    if (defaultSafraIds.length === 0) return alertsData?.resumo?.total ?? 0;
+    const idSet = new Set(defaultSafraIds.map(String));
+    return items.filter((it) => it.safra_id && idSet.has(String(it.safra_id))).length;
+  }, [alertsData, seasons, todayIso]);
+
+  const totalAlerts = customAlertsTotal !== null ? customAlertsTotal : defaultSeasonAlertsCount;
 
 
   const handleTabChange = (val: string) => {
@@ -143,7 +162,7 @@ function CockpitPage() {
         {/* Aba 3: Alertas de Datas (Falta de Previsão de Colheita / Datas Reais Pendentes) */}
         <TabsContent value="alertas" className="space-y-6 focus-visible:outline-none">
           <div className="w-full">
-            <PlanningAlertsView />
+            <PlanningAlertsView onTotalChange={setCustomAlertsTotal} />
           </div>
         </TabsContent>
       </Tabs>

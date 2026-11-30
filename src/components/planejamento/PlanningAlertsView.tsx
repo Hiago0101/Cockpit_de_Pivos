@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Calendar,
   CalendarClock,
   CalendarX2,
   CheckCircle2,
@@ -17,6 +19,7 @@ import {
   type CropPlanStatus,
   type PlanDateAlertCode,
   type PlanDateAlertItem,
+  type Season,
 } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -83,11 +86,68 @@ const ALERT_META: Record<
   },
 };
 
-export function PlanningAlertsView() {
+export function getDefaultCurrentSeasonIds(seasons: Season[], todayIso?: string): string[] {
+  if (!seasons || seasons.length === 0) return [];
+  const today =
+    todayIso ||
+    (() => {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    })();
+
+  // 1. Safras cujo intervalo [data_inicio, data_fim] contém a data HOJE
+  const matchingByDate = seasons.filter((s) => {
+    const start = s.data_inicio ? s.data_inicio.slice(0, 10) : null;
+    const end = s.data_fim ? s.data_fim.slice(0, 10) : null;
+    if (start && end) {
+      return start <= today && today <= end;
+    }
+    if (start && !end) {
+      return start <= today;
+    }
+    if (!start && end) {
+      return today <= end;
+    }
+    return false;
+  });
+
+  if (matchingByDate.length > 0) {
+    return matchingByDate.map((s) => String(s.id));
+  }
+
+  // 2. Fallback pelo nome da safra (ex: "26/27" ou "25/26") em relação ao ano/mês atual
+  const [yStr, mStr] = today.split("-");
+  const yearFull = Number(yStr);
+  const monthNum = Number(mStr);
+  const yy = yearFull % 100;
+  // No calendário agrícola (abril a março), de jan-mar pertence a (yy-1)/yy e de abr-dez a yy/(yy+1)
+  const expectedName =
+    monthNum >= 4
+      ? `${String(yy).padStart(2, "0")}/${String((yy + 1) % 100).padStart(2, "0")}`
+      : `${String((yy - 1 + 100) % 100).padStart(2, "0")}/${String(yy).padStart(2, "0")}`;
+
+  const matchByName = seasons.find((s) => s.nome?.trim() === expectedName);
+  if (matchByName) {
+    return [String(matchByName.id)];
+  }
+
+  return [];
+}
+
+interface PlanningAlertsViewProps {
+  onTotalChange?: (total: number) => void;
+}
+
+export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = {}) {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [tipoFiltro, setTipoFiltro] = useState<string>("TODOS");
   const [fazendaFiltro, setFazendaFiltro] = useState<string>("TODAS");
+  const [selectedSafras, setSelectedSafras] = useState<string[]>([]);
+  const hasInitializedDefaultSafraRef = useRef(false);
 
   const [editingItem, setEditingItem] = useState<PlanDateAlertItem | null>(null);
   const [formColheitaPrevista, setFormColheitaPrevista] = useState("");
@@ -97,6 +157,22 @@ export function PlanningAlertsView() {
   const [formCicloId, setFormCicloId] = useState<string>("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  const { data: seasons = [] } = useQuery({
+    queryKey: ["safras-alertas"],
+    queryFn: () => api.getSeasons().catch(() => []),
+  });
+
+  // Inicializa como default a safra vigente conforme data de início/fim em relação à data HOJE
+  useEffect(() => {
+    if (!hasInitializedDefaultSafraRef.current && seasons.length > 0) {
+      hasInitializedDefaultSafraRef.current = true;
+      const defaultIds = getDefaultCurrentSeasonIds(seasons);
+      if (defaultIds.length > 0) {
+        setSelectedSafras(defaultIds);
+      }
+    }
+  }, [seasons]);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["plan-date-alerts"],
@@ -133,28 +209,83 @@ export function PlanningAlertsView() {
   });
 
   const itens = data?.itens ?? [];
-  const resumo = data?.resumo ?? {
-    total: 0,
-    sem_previsao_colheita: 0,
-    sem_plantio_real: 0,
-    sem_colheita_real: 0,
-    rascunho_na_data_plantio: 0,
-    nao_finalizado: 0,
-  };
+
+  // Opções de safras para o SearchableFilterSelect (com suporte a Selecionar Todos)
+  const safraOptions = useMemo(() => {
+    const today = (() => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    })();
+    const currentIds = new Set(getDefaultCurrentSeasonIds(seasons, today));
+
+    return seasons.map((s) => {
+      const isCurrent = currentIds.has(String(s.id));
+      const periodLabel =
+        s.data_inicio && s.data_fim
+          ? `${formatDateBR(s.data_inicio)} a ${formatDateBR(s.data_fim)}`
+          : undefined;
+      return {
+        id: String(s.id),
+        label: s.nome,
+        sublabel: periodLabel,
+        badge: isCurrent ? "Vigente" : undefined,
+      };
+    });
+  }, [seasons]);
+
+  // Filtra os itens base pela(s) safra(s) selecionada(s) antes de calcular os cards de resumo
+  const itensFiltradosPorSafra = useMemo(() => {
+    if (selectedSafras.length === 0) return itens;
+    const selectedSet = new Set(selectedSafras.map(String));
+    return itens.filter((item) => item.safra_id && selectedSet.has(String(item.safra_id)));
+  }, [itens, selectedSafras]);
+
+  // Resumo calculado dinamicamente sobre os itens filtrados pela Safra (para que os cards reflitam o filtro)
+  const resumo = useMemo(() => {
+    let sem_previsao_colheita = 0;
+    let sem_plantio_real = 0;
+    let sem_colheita_real = 0;
+    let rascunho_na_data_plantio = 0;
+    let nao_finalizado = 0;
+    let sem_ciclo = 0;
+
+    for (const item of itensFiltradosPorSafra) {
+      if (item.alertas.includes("SEM_PREVISAO_COLHEITA")) sem_previsao_colheita++;
+      if (item.alertas.includes("SEM_PLANTIO_REAL")) sem_plantio_real++;
+      if (item.alertas.includes("SEM_COLHEITA_REAL")) sem_colheita_real++;
+      if (item.alertas.includes("RASCUNHO_NA_DATA_PLANTIO")) rascunho_na_data_plantio++;
+      if (item.alertas.includes("NAO_FINALIZADO")) nao_finalizado++;
+      if (item.alertas.includes("SEM_CICLO")) sem_ciclo++;
+    }
+
+    return {
+      total: itensFiltradosPorSafra.length,
+      sem_previsao_colheita,
+      sem_plantio_real,
+      sem_colheita_real,
+      rascunho_na_data_plantio,
+      nao_finalizado,
+      sem_ciclo,
+    };
+  }, [itensFiltradosPorSafra]);
+
+  useEffect(() => {
+    onTotalChange?.(resumo.total);
+  }, [resumo.total, onTotalChange]);
 
   const fazendasDisponiveis = useMemo(() => {
     const map = new Map<string, string>();
-    for (const item of itens) {
+    for (const item of itensFiltradosPorSafra) {
       if (item.fazenda_id && item.fazenda_nome) {
         map.set(item.fazenda_id, item.fazenda_nome);
       }
     }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [itens]);
+  }, [itensFiltradosPorSafra]);
 
   const filteredItens = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return itens.filter((item) => {
+    return itensFiltradosPorSafra.filter((item) => {
       if (
         tipoFiltro !== "TODOS" &&
         !item.alertas.includes(tipoFiltro as PlanDateAlertCode)
@@ -180,11 +311,11 @@ export function PlanningAlertsView() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [itens, tipoFiltro, fazendaFiltro, searchTerm]);
+  }, [itensFiltradosPorSafra, tipoFiltro, fazendaFiltro, searchTerm]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [tipoFiltro, fazendaFiltro, searchTerm]);
+  }, [selectedSafras, tipoFiltro, fazendaFiltro, searchTerm]);
 
   const totalPages = Math.ceil(filteredItens.length / pageSize) || 1;
   const paginatedItens = useMemo(() => {
@@ -217,6 +348,46 @@ export function PlanningAlertsView() {
 
   return (
     <div className="space-y-5">
+      {/* Filtro de Safra antes dos Cards de Resumo (filtra os cards e a listagem) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-2xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Calendar className="size-4 text-primary shrink-0" />
+            <span className="text-xs font-semibold text-foreground">
+              Safra Agrícola:
+            </span>
+          </div>
+          <div className="w-64 sm:w-72">
+            <SearchableFilterSelect
+              label="Safras"
+              allLabel="Todas as Safras"
+              placeholder="Todas as Safras"
+              searchPlaceholder="Buscar safra..."
+              options={safraOptions}
+              selectedIds={selectedSafras}
+              onChange={setSelectedSafras}
+              icon={<Calendar className="size-3.5 text-muted-foreground" />}
+            />
+          </div>
+        </div>
+
+        <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+          {selectedSafras.length === 0 || (safraOptions.length > 0 && selectedSafras.length === safraOptions.length) ? (
+            <span>Exibindo pendências de <strong className="text-foreground">todas as safras</strong></span>
+          ) : (
+            <span>
+              Safra selecionada:{" "}
+              <strong className="text-foreground">
+                {safraOptions
+                  .filter((o) => selectedSafras.includes(o.id))
+                  .map((o) => o.label)
+                  .join(", ")}
+              </strong>
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Cards de Resumo (clicáveis para filtrar) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
         <button
