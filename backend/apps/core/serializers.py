@@ -31,6 +31,7 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
             "id",
             "nome",
             "descricao",
+            "cor",
             "is_admin_padrao",
             "ativo",
             "usuarios_count",
@@ -38,6 +39,9 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
             "criado_em",
             "atualizado_em",
         ]
+        extra_kwargs = {
+            "cor": {"required": False, "allow_blank": True},
+        }
 
     def get_usuarios_count(self, obj):
         return obj.usuarios.count()
@@ -96,7 +100,7 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
 class GrupoPermissaoSimpleSerializer(serializers.ModelSerializer):
     class Meta:
         model = GrupoPermissao
-        fields = ["id", "nome", "descricao", "is_admin_padrao", "ativo"]
+        fields = ["id", "nome", "descricao", "cor", "is_admin_padrao", "ativo"]
 
 class UserProfileSerializer(serializers.ModelSerializer):
     role_display = serializers.SerializerMethodField()
@@ -389,7 +393,7 @@ class UserUpdateSerializer(serializers.Serializer):
             if grupo:
                 profile.grupo = grupo
                 instance.is_staff = grupo.is_admin_padrao
-                profile.role = "ADMIN" if grupo.is_admin_padrao else validated_data.get("role", profile.role)
+                profile.role = "ADMIN" if grupo.is_admin_padrao else "OPERADOR"
         elif "role" in validated_data:
             role = validated_data["role"]
             profile.role = role

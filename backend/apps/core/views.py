@@ -455,6 +455,7 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
         estado = {
             "nome": grupo.nome,
             "descricao": grupo.descricao or "",
+            "cor": grupo.cor or "#3B82F6",
             "is_admin_padrao": "Sim" if grupo.is_admin_padrao else "Não",
             "ativo": "Sim" if grupo.ativo else "Não",
         }
@@ -568,6 +569,7 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             novo_grupo = GrupoPermissao.objects.create(
                 nome=novo_nome,
                 descricao=f"Cópia criada a partir do grupo '{grupo_origem.nome}'",
+                cor=grupo_origem.cor or "#3B82F6",
                 is_admin_padrao=False,
                 ativo=True,
             )
