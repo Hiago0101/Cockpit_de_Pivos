@@ -219,26 +219,39 @@ function ConfiguracoesPage() {
   const [parametros, setParametros] = useState<ParametroSistema[]>([]);
   const [isSavingParametro, setIsSavingParametro] = useState(false);
   const [diasSobreposicaoVal, setDiasSobreposicaoVal] = useState<number>(5);
+  const [diasCicloColheitaPadraoVal, setDiasCicloColheitaPadraoVal] = useState<number>(120);
 
   const handleSalvarParametros = async () => {
     setIsSavingParametro(true);
     try {
-      const param = parametros.find((p) => p.chave === "dias_sobreposicao_maximo");
-      if (param) {
-        const updated = await api.updateParametro(param.id, {
+      let currentList = parametros;
+      const hasSobreposicao = currentList.some((p) => p.chave === "dias_sobreposicao_maximo");
+      const hasCicloPadrao = currentList.some((p) => p.chave === "dias_ciclo_colheita_padrao");
+      if (!hasSobreposicao || !hasCicloPadrao) {
+        currentList = await api.getParametros();
+        setParametros(currentList);
+      }
+
+      const paramSobreposicao = currentList.find((p) => p.chave === "dias_sobreposicao_maximo");
+      if (paramSobreposicao) {
+        const updated = await api.updateParametro(paramSobreposicao.id, {
           valor: String(diasSobreposicaoVal),
         });
         setParametros((prev) =>
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
-      } else {
-        const list = await api.getParametros();
-        setParametros(list);
-        const newlyFound = list.find((p) => p.chave === "dias_sobreposicao_maximo");
-        if (newlyFound) {
-          await api.updateParametro(newlyFound.id, { valor: String(diasSobreposicaoVal) });
-        }
       }
+
+      const paramCicloPadrao = currentList.find((p) => p.chave === "dias_ciclo_colheita_padrao");
+      if (paramCicloPadrao) {
+        const updatedCiclo = await api.updateParametro(paramCicloPadrao.id, {
+          valor: String(diasCicloColheitaPadraoVal),
+        });
+        setParametros((prev) =>
+          prev.map((item) => (item.id === updatedCiclo.id ? updatedCiclo : item))
+        );
+      }
+
       toast.success("Parâmetros do sistema salvos com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar parâmetros do sistema.");
@@ -422,6 +435,10 @@ function ConfiguracoesPage() {
       const paramSobreposicao = parametrosData.find((p) => p.chave === "dias_sobreposicao_maximo");
       if (paramSobreposicao) {
         setDiasSobreposicaoVal(Number(paramSobreposicao.valor) || 0);
+      }
+      const paramCicloPadrao = parametrosData.find((p) => p.chave === "dias_ciclo_colheita_padrao");
+      if (paramCicloPadrao) {
+        setDiasCicloColheitaPadraoVal(Number(paramCicloPadrao.valor) || 120);
       }
 
       // Sincroniza os módulos com as 11 telas oficiais do sistema
@@ -2143,6 +2160,35 @@ function ConfiguracoesPage() {
                             step={1}
                             value={diasSobreposicaoVal}
                             onChange={(e) => setDiasSobreposicaoVal(Math.max(0, parseInt(e.target.value) || 0))}
+                            disabled={!isAdmin}
+                            className="w-24 text-center font-bold text-sm h-9 bg-background"
+                          />
+                          <span className="text-xs text-muted-foreground font-medium">dias</span>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr className="hover:bg-muted/20 transition-colors">
+                      <td className="py-4 px-5 align-middle">
+                        <div className="font-semibold text-foreground text-sm">
+                          Dias Padrão para Previsão de Colheita
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">
+                          Planejamento Agrícola
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 align-middle text-muted-foreground leading-relaxed text-xs">
+                        Define a quantidade padrão de dias que o sistema sugere entre a Data de Plantio e a Previsão de Colheita no momento do planejamento, caso nem a Variedade e nem a Cultura selecionadas possuam dias de ciclo configurados em seus cadastros (ordem de busca: <strong>Cadastro de Variedade → Cadastro de Cultura → Parâmetro do Sistema</strong>).
+                      </td>
+                      <td className="py-4 px-5 align-middle text-right">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Input
+                            id="dias_ciclo_colheita_padrao"
+                            type="number"
+                            min={1}
+                            max={1000}
+                            step={1}
+                            value={diasCicloColheitaPadraoVal}
+                            onChange={(e) => setDiasCicloColheitaPadraoVal(Math.max(1, parseInt(e.target.value) || 1))}
                             disabled={!isAdmin}
                             className="w-24 text-center font-bold text-sm h-9 bg-background"
                           />

@@ -23,6 +23,7 @@ class CulturaSerializer(serializers.ModelSerializer):
             "id_externo",
             "cor",
             "imagem",
+            "dias_ciclo",
             "da_ocupacao",
             "de_ocupacao",
             "fazenda",
@@ -35,6 +36,7 @@ class CulturaSerializer(serializers.ModelSerializer):
             "descricao_abreviada": {"required": False, "allow_blank": True},
             "cor": {"required": False, "allow_blank": True},
             "imagem": {"required": False, "allow_blank": True},
+            "dias_ciclo": {"required": False, "allow_null": True},
             "fazenda": {"required": False, "allow_null": True},
             "id_externo": {"required": False, "allow_blank": True},
         }
@@ -101,12 +103,14 @@ class VariedadeSerializer(serializers.ModelSerializer):
             "cultura_descricao",
             "cultura_nome",
             "cultura_cor",
+            "dias_ciclo",
             "ativo",
             "criado_em",
             "atualizado_em",
         ]
         extra_kwargs = {
             "id_externo": {"required": False, "allow_blank": True},
+            "dias_ciclo": {"required": False, "allow_null": True},
             "ativo": {"required": False},
         }
 

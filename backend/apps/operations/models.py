@@ -42,6 +42,12 @@ class Cultura(models.Model):
         default="",
         help_text="Imagem da cultura em formato Base64 ou URL"
     )
+    dias_ciclo = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Quantidade padrão de dias entre o plantio e a previsão de colheita desta cultura"
+    )
     fazenda = models.ForeignKey(
         Fazenda,
         on_delete=models.SET_NULL,
@@ -125,6 +131,12 @@ class Variedade(models.Model):
         on_delete=models.CASCADE,
         related_name="variedades",
         help_text="Cultura agrícola vinculada (ID_OCUPACAO no PIMS)"
+    )
+    dias_ciclo = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Quantidade padrão de dias entre o plantio e a previsão de colheita desta variedade"
     )
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)

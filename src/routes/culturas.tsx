@@ -91,6 +91,7 @@ function CulturasPage() {
   const [formIdExterno, setFormIdExterno] = useState("");
   const [formCor, setFormCor] = useState("#10B981");
   const [formImagem, setFormImagem] = useState<string>("");
+  const [formDiasCiclo, setFormDiasCiclo] = useState<string>("");
 
   // Modal de Visualização (Somente Leitura)
   const [viewingCrop, setViewingCrop] = useState<Crop | null>(null);
@@ -132,6 +133,7 @@ function CulturasPage() {
     setFormIdExterno("");
     setFormCor("#10B981");
     setFormImagem("");
+    setFormDiasCiclo("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -143,6 +145,7 @@ function CulturasPage() {
     setFormIdExterno(crop.id_externo || "");
     setFormCor(crop.cor || "#10B981");
     setFormImagem(crop.imagem || "");
+    setFormDiasCiclo(crop.dias_ciclo != null ? String(crop.dias_ciclo) : "");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -235,12 +238,14 @@ function CulturasPage() {
     setIsSubmitting(true);
 
     try {
+      const parsedDias = formDiasCiclo.trim() ? parseInt(formDiasCiclo.trim(), 10) : null;
       const payload: Partial<Crop> = {
         descricao_abreviada: cleanDescricaoAbreviada,
         descricao: cleanDescricao,
         id_externo: cleanIdExterno || "",
         cor: formCor || "#10B981",
         imagem: formImagem || "",
+        dias_ciclo: parsedDias && parsedDias > 0 ? parsedDias : null,
       };
 
       if (editingCrop) {
@@ -477,6 +482,7 @@ function CulturasPage() {
                   <tr>
                     <th className="px-6 py-3.5">Cultura</th>
                     <th className="px-6 py-3.5">Descrição Completa</th>
+                    <th className="px-6 py-3.5">Dias Colheita</th>
                     <th className="px-6 py-3.5">Cor da Cultura</th>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
@@ -523,6 +529,17 @@ function CulturasPage() {
                           <span className="text-foreground text-xs sm:text-sm font-medium uppercase">
                             {descDisplay}
                           </span>
+                        </td>
+
+                        {/* Dias para Colheita */}
+                        <td className="px-6 py-4">
+                          {crop.dias_ciclo ? (
+                            <Badge variant="outline" className="font-mono text-xs bg-primary/10 text-primary border-primary/30 font-semibold">
+                              {crop.dias_ciclo} dias
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs italic">—</span>
+                          )}
                         </td>
 
                         {/* Cor Temática */}
@@ -647,22 +664,43 @@ function CulturasPage() {
               </div>
             </div>
 
-            {/* Linha 2: Descrição Completa */}
-            <div className="space-y-1.5">
-              <Label htmlFor="descricao" className="text-xs font-semibold">
-                Descrição Completa <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="descricao"
-                placeholder="Ex: ALGODAO, MILHO SAFRINHA, SOJA CONVENCIONAL"
-                value={formDescricao}
-                onChange={(e) => setFormDescricao(e.target.value.toUpperCase())}
-                required
-                className="h-9 text-sm uppercase font-medium"
-              />
-              <p className="text-[10px] text-muted-foreground">
-                Nome completo agronômico da cultura (DE_OCUPACAO)
-              </p>
+            {/* Linha 2: Descrição Completa e Dias para Colheita */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label htmlFor="descricao" className="text-xs font-semibold">
+                  Descrição Completa <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="descricao"
+                  placeholder="Ex: ALGODAO, MILHO SAFRINHA, SOJA CONVENCIONAL"
+                  value={formDescricao}
+                  onChange={(e) => setFormDescricao(e.target.value.toUpperCase())}
+                  required
+                  className="h-9 text-sm uppercase font-medium"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Nome completo agronômico da cultura (DE_OCUPACAO)
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dias_ciclo_cultura" className="text-xs font-semibold">
+                  Dias Colheita <span className="text-muted-foreground font-normal">(opc.)</span>
+                </Label>
+                <Input
+                  id="dias_ciclo_cultura"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  placeholder="Ex: 120"
+                  value={formDiasCiclo}
+                  onChange={(e) => setFormDiasCiclo(e.target.value)}
+                  className="h-9 text-xs font-mono font-semibold"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Previsão em dias após plantio
+                </p>
+              </div>
             </div>
 
             {/* Linha 3: Cor da Cultura (para Gantt e Mapa) */}
@@ -883,13 +921,28 @@ function CulturasPage() {
                   </div>
                 </div>
 
-                <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                     Descrição Completa
                   </span>
                   <p className="font-medium text-foreground text-sm uppercase">
                     {viewingCrop.descricao || "—"}
                   </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Dias para Colheita
+                  </span>
+                  <div>
+                    {viewingCrop.dias_ciclo ? (
+                      <Badge variant="outline" className="font-mono text-xs bg-primary/10 text-primary border-primary/30 font-semibold">
+                        {viewingCrop.dias_ciclo} dias
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Usa Parâmetro do Sistema</span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="col-span-2 space-y-1 border-t border-border/40 pt-2.5">
