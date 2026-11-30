@@ -56,6 +56,7 @@ class GrupoPermissao(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     nome = models.CharField(max_length=100, unique=True, verbose_name="Nome do Grupo")
     descricao = models.TextField(blank=True, default="", verbose_name="Descrição")
+    cor = models.CharField(max_length=20, blank=True, default="#3B82F6", verbose_name="Cor do Grupo")
     is_admin_padrao = models.BooleanField(
         default=False,
         verbose_name="Administrador Padrão",

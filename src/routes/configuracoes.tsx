@@ -41,8 +41,10 @@ import {
   Clock,
   SlidersHorizontal,
   Sprout,
+  Palette,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ColorPickerModal } from "@/components/common/ColorPickerModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -376,6 +378,8 @@ function ConfiguracoesPage() {
   // Formulário de Grupo
   const [grupoNome, setGrupoNome] = useState("");
   const [grupoDescricao, setGrupoDescricao] = useState("");
+  const [grupoCor, setGrupoCor] = useState<string>("#3B82F6");
+  const [isGrupoColorPickerOpen, setIsGrupoColorPickerOpen] = useState(false);
   const [grupoIsAdmin, setGrupoIsAdmin] = useState(false);
   const [grupoPermissoes, setGrupoPermissoes] = useState<Record<string, GrupoPermissaoItem>>({});
 
@@ -778,6 +782,7 @@ function ConfiguracoesPage() {
     setEditingGrupo(null);
     setGrupoNome("");
     setGrupoDescricao("");
+    setGrupoCor("#3B82F6");
     setGrupoIsAdmin(false);
 
     const initialPerms: Record<string, GrupoPermissaoItem> = {};
@@ -801,6 +806,7 @@ function ConfiguracoesPage() {
     setEditingGrupo(grupo);
     setGrupoNome(grupo.nome);
     setGrupoDescricao(grupo.descricao || "");
+    setGrupoCor(grupo.cor || (grupo.is_admin_padrao ? "#10B981" : "#3B82F6"));
     setGrupoIsAdmin(grupo.is_admin_padrao);
 
     const permsMap: Record<string, GrupoPermissaoItem> = {};
@@ -959,6 +965,7 @@ function ConfiguracoesPage() {
       const payload: Partial<GrupoPermissao> = {
         nome: nomeClean,
         descricao: grupoDescricao.trim(),
+        cor: grupoCor || "#3B82F6",
         is_admin_padrao: grupoIsAdmin,
         ativo: true,
         permissoes: sanitizedPermissoes,
@@ -1831,6 +1838,18 @@ function ConfiguracoesPage() {
                         <tbody className="divide-y divide-border">
                           {filteredUsers.map((u) => {
                             const grupoName = u.profile?.grupo?.nome || u.profile?.role_display || "Sem Grupo";
+                            const matchedGrupo = u.profile?.grupo?.id
+                              ? grupos.find((g) => g.id === u.profile?.grupo?.id)
+                              : null;
+                            const isUserGroupAdmin = Boolean(
+                              u.is_superuser ||
+                              u.profile?.grupo?.is_admin_padrao ||
+                              (!u.profile?.grupo && u.profile?.role === "ADMIN")
+                            );
+                            const grupoColor =
+                              u.profile?.grupo?.cor ||
+                              matchedGrupo?.cor ||
+                              (isUserGroupAdmin ? "#10B981" : "#3B82F6");
                             const isUserActive = u.is_active && (u.profile?.ativo ?? true);
                             const isSelf = u.id === currentUser?.id;
 
@@ -1853,10 +1872,12 @@ function ConfiguracoesPage() {
                                 <td className="py-3 px-4">
                                   <Badge
                                     variant="outline"
-                                    className={`text-[10px] font-bold ${u.profile?.grupo?.is_admin_padrao || u.profile?.role === "ADMIN"
-                                        ? "border-primary/40 bg-primary/10 text-primary"
-                                        : "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                      }`}
+                                    className="text-[10px] font-bold"
+                                    style={{
+                                      backgroundColor: `${grupoColor}1A`,
+                                      borderColor: `${grupoColor}66`,
+                                      color: grupoColor,
+                                    }}
                                   >
                                     <Shield className="mr-1 size-2.5 inline" />
                                     {grupoName}
@@ -1867,7 +1888,7 @@ function ConfiguracoesPage() {
                                   <div className="text-[10px] text-muted-foreground">{u.profile?.departamento || "—"}</div>
                                 </td>
                                 <td className="py-3 px-4 text-muted-foreground">
-                                  {u.profile?.grupo?.is_admin_padrao || u.profile?.role === "ADMIN" ? (
+                                  {isUserGroupAdmin ? (
                                     <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                                       Todas as Fazendas
                                     </span>
@@ -1961,6 +1982,7 @@ function ConfiguracoesPage() {
                 <table className="w-full text-xs text-left min-w-[680px]">
                   <thead className="bg-muted/60 border-b border-border/80 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                     <tr>
+                      <th className="py-3 px-4 w-32 text-center">Cor</th>
                       <th className="py-3 px-4 w-72">Nome do Grupo</th>
                       <th className="py-3 px-4">Descrição</th>
                       <th className="py-3 px-4 w-44 text-center">Colaboradores</th>
@@ -1970,22 +1992,43 @@ function ConfiguracoesPage() {
                   <tbody className="divide-y divide-border/60">
                     {grupos.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-12 text-center text-muted-foreground">
+                        <td colSpan={5} className="py-12 text-center text-muted-foreground">
                           Nenhum grupo de permissões cadastrado.
                         </td>
                       </tr>
                     ) : (
-                      grupos.map((g) => (
+                      grupos.map((g) => {
+                        const gColor = g.cor || (g.is_admin_padrao ? "#10B981" : "#3B82F6");
+                        return (
                         <tr
                           key={g.id}
                           className="hover:bg-muted/30 transition-colors"
                         >
+                          <td className="py-3 px-4 text-center">
+                            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border/70 bg-background shadow-2xs">
+                              <span
+                                className="size-3.5 rounded-full border border-black/20 shrink-0"
+                                style={{ backgroundColor: gColor }}
+                              />
+                              <span className="font-mono text-[11px] font-semibold text-foreground uppercase">
+                                {gColor}
+                              </span>
+                            </div>
+                          </td>
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-2">
-                              <span className="font-semibold text-foreground text-sm">
+                              <Badge
+                                variant="outline"
+                                className="text-xs font-bold px-2.5 py-0.5"
+                                style={{
+                                  backgroundColor: `${gColor}1A`,
+                                  borderColor: `${gColor}66`,
+                                  color: gColor,
+                                }}
+                              >
+                                <Shield className="mr-1 size-3 inline" />
                                 {g.nome}
-                              </span>
-
+                              </Badge>
                             </div>
                           </td>
                           <td className="py-3 px-4 text-muted-foreground">
@@ -2030,7 +2073,8 @@ function ConfiguracoesPage() {
                             </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -3451,8 +3495,8 @@ function ConfiguracoesPage() {
           )}
 
           <form onSubmit={handleSaveGrupo} className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+              <div className="space-y-1.5 sm:col-span-4">
                 <Label htmlFor="grupo-nome" className="text-xs font-semibold">
                   Nome do Grupo *
                 </Label>
@@ -3466,7 +3510,7 @@ function ConfiguracoesPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 sm:col-span-4">
                 <Label htmlFor="grupo-descricao" className="text-xs font-semibold">
                   Descrição
                 </Label>
@@ -3477,6 +3521,64 @@ function ConfiguracoesPage() {
                   placeholder="Finalidade e escopo de atuação do grupo"
                   className="h-9 text-xs"
                 />
+              </div>
+
+              {/* Cor do Grupo (igual ao cadastro de Parceiros) */}
+              <div className="space-y-1.5 sm:col-span-4 min-w-0">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold flex items-center gap-1.5">
+                    <Palette className="size-3.5 text-primary" />
+                    Cor do Grupo *
+                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="size-3 rounded-full border border-black/20 shadow-xs"
+                      style={{ backgroundColor: grupoCor }}
+                    />
+                    <span className="font-mono text-[11px] font-semibold text-foreground uppercase">
+                      {grupoCor}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsGrupoColorPickerOpen(true)}
+                    className="h-9 px-2.5 gap-1.5 text-xs font-medium cursor-pointer shadow-xs border-border/80 hover:bg-muted/60 shrink-0"
+                    title="Abrir seletor avançado de cor"
+                  >
+                    <span
+                      className="size-3.5 rounded-sm border border-black/20 shadow-xs shrink-0"
+                      style={{ backgroundColor: grupoCor }}
+                    />
+                    <span className="font-mono uppercase font-semibold text-foreground">{grupoCor}</span>
+                    <Palette className="size-3.5 text-muted-foreground" />
+                  </Button>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setIsGrupoColorPickerOpen(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setIsGrupoColorPickerOpen(true);
+                      }
+                    }}
+                    className="flex-1 min-w-0 h-9 rounded-md border px-2.5 flex items-center justify-between gap-1.5 text-xs font-semibold shadow-xs transition-all hover:opacity-90 cursor-pointer select-none overflow-hidden"
+                    style={{
+                      backgroundColor: `${grupoCor}20`,
+                      borderColor: grupoCor,
+                      color: grupoCor,
+                    }}
+                    title="Clique para abrir o seletor de cor"
+                  >
+                    <span className="truncate min-w-0 flex-1 flex items-center gap-1">
+                      <Shield className="size-3 shrink-0" />
+                      <span className="truncate">{grupoNome || "GRUPO"}</span>
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -3759,6 +3861,16 @@ function ConfiguracoesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL: Seletor Avançado de Cor do Grupo de Permissões */}
+      <ColorPickerModal
+        open={isGrupoColorPickerOpen}
+        onOpenChange={setIsGrupoColorPickerOpen}
+        color={grupoCor}
+        onChange={setGrupoCor}
+        title="Personalizar Cor do Grupo de Permissões"
+        previewLabel={`Grupo: ${grupoNome || "GRUPO"}`}
+      />
 
       {/* =====================================================================
           MODAL DE DETALHES DA ALTERAÇÃO (COMPARATIVO CAMPO A CAMPO: DE -> PARA)

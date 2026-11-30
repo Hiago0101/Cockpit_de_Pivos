@@ -713,6 +713,7 @@ export interface GrupoPermissao {
   id: string;
   nome: string;
   descricao: string;
+  cor?: string;
   is_admin_padrao: boolean;
   ativo: boolean;
   usuarios_count?: number;

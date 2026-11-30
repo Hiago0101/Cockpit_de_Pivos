@@ -15,6 +15,7 @@ class Command(BaseCommand):
             nome="Administrador",
             defaults={
                 "descricao": "Acesso irrestrito a todas as abas e configurações do sistema.",
+                "cor": "#10B981",
                 "is_admin_padrao": True,
                 "ativo": True,
             }
@@ -38,6 +39,7 @@ class Command(BaseCommand):
             nome="Gestor Agrícola",
             defaults={
                 "descricao": "Gestão agronômica, planejamento de safras e controle de pivôs.",
+                "cor": "#3B82F6",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
@@ -75,6 +77,7 @@ class Command(BaseCommand):
             nome="Operador de Pivô",
             defaults={
                 "descricao": "Visualização operacional e acompanhamento de pivôs.",
+                "cor": "#F59E0B",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
@@ -116,6 +119,7 @@ class Command(BaseCommand):
             nome="Auditor / Consulta",
             defaults={
                 "descricao": "Auditoria de processos e relatórios sem permissão de escrita.",
+                "cor": "#8B5CF6",
                 "is_admin_padrao": False,
                 "ativo": True,
             }
