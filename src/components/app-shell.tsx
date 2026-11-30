@@ -43,13 +43,11 @@ function AppHeader() {
   const isUserAdmin = Boolean(
     user?.is_superuser ||
     user?.is_staff ||
-    user?.profile?.grupo?.is_admin_padrao ||
-    (!user?.profile?.grupo && user?.profile?.role === "ADMIN")
+    user?.profile?.grupo?.is_admin_padrao
   );
   const groupName =
     user?.profile?.grupo?.nome ||
-    user?.profile?.role_display ||
-    (isUserAdmin ? "Administrador" : "Usuário");
+    (isUserAdmin ? "Administrador" : "Sem Grupo");
   const groupColor =
     user?.profile?.grupo?.cor ||
     (isUserAdmin ? "#10B981" : "#3B82F6");

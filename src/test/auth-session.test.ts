@@ -28,7 +28,7 @@ describe("Frontend Auth & Session Management", () => {
     expect(localStorage.getItem("cockpit_auth_token")).toBeNull();
   });
 
-  it("persists and clears user profile data with role", () => {
+  it("persists and clears user profile data with grupo", () => {
     const mockUser: UserData = {
       id: 1,
       username: "hiago",
@@ -37,8 +37,14 @@ describe("Frontend Auth & Session Management", () => {
       last_name: "Admin",
       is_active: true,
       profile: {
-        role: "ADMIN",
-        role_display: "Administrador do Sistema",
+        grupo: {
+          id: "grp-admin",
+          nome: "Administrador",
+          descricao: "Acesso total",
+          cor: "#10B981",
+          is_admin_padrao: true,
+          ativo: true,
+        },
         empresa_nome: "Holding",
         cargo: "Diretor",
         telefone: "",
@@ -67,8 +73,14 @@ describe("Frontend Auth & Session Management", () => {
         last_name: "Campo",
         is_active: true,
         profile: {
-          role: "OPERADOR" as const,
-          role_display: "Operador de Campo",
+          grupo: {
+            id: "grp-op",
+            nome: "Operador de Pivô",
+            descricao: "Operação",
+            cor: "#F59E0B",
+            is_admin_padrao: false,
+            ativo: true,
+          },
           empresa_nome: "Fazenda Santa Fé",
           cargo: "Operador",
           telefone: "",
@@ -100,8 +112,14 @@ describe("Frontend Auth & Session Management", () => {
       last_name: "Agro",
       is_active: true,
       profile: {
-        role: "GESTOR",
-        role_display: "Gestor",
+        grupo: {
+          id: "grp-gestor",
+          nome: "Gestor Agrícola",
+          descricao: "Gestão",
+          cor: "#3B82F6",
+          is_admin_padrao: false,
+          ativo: true,
+        },
         empresa_nome: "Agro",
         cargo: "Gerente",
         telefone: "",

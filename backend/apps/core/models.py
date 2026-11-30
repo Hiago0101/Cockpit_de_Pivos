@@ -2,12 +2,6 @@ import uuid
 from django.db import models
 from django.contrib.auth.models import User
 
-class UserRole(models.TextChoices):
-    ADMIN = "ADMIN", "Administrador do Sistema"
-    GESTOR = "GESTOR", "Gestor Agrícola"
-    OPERADOR = "OPERADOR", "Operador de Campo"
-    CONSULTOR = "CONSULTOR", "Auditor / Consulta"
-
 class ModuloSistema(models.TextChoices):
     # Abas oficiais do sistema (controladas nas permissões)
     COCKPIT = "cockpit", "Cockpit"
@@ -114,7 +108,6 @@ class UserProfile(models.Model):
         related_name="usuarios",
         verbose_name="Grupo de Permissões"
     )
-    role = models.CharField(max_length=20, choices=UserRole.choices, default=UserRole.OPERADOR)
     ad_oid = models.CharField(max_length=64, blank=True, default="", verbose_name="Azure AD OID")
     ad_upn = models.CharField(max_length=255, blank=True, default="", verbose_name="Azure UserPrincipalName")
     cargo = models.CharField(max_length=150, blank=True, default="", verbose_name="Cargo")
@@ -127,7 +120,7 @@ class UserProfile(models.Model):
     atualizado_em = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        grupo_nome = self.grupo.nome if self.grupo else self.get_role_display()
+        grupo_nome = self.grupo.nome if self.grupo else "Sem Grupo"
         return f"{self.user.username} ({grupo_nome})"
 
 class AuditLog(models.Model):

@@ -9,7 +9,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Q
-from .models import AuditLog, UserProfile, UserRole, GrupoPermissao, PermissaoModulo, ModuloSistema, ConfiguracaoIntegracaoAPI, ParametroSistema
+from .models import AuditLog, UserProfile, GrupoPermissao, PermissaoModulo, ModuloSistema, ConfiguracaoIntegracaoAPI, ParametroSistema
 from .audit import (
     ACCESS_ACTIONS,
     AuditedModelViewSetMixin,
@@ -250,7 +250,6 @@ class AzureLoginView(APIView):
                 "username": user.username,
                 "email": user.email,
                 "grupo": profile.grupo.nome if (profile and profile.grupo) else "SEM_GRUPO",
-                "role": profile.role if profile else "OPERADOR",
                 "metodo": "Microsoft 365 (Azure AD)",
                 "status_acesso": "SUCESSO",
                 "resumo": f"Login Microsoft 365 realizado por {user.email or user.username}",
@@ -393,7 +392,6 @@ class LoginView(APIView):
                 "username": user.username,
                 "email": user.email,
                 "grupo": profile.grupo.nome if (profile and profile.grupo) else "SEM_GRUPO",
-                "role": profile.role if profile else "OPERADOR",
                 "tipo": "SENHA_LOCAL",
                 "metodo": "Credencial Local",
                 "status_acesso": "SUCESSO",
@@ -626,7 +624,6 @@ class UserViewSet(viewsets.ModelViewSet):
             "last_name": u.last_name,
             "is_active": "Sim" if u.is_active else "Não",
             "grupo": prof.grupo.nome if (prof and prof.grupo) else "Sem Grupo",
-            "role": prof.get_role_display() if prof else "",
             "cargo": prof.cargo if prof else "",
             "departamento": prof.departamento if prof else "",
             "empresa_nome": prof.empresa_nome if prof else "",

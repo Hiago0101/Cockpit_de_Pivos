@@ -162,8 +162,8 @@ function SistemaPage() {
               <span className="font-semibold text-foreground">Token DRF + Revogação</span>
             </div>
             <div className="flex justify-between border-b border-border/40 pb-1.5">
-              <span>Perfis:</span>
-              <span className="text-foreground">ADMIN, GESTOR, OPERADOR, CONSULTOR</span>
+              <span>Controle de Acesso:</span>
+              <span className="text-foreground">Grupos de Permissões (Matriz por Tela)</span>
             </div>
             <div className="flex justify-between">
               <span>Restrição por Fazenda:</span>

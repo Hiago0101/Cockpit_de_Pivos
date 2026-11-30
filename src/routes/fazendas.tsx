@@ -146,8 +146,7 @@ function FazendasPage() {
       const isAdmin =
         u.is_superuser ||
         u.is_staff ||
-        u.profile?.grupo?.is_admin_padrao ||
-      (!u.profile?.grupo && u.profile?.role === "ADMIN");
+        u.profile?.grupo?.is_admin_padrao;
       return !isAdmin;
     })
     .map((u) => {
@@ -156,7 +155,7 @@ function FazendasPage() {
         id: String(u.id),
         nome,
         email: u.email || "",
-        grupo: u.profile?.grupo?.nome || u.profile?.role_display || "",
+        grupo: u.profile?.grupo?.nome || "",
       };
     })
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));

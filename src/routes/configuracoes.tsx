@@ -181,10 +181,9 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
 function ConfiguracoesPage() {
   const currentUser = getStoredUser();
   const isAdmin = Boolean(
-      currentUser?.is_superuser ||
-      currentUser?.is_staff ||
-  currentUser?.profile?.grupo?.is_admin_padrao ||
-    (!currentUser?.profile?.grupo && currentUser?.profile?.role === "ADMIN") ||
+    currentUser?.is_superuser ||
+    currentUser?.is_staff ||
+    currentUser?.profile?.grupo?.is_admin_padrao ||
     currentUser?.permissoes?.["usuarios_grupos"]?.pode_alterar ||
     currentUser?.permissoes?.["usuarios_grupos"]?.pode_incluir
   );
@@ -1759,7 +1758,7 @@ function ConfiguracoesPage() {
                     <CardDescription className="text-xs text-muted-foreground">
                       Seu usuário atual pertence ao grupo{" "}
                       <strong className="text-foreground">
-                        {currentUser?.profile?.grupo?.nome || currentUser?.profile?.role_display || "Operacional"}
+                        {currentUser?.profile?.grupo?.nome || "Sem Grupo"}
                       </strong>.
                     </CardDescription>
                   </div>
@@ -1837,14 +1836,13 @@ function ConfiguracoesPage() {
                         </thead>
                         <tbody className="divide-y divide-border">
                           {filteredUsers.map((u) => {
-                            const grupoName = u.profile?.grupo?.nome || u.profile?.role_display || "Sem Grupo";
+                            const grupoName = u.profile?.grupo?.nome || "Sem Grupo";
                             const matchedGrupo = u.profile?.grupo?.id
                               ? grupos.find((g) => g.id === u.profile?.grupo?.id)
                               : null;
                             const isUserGroupAdmin = Boolean(
                               u.is_superuser ||
-                              u.profile?.grupo?.is_admin_padrao ||
-                              (!u.profile?.grupo && u.profile?.role === "ADMIN")
+                              u.profile?.grupo?.is_admin_padrao
                             );
                             const grupoColor =
                               u.profile?.grupo?.cor ||
