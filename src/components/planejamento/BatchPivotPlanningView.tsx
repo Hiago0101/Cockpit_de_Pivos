@@ -64,6 +64,7 @@ import {
   Grid3x3,
   Handshake,
   Loader2,
+  AlertTriangle,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -89,7 +90,8 @@ export function BatchPivotPlanningView() {
   // Dados carregados
   const [fields, setFields] = useState<Field[]>([]); // Talhões físicos
   const [pivotsTalhao, setPivotsTalhao] = useState<PivotTalhao[]>([]); // Subdivisões agronômicas
-  const [plans, setPlans] = useState<CropPlan[]>([]); // Planos cadastrados
+  const [plans, setPlans] = useState<CropPlan[]>([]); // Planos cadastrados na safra selecionada
+  const [allHistoricalPlans, setAllHistoricalPlans] = useState<CropPlan[]>([]); // Todos os planos para detectar última cultura no talhão
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState<boolean>(false);
@@ -233,6 +235,7 @@ export function BatchPivotPlanningView() {
       setFields([]);
       setPivotsTalhao([]);
       setPlans([]);
+      setAllHistoricalPlans([]);
       setIsLoading(false);
       setIsRefreshing(false);
       return;
@@ -244,18 +247,22 @@ export function BatchPivotPlanningView() {
       setIsLoading(true);
     }
     try {
-      const [fieldsData, pivosTalhaoData, plansData] = await Promise.all([
+      const [fieldsData, pivosTalhaoData, plansData, allPlansData] = await Promise.all([
         api.getFields(),
         api.getPivotsTalhao(),
         api.getPlans({
           safra: safraFilters.join(","),
           page_size: 1000,
         }),
+        api.getPlans({
+          page_size: 2000,
+        }).catch(() => ({ results: [] as CropPlan[] })),
       ]);
 
       setFields(fieldsData);
       setPivotsTalhao(pivosTalhaoData);
       setPlans(plansData.results || []);
+      setAllHistoricalPlans(allPlansData.results || []);
     } catch (err: any) {
       toast.error("Erro ao carregar talhões e planejamentos.");
     } finally {
@@ -380,6 +387,88 @@ export function BatchPivotPlanningView() {
     });
     return map;
   }, [filteredPlans, pivotsTalhao, fields]);
+
+  // Identifica todos os planejamentos da safra selecionada por talhão físico (sem filtros secundários de ciclo/cultura)
+  const rawSafraPlansByField = useMemo(() => {
+    const map = new Map<string, CropPlan[]>();
+    const normalizePivotNum = (code: string) => {
+      const m = (code || "").toUpperCase().match(/(?:PIVO|PV|P)\s*[-_]?\s*0*(\d+)/);
+      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : (code || "").trim().toUpperCase();
+    };
+
+    plans.forEach((p) => {
+      let fieldId = p.talhao;
+      if (!fieldId && p.pivo_talhao) {
+        const pt = pivotsTalhao.find((item) => item.id === p.pivo_talhao);
+        if (pt?.pivo_fisico) {
+          fieldId = pt.pivo_fisico;
+        }
+      }
+      if (!fieldId && p.fazenda && (p.codigo_talhao_externo || p.pivo_codigo)) {
+        const targetNorm = normalizePivotNum(p.codigo_talhao_externo || p.pivo_codigo || "");
+        const matchedField = fields.find(
+          (f) => f.fazenda === p.fazenda && normalizePivotNum(f.codigo) === targetNorm
+        );
+        if (matchedField) {
+          fieldId = matchedField.id;
+        }
+      }
+
+      if (fieldId) {
+        const list = map.get(fieldId) || [];
+        list.push(p);
+        map.set(fieldId, list);
+      }
+    });
+    return map;
+  }, [plans, pivotsTalhao, fields]);
+
+  // Identifica a última cultura de safras anteriores por talhão físico (maior data prevista de colheita)
+  const lastPreviousPlanByField = useMemo(() => {
+    const map = new Map<string, CropPlan>();
+    const normalizePivotNum = (code: string) => {
+      const m = (code || "").toUpperCase().match(/(?:PIVO|PV|P)\s*[-_]?\s*0*(\d+)/);
+      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : (code || "").trim().toUpperCase();
+    };
+
+    allHistoricalPlans.forEach((p) => {
+      if (p.status === "CANCELADO") return;
+      // Ignora planejamentos que já pertencem à safra atualmente selecionada
+      if (safraFilters.length > 0 && p.safra && safraFilters.includes(p.safra)) return;
+      const harvestDate = (p.data_colheita_prevista || p.data_colheita_real || "").slice(0, 10);
+      if (!harvestDate) return;
+
+      let fieldId = p.talhao;
+      if (!fieldId && p.pivo_talhao) {
+        const pt = pivotsTalhao.find((item) => item.id === p.pivo_talhao);
+        if (pt?.pivo_fisico) {
+          fieldId = pt.pivo_fisico;
+        }
+      }
+      if (!fieldId && p.fazenda && (p.codigo_talhao_externo || p.pivo_codigo)) {
+        const targetNorm = normalizePivotNum(p.codigo_talhao_externo || p.pivo_codigo || "");
+        const matchedField = fields.find(
+          (f) => f.fazenda === p.fazenda && normalizePivotNum(f.codigo) === targetNorm
+        );
+        if (matchedField) {
+          fieldId = matchedField.id;
+        }
+      }
+
+      if (fieldId) {
+        const currentBest = map.get(fieldId);
+        const currentBestDate = (
+          currentBest?.data_colheita_prevista ||
+          currentBest?.data_colheita_real ||
+          ""
+        ).slice(0, 10);
+        if (!currentBest || harvestDate > currentBestDate) {
+          map.set(fieldId, p);
+        }
+      }
+    });
+    return map;
+  }, [allHistoricalPlans, safraFilters, pivotsTalhao, fields]);
 
   // Filtra talhões físicos por fazenda selecionada e termo de busca, ordenando por FAZENDA e não por pivô
   const filteredFields = useMemo(() => {
@@ -1234,16 +1323,14 @@ export function BatchPivotPlanningView() {
                             const draftTalhaoOptions = [
                               {
                                 id: "__FISICO__",
-                                label: `${field.codigo}${
-                                  field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
-                                }`,
+                                label: `${field.codigo}${field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
+                                  }`,
                                 badge: "Inteiro",
                               },
                               ...sameFieldPts.map((pt) => ({
                                 id: pt.id,
-                                label: `${pt.codigo}${
-                                  pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
-                                }`,
+                                label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                                  }`,
                                 badge: "Divisão",
                               })),
                             ];
@@ -1632,16 +1719,14 @@ export function BatchPivotPlanningView() {
                           const talhaoOptions = [
                             {
                               id: "__FISICO__",
-                              label: `${field.codigo}${
-                                field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
-                              }`,
+                              label: `${field.codigo}${field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
+                                }`,
                               badge: "Inteiro",
                             },
                             ...sameFieldPts.map((pt) => ({
                               id: pt.id,
-                              label: `${pt.codigo}${
-                                pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
-                              }`,
+                              label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                                }`,
                               badge: "Divisão",
                             })),
                           ];
@@ -2002,315 +2087,385 @@ export function BatchPivotPlanningView() {
                   )}
 
                   {fieldPlans.length === 0 && !isAddingInline ? (
-                    <div className="p-3.5 rounded-xl border border-dashed border-border/80 bg-muted/20 flex items-center gap-2 text-xs text-muted-foreground">
-                      <Info className="size-4 text-muted-foreground/60 shrink-0" />
-                      <span>
-                        Nenhuma cultura cadastrada neste pivô ainda. Clique em <strong>+ Adicionar Cultura</strong> para planejar.
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {(() => {
-                        const fieldArea = Number(field.area_ha || 0);
+                    (() => {
+                      const hasAnySafraPlan = (rawSafraPlansByField.get(field.id) || []).length > 0;
+                      const selectedSeasonObj = seasons.find((s) => s.id === safraFilters[0]);
+                      const safraStartIso = (selectedSeasonObj?.data_inicio || "").slice(0, 10);
+                      const lastPrevPlan = !hasAnySafraPlan ? lastPreviousPlanByField.get(field.id) : undefined;
+                      const lastPrevHarvestIso = (
+                        lastPrevPlan?.data_colheita_prevista ||
+                        lastPrevPlan?.data_colheita_real ||
+                        ""
+                      ).slice(0, 10);
 
-                        // Agrupa as culturas deste pivô por Ciclo
-                        const groupsMap = new Map<
-                          string,
-                          {
-                            cicloId: string;
-                            cicloNome: string;
-                            plans: CropPlan[];
-                          }
-                        >();
+                      const showLateHarvestAlert = Boolean(
+                        !hasAnySafraPlan &&
+                        lastPrevPlan &&
+                        safraStartIso &&
+                        lastPrevHarvestIso &&
+                        lastPrevHarvestIso > safraStartIso
+                      );
 
-                        fieldPlans.forEach((p) => {
-                          const cId = p.ciclo || "sem-ciclo";
-                          const cNome =
-                            p.ciclo_descricao ||
-                            ciclos.find((c) => c.id === p.ciclo)?.descricao ||
-                            "Sem Ciclo Definido";
-                          const existing = groupsMap.get(cId);
-                          if (existing) {
-                            existing.plans.push(p);
-                          } else {
-                            groupsMap.set(cId, {
-                              cicloId: cId,
-                              cicloNome: cNome,
-                              plans: [p],
-                            });
-                          }
-                        });
+                      if (showLateHarvestAlert && lastPrevPlan && selectedSeasonObj) {
+                        const prevCropObj = crops.find((c) => c.id === lastPrevPlan.cultura);
+                        const prevCropName =
+                          lastPrevPlan.cultura_nome || prevCropObj?.descricao || "Cultura";
+                        const prevCropColor =
+                          lastPrevPlan.cultura_cor || prevCropObj?.cor || "#10b981";
 
-                        // Ordena os grupos na ordem natural dos ciclos (1º Ciclo -> 2º Ciclo -> 3º Ciclo)
-                        const cycleGroups = Array.from(groupsMap.values()).sort((a, b) => {
-                          const idxA = ciclos.findIndex((c) => c.id === a.cicloId);
-                          const idxB = ciclos.findIndex((c) => c.id === b.cicloId);
-                          if (idxA !== -1 && idxB !== -1 && idxA !== idxB) {
-                            return idxA - idxB;
-                          }
-                          return a.cicloNome.localeCompare(b.cicloNome, "pt-BR", {
-                            numeric: true,
-                          });
-                        });
-
-                        const cycleThemes = [
-                          {
-                            container: "border-emerald-500/30 bg-emerald-500/[0.03]",
-                            header: "bg-emerald-500/10 border-b border-emerald-500/20",
-                            badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-                            dot: "bg-emerald-500",
-                          },
-                          {
-                            container: "border-blue-500/30 bg-blue-500/[0.03]",
-                            header: "bg-blue-500/10 border-b border-blue-500/20",
-                            badge: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30",
-                            dot: "bg-blue-500",
-                          },
-                          {
-                            container: "border-amber-500/30 bg-amber-500/[0.03]",
-                            header: "bg-amber-500/10 border-b border-amber-500/20",
-                            badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
-                            dot: "bg-amber-500",
-                          },
-                          {
-                            container: "border-purple-500/30 bg-purple-500/[0.03]",
-                            header: "bg-purple-500/10 border-b border-purple-500/20",
-                            badge: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",
-                            dot: "bg-purple-500",
-                          },
-                        ];
-
-                        return cycleGroups.map((group, groupIdx) => {
-                          const theme = cycleThemes[groupIdx % cycleThemes.length]!;
-                          const sortedGroupPlans = [...group.plans].sort((a, b) =>
-                            (a.pivo_talhao_codigo || a.cultura_nome || "").localeCompare(
-                              b.pivo_talhao_codigo || b.cultura_nome || "",
-                              "pt-BR",
-                              { numeric: true }
-                            )
-                          );
-                          const cycleTotalHa = sortedGroupPlans.reduce(
-                            (acc, p) => acc + Number(p.area_planejada_ha || 0),
-                            0
-                          );
-                          const cyclePct =
-                            fieldArea > 0 ? Math.round((cycleTotalHa / fieldArea) * 100) : 100;
-
-                          return (
-                            <div
-                              key={group.cicloId}
-                              className={`rounded-xl border ${theme.container} overflow-hidden shadow-2xs`}
-                            >
-                              {/* Cabeçalho de Separação do Ciclo */}
-                              <div
-                                className={`px-3 py-1.5 ${theme.header} flex flex-wrap items-center justify-between gap-2`}
-                              >
-                                <div className="flex items-center gap-2.5 flex-wrap">
-                                  <Badge
-                                    variant="outline"
-                                    className={`text-xs font-bold px-2.5 py-0.5 gap-1.5 shadow-2xs ${theme.badge}`}
-                                  >
-                                    <span className={`size-2 rounded-full ${theme.dot}`} />
-                                    <Clock className="size-3" />
-                                    {group.cicloNome}
-                                  </Badge>
-
-                                  <span className="text-xs font-medium text-muted-foreground">
-                                    {sortedGroupPlans.length}{" "}
-                                    {sortedGroupPlans.length === 1
-                                      ? "cultura planejada"
-                                      : "culturas planejadas"}
+                        return (
+                          <div className="p-3.5 sm:px-4 rounded-xl border border-amber-500/35 bg-amber-500/10 flex items-center gap-3.5 text-xs">
+                            <AlertTriangle className="size-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-amber-900 dark:text-amber-300">
+                                  Atenção: última cultura no talhão
+                                </span>
+                                <span className="text-amber-800/60 dark:text-amber-400/60 font-bold">·</span>
+                                <div className="inline-flex items-center gap-1.5">
+                                  {prevCropObj?.imagem ? (
+                                    <img
+                                      src={prevCropObj.imagem}
+                                      alt={prevCropName}
+                                      className="size-5 rounded object-cover border border-amber-500/30 shrink-0"
+                                    />
+                                  ) : (
+                                    <span
+                                      className="size-4 rounded grid place-items-center text-white shrink-0"
+                                      style={{ backgroundColor: prevCropColor }}
+                                    >
+                                      <Sprout className="size-2.5" />
+                                    </span>
+                                  )}
+                                  <span className="font-bold text-foreground uppercase">
+                                    {prevCropName}
                                   </span>
                                 </div>
+                                <span className="text-muted-foreground font-medium ml-1">
+                                  Colheita planejada: <strong className="text-foreground font-semibold">{formatDateBR(lastPrevHarvestIso)}</strong>
+                                </span>
+                              </div>
+                              <p className="text-muted-foreground leading-relaxed">
+                                A colheita da cultura anterior ocorre após o início previsto da safra{" "}
+                                <strong className="text-foreground font-semibold">{selectedSeasonObj.nome}</strong>{" "}
+                                ({formatDateBR(safraStartIso)}).
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      }
 
-                                <div className="flex items-center gap-2.5 flex-wrap">
-                                  <div className="flex items-center gap-1.5 text-xs bg-background/80 px-2.5 py-1 rounded-lg border border-border/60">
-                                    <span className="text-muted-foreground">Total no ciclo:</span>
-                                    <strong className="font-mono text-foreground">
-                                      {cycleTotalHa.toFixed(2)} ha
-                                    </strong>
-                                    {fieldArea > 0 && (
-                                      <span
-                                        className={`text-[11px] font-mono font-semibold ${
-                                          Math.abs(cycleTotalHa - fieldArea) <= 0.5
-                                            ? "text-emerald-600 dark:text-emerald-400"
-                                            : "text-amber-600 dark:text-amber-400"
-                                        }`}
-                                      >
-                                        ({cyclePct}% do pivô)
-                                      </span>
-                                    )}
-                                  </div>
+                      return (
+                        <div className="p-3.5 rounded-xl border border-dashed border-border/80 bg-muted/20 flex items-center gap-2 text-xs text-muted-foreground">
+                          <Info className="size-4 text-muted-foreground/60 shrink-0" />
+                          <span>
+                            Nenhuma cultura cadastrada neste pivô ainda. Clique em <strong>+ Adicionar Cultura</strong> para planejar.
+                          </span>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                  <div className="space-y-4">
+                    {(() => {
+                      const fieldArea = Number(field.area_ha || 0);
 
-                                      {canCreate("planejamento") && group.cicloId !== "sem-ciclo" && (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => handleAddDraftRow(field, group.cicloId)}
-                                      className="h-7 px-2 text-[11px] font-semibold gap-1 text-foreground hover:bg-background/80 cursor-pointer"
-                                      title={`Adicionar nova cultura diretamente no ${group.cicloNome}`}
-                                    >
-                                      <Plus className="size-3" />
-                                      + Cultura neste Ciclo
-                                    </Button>
-                                  )}
-                                </div>
+                      // Agrupa as culturas deste pivô por Ciclo
+                      const groupsMap = new Map<
+                        string,
+                        {
+                          cicloId: string;
+                          cicloNome: string;
+                          plans: CropPlan[];
+                        }
+                      >();
+
+                      fieldPlans.forEach((p) => {
+                        const cId = p.ciclo || "sem-ciclo";
+                        const cNome =
+                          p.ciclo_descricao ||
+                          ciclos.find((c) => c.id === p.ciclo)?.descricao ||
+                          "Sem Ciclo Definido";
+                        const existing = groupsMap.get(cId);
+                        if (existing) {
+                          existing.plans.push(p);
+                        } else {
+                          groupsMap.set(cId, {
+                            cicloId: cId,
+                            cicloNome: cNome,
+                            plans: [p],
+                          });
+                        }
+                      });
+
+                      // Ordena os grupos na ordem natural dos ciclos (1º Ciclo -> 2º Ciclo -> 3º Ciclo)
+                      const cycleGroups = Array.from(groupsMap.values()).sort((a, b) => {
+                        const idxA = ciclos.findIndex((c) => c.id === a.cicloId);
+                        const idxB = ciclos.findIndex((c) => c.id === b.cicloId);
+                        if (idxA !== -1 && idxB !== -1 && idxA !== idxB) {
+                          return idxA - idxB;
+                        }
+                        return a.cicloNome.localeCompare(b.cicloNome, "pt-BR", {
+                          numeric: true,
+                        });
+                      });
+
+                      const cycleThemes = [
+                        {
+                          container: "border-emerald-500/30 bg-emerald-500/[0.03]",
+                          header: "bg-emerald-500/10 border-b border-emerald-500/20",
+                          badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+                          dot: "bg-emerald-500",
+                        },
+                        {
+                          container: "border-blue-500/30 bg-blue-500/[0.03]",
+                          header: "bg-blue-500/10 border-b border-blue-500/20",
+                          badge: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30",
+                          dot: "bg-blue-500",
+                        },
+                        {
+                          container: "border-amber-500/30 bg-amber-500/[0.03]",
+                          header: "bg-amber-500/10 border-b border-amber-500/20",
+                          badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
+                          dot: "bg-amber-500",
+                        },
+                        {
+                          container: "border-purple-500/30 bg-purple-500/[0.03]",
+                          header: "bg-purple-500/10 border-b border-purple-500/20",
+                          badge: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",
+                          dot: "bg-purple-500",
+                        },
+                      ];
+
+                      return cycleGroups.map((group, groupIdx) => {
+                        const theme = cycleThemes[groupIdx % cycleThemes.length]!;
+                        const sortedGroupPlans = [...group.plans].sort((a, b) =>
+                          (a.pivo_talhao_codigo || a.cultura_nome || "").localeCompare(
+                            b.pivo_talhao_codigo || b.cultura_nome || "",
+                            "pt-BR",
+                            { numeric: true }
+                          )
+                        );
+                        const cycleTotalHa = sortedGroupPlans.reduce(
+                          (acc, p) => acc + Number(p.area_planejada_ha || 0),
+                          0
+                        );
+                        const cyclePct =
+                          fieldArea > 0 ? Math.round((cycleTotalHa / fieldArea) * 100) : 100;
+
+                        return (
+                          <div
+                            key={group.cicloId}
+                            className={`rounded-xl border ${theme.container} overflow-hidden shadow-2xs`}
+                          >
+                            {/* Cabeçalho de Separação do Ciclo */}
+                            <div
+                              className={`px-3 py-1.5 ${theme.header} flex flex-wrap items-center justify-between gap-2`}
+                            >
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <Badge
+                                  variant="outline"
+                                  className={`text-xs font-bold px-2.5 py-0.5 gap-1.5 shadow-2xs ${theme.badge}`}
+                                >
+                                  <span className={`size-2 rounded-full ${theme.dot}`} />
+                                  <Clock className="size-3" />
+                                  {group.cicloNome}
+                                </Badge>
+
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  {sortedGroupPlans.length}{" "}
+                                  {sortedGroupPlans.length === 1
+                                    ? "cultura planejada"
+                                    : "culturas planejadas"}
+                                </span>
                               </div>
 
-                              {/* Grid de Culturas exclusivas deste Ciclo */}
-                              <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                                {sortedGroupPlans.map((plan) => {
-                                  const cropColor = plan.cultura_cor || "#10b981";
-                                  const planArea = Number(plan.area_planejada_ha || 0);
-                                  const percentOfPivot =
-                                    fieldArea > 0 ? ((planArea / fieldArea) * 100).toFixed(0) : 100;
-
-                                  return (
-                                    <div
-                                      key={plan.id}
-                                      className="p-2.5 rounded-lg border border-border/80 bg-card hover:border-primary/30 transition-all flex flex-col justify-between gap-2 shadow-xs"
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <div className="flex items-center gap-1.5 text-xs bg-background/80 px-2.5 py-1 rounded-lg border border-border/60">
+                                  <span className="text-muted-foreground">Total no ciclo:</span>
+                                  <strong className="font-mono text-foreground">
+                                    {cycleTotalHa.toFixed(2)} ha
+                                  </strong>
+                                  {fieldArea > 0 && (
+                                    <span
+                                      className={`text-[11px] font-mono font-semibold ${Math.abs(cycleTotalHa - fieldArea) <= 0.5
+                                          ? "text-emerald-600 dark:text-emerald-400"
+                                          : "text-amber-600 dark:text-amber-400"
+                                        }`}
                                     >
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="flex items-start gap-2 min-w-0">
-                                          {(() => {
-                                            const cropObj = crops.find((c) => c.id === plan.cultura);
-                                            if (cropObj?.imagem) {
-                                              return (
-                                                <img
-                                                  src={cropObj.imagem}
-                                                  alt={plan.cultura_nome || "Cultura"}
-                                                  className="size-8 rounded-md object-cover border border-border shrink-0 bg-muted shadow-2xs"
-                                                />
-                                              );
-                                            }
+                                      ({cyclePct}% do pivô)
+                                    </span>
+                                  )}
+                                </div>
+
+                                {canCreate("planejamento") && group.cicloId !== "sem-ciclo" && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleAddDraftRow(field, group.cicloId)}
+                                    className="h-7 px-2 text-[11px] font-semibold gap-1 text-foreground hover:bg-background/80 cursor-pointer"
+                                    title={`Adicionar nova cultura diretamente no ${group.cicloNome}`}
+                                  >
+                                    <Plus className="size-3" />
+                                    + Cultura neste Ciclo
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Grid de Culturas exclusivas deste Ciclo */}
+                            <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                              {sortedGroupPlans.map((plan) => {
+                                const cropColor = plan.cultura_cor || "#10b981";
+                                const planArea = Number(plan.area_planejada_ha || 0);
+                                const percentOfPivot =
+                                  fieldArea > 0 ? ((planArea / fieldArea) * 100).toFixed(0) : 100;
+
+                                return (
+                                  <div
+                                    key={plan.id}
+                                    className="p-2.5 rounded-lg border border-border/80 bg-card hover:border-primary/30 transition-all flex flex-col justify-between gap-2 shadow-xs"
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="flex items-start gap-2 min-w-0">
+                                        {(() => {
+                                          const cropObj = crops.find((c) => c.id === plan.cultura);
+                                          if (cropObj?.imagem) {
                                             return (
-                                              <div
-                                                className="size-8 rounded-md grid place-items-center shrink-0 border border-border/80 text-white shadow-2xs"
-                                                style={{ backgroundColor: cropColor }}
-                                              >
-                                                <Sprout className="size-4" />
-                                              </div>
+                                              <img
+                                                src={cropObj.imagem}
+                                                alt={plan.cultura_nome || "Cultura"}
+                                                className="size-8 rounded-md object-cover border border-border shrink-0 bg-muted shadow-2xs"
+                                              />
                                             );
-                                          })()}
-                                          <div className="space-y-0.5">
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                              <span className="font-bold text-sm text-foreground">
-                                                {plan.cultura_nome}
-                                              </span>
-                                              {plan.variedade_descricao && (
-                                                <Badge
-                                                  variant="outline"
-                                                  className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/20"
-                                                >
-                                                  <Dna className="size-2.5 mr-1" />
-                                                  {plan.variedade_descricao}
-                                                </Badge>
-                                              )}
-                                              {(plan.parceiro_nome || plan.parceiro) && (
-                                                <Badge
-                                                  variant="outline"
-                                                  className="text-[10px] font-semibold bg-blue-500/10 text-blue-600 border-blue-500/20 gap-1 py-0.5"
-                                                >
-                                                  {plan.parceiro_logo ? (
-                                                    <img
-                                                      src={plan.parceiro_logo}
-                                                      alt={plan.parceiro_nome || "Parceiro"}
-                                                      className="size-3.5 rounded object-contain"
-                                                    />
-                                                  ) : (
-                                                    <Handshake className="size-3" />
-                                                  )}
-                                                  {plan.parceiro_nome || "Parceiro"}
-                                                </Badge>
-                                              )}
+                                          }
+                                          return (
+                                            <div
+                                              className="size-8 rounded-md grid place-items-center shrink-0 border border-border/80 text-white shadow-2xs"
+                                              style={{ backgroundColor: cropColor }}
+                                            >
+                                              <Sprout className="size-4" />
                                             </div>
-
-                                            <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
-                                              {plan.pivo_talhao_codigo && (
-                                                <Badge
-                                                  variant="outline"
-                                                  className="text-[10px] font-mono font-semibold bg-primary/10 text-primary border-primary/20"
-                                                >
-                                                  <Grid3x3 className="size-2.5 mr-1" />
-                                                  {plan.pivo_talhao_codigo}
-                                                </Badge>
-                                              )}
-                                              <span>
-                                                Plantio: {formatDateBR(plan.data_plantio)} · Colheita: {formatDateBR(plan.data_colheita_prevista)}
-                                              </span>
-                                            </div>
+                                          );
+                                        })()}
+                                        <div className="space-y-0.5">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="font-bold text-sm text-foreground">
+                                              {plan.cultura_nome}
+                                            </span>
+                                            {plan.variedade_descricao && (
+                                              <Badge
+                                                variant="outline"
+                                                className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/20"
+                                              >
+                                                <Dna className="size-2.5 mr-1" />
+                                                {plan.variedade_descricao}
+                                              </Badge>
+                                            )}
+                                            {(plan.parceiro_nome || plan.parceiro) && (
+                                              <Badge
+                                                variant="outline"
+                                                className="text-[10px] font-semibold bg-blue-500/10 text-blue-600 border-blue-500/20 gap-1 py-0.5"
+                                              >
+                                                {plan.parceiro_logo ? (
+                                                  <img
+                                                    src={plan.parceiro_logo}
+                                                    alt={plan.parceiro_nome || "Parceiro"}
+                                                    className="size-3.5 rounded object-contain"
+                                                  />
+                                                ) : (
+                                                  <Handshake className="size-3" />
+                                                )}
+                                                {plan.parceiro_nome || "Parceiro"}
+                                              </Badge>
+                                            )}
                                           </div>
-                                        </div>
 
-                                        {/* Área da Cultura */}
-                                        <div className="text-right shrink-0">
-                                          <div className="font-mono font-bold text-sm text-foreground">
-                                            {planArea.toFixed(2)} ha
-                                          </div>
-                                          <div className="text-[10px] text-muted-foreground">
-                                            {percentOfPivot}% do pivô
+                                          <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
+                                            {plan.pivo_talhao_codigo && (
+                                              <Badge
+                                                variant="outline"
+                                                className="text-[10px] font-mono font-semibold bg-primary/10 text-primary border-primary/20"
+                                              >
+                                                <Grid3x3 className="size-2.5 mr-1" />
+                                                {plan.pivo_talhao_codigo}
+                                              </Badge>
+                                            )}
+                                            <span>
+                                              Plantio: {formatDateBR(plan.data_plantio)} · Colheita: {formatDateBR(plan.data_colheita_prevista)}
+                                            </span>
                                           </div>
                                         </div>
                                       </div>
 
-                                      {/* Barra de Ações da Cultura */}
-                                      <div className="pt-1.5 border-t border-border/40 flex items-center justify-between text-[11px]">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          {(() => {
-                                            const linkedPt = pivotsTalhao.find((item) => item.id === plan.pivo_talhao);
-                                            const hasCustomShape = Boolean(
-                                              linkedPt?.geojson_geometria?.coordinates?.[0] &&
-                                              Array.isArray(linkedPt.geojson_geometria.coordinates[0]) &&
-                                              linkedPt.geojson_geometria.coordinates[0].length >= 3
-                                            );
-                                            return hasCustomShape ? (
-                                              <Badge variant="outline" className="text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 border-emerald-500/30 gap-0.5 py-0 px-1.5">
-                                                <Sparkles className="size-2.5" />
-                                                Shape Próprio
-                                              </Badge>
-                                            ) : null;
-                                          })()}
+                                      {/* Área da Cultura */}
+                                      <div className="text-right shrink-0">
+                                        <div className="font-mono font-bold text-sm text-foreground">
+                                          {planArea.toFixed(2)} ha
                                         </div>
-
-                                        <div className="flex items-center gap-0.5">
-                                          {canEdit("planejamento") && (
-                                            <Button
-                                              type="button"
-                                              size="sm"
-                                              variant="ghost"
-                                              onClick={() => handleOpenInlineAdd(field, plan)}
-                                              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-                                              title="Editar dados desta linha"
-                                            >
-                                              <Edit2 className="size-3 mr-1" />
-                                              Editar
-                                            </Button>
-                                          )}
-
-                                          {canDelete("planejamento") && (
-                                            <Button
-                                              type="button"
-                                              size="sm"
-                                              variant="ghost"
-                                              onClick={() => handleRequestDeletePlan(plan)}
-                                              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
-                                              title="Remover cultura do pivô"
-                                            >
-                                              <Trash2 className="size-3" />
-                                            </Button>
-                                          )}
+                                        <div className="text-[10px] text-muted-foreground">
+                                          {percentOfPivot}% do pivô
                                         </div>
                                       </div>
                                     </div>
-                                  );
-                                })}
-                              </div>
+
+                                    {/* Barra de Ações da Cultura */}
+                                    <div className="pt-1.5 border-t border-border/40 flex items-center justify-between text-[11px]">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        {(() => {
+                                          const linkedPt = pivotsTalhao.find((item) => item.id === plan.pivo_talhao);
+                                          const hasCustomShape = Boolean(
+                                            linkedPt?.geojson_geometria?.coordinates?.[0] &&
+                                            Array.isArray(linkedPt.geojson_geometria.coordinates[0]) &&
+                                            linkedPt.geojson_geometria.coordinates[0].length >= 3
+                                          );
+                                          return hasCustomShape ? (
+                                            <Badge variant="outline" className="text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 border-emerald-500/30 gap-0.5 py-0 px-1.5">
+                                              <Sparkles className="size-2.5" />
+                                              Shape Próprio
+                                            </Badge>
+                                          ) : null;
+                                        })()}
+                                      </div>
+
+                                      <div className="flex items-center gap-0.5">
+                                        {canEdit("planejamento") && (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => handleOpenInlineAdd(field, plan)}
+                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                                            title="Editar dados desta linha"
+                                          >
+                                            <Edit2 className="size-3 mr-1" />
+                                            Editar
+                                          </Button>
+                                        )}
+
+                                        {canDelete("planejamento") && (
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => handleRequestDeletePlan(plan)}
+                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
+                                            title="Remover cultura do pivô"
+                                          >
+                                            <Trash2 className="size-3" />
+                                          </Button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
-                          );
-                        });
-                      })()}
-                    </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
                   )}
                 </div>
               </Card>
@@ -2334,14 +2489,14 @@ export function BatchPivotPlanningView() {
           siblingPlans={
             shapeEditMode === "cycle"
               ? plans.filter((p) => {
-                  if (p.ciclo !== targetPlanForShape.ciclo) return false;
-                  if (p.talhao === targetFieldForShape.id) return true;
-                  if (p.pivo_talhao) {
-                    const pt = pivotsTalhao.find((item) => item.id === p.pivo_talhao);
-                    if (pt?.pivo_fisico === targetFieldForShape.id) return true;
-                  }
-                  return false;
-                })
+                if (p.ciclo !== targetPlanForShape.ciclo) return false;
+                if (p.talhao === targetFieldForShape.id) return true;
+                if (p.pivo_talhao) {
+                  const pt = pivotsTalhao.find((item) => item.id === p.pivo_talhao);
+                  if (pt?.pivo_fisico === targetFieldForShape.id) return true;
+                }
+                return false;
+              })
               : []
           }
           fazendaNome={farms.find((f) => f.id === targetFieldForShape.fazenda)?.nome}
