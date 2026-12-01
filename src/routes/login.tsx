@@ -7,6 +7,7 @@ import {
   Building2,
   HelpCircle,
   Sparkles,
+  Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,10 +19,10 @@ import { api } from "@/services/api";
 export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
-      { title: "Login Microsoft 365 — Cockpit de Pivôs" },
-      { name: "description", content: "Acesso corporativo exclusivo Microsoft 365 ao Cockpit de Pivôs." },
-      { property: "og:title", content: "Login Microsoft 365 — Cockpit de Pivôs" },
-      { property: "og:description", content: "Acesso corporativo exclusivo Microsoft 365 ao Cockpit de Pivôs." },
+      { title: "Login Microsoft 365 — Cockpit Agrícola" },
+      { name: "description", content: "Acesso corporativo exclusivo Microsoft 365 ao Cockpit Agrícola." },
+      { property: "og:title", content: "Login Microsoft 365 — Cockpit Agrícola" },
+      { property: "og:description", content: "Acesso corporativo exclusivo Microsoft 365 ao Cockpit Agrícola." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -173,7 +174,7 @@ function LoginPage() {
             </span>
             <div className="leading-tight">
               <span className="block text-xs font-semibold uppercase tracking-wider lg:text-sm">Gestão agrícola</span>
-              <span className="block text-[11px] text-sidebar-foreground/75">Cockpit de Pivôs</span>
+              <span className="block text-[11px] text-sidebar-foreground/75">Cockpit Agrícola</span>
             </div>
           </div>
 
@@ -182,7 +183,7 @@ function LoginPage() {
               Planejamento · Irrigação · Operação
             </p>
             <h1 className="max-w-64 text-3xl font-semibold leading-tight sm:max-w-none sm:text-4xl lg:text-5xl">
-              Cockpit de Pivôs
+              Cockpit Agrícola
             </h1>
             <p className="mt-4 hidden max-w-sm text-sm leading-relaxed text-sidebar-foreground/90 lg:block lg:text-base">
               Uma visão integrada do campo, do planejamento à operação em tempo real.
@@ -198,7 +199,7 @@ function LoginPage() {
             <BrandIcon className="size-7" />
           </span>
           <p className="mb-2 hidden text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:block">
-            Cockpit de Pivôs — Grupo Farroupilha
+            Cockpit Agrícola — Grupo Farroupilha
           </p>
           <div className="mb-3 flex items-center gap-2 text-xs font-medium text-primary lg:hidden">
             <span className="h-px w-6 bg-primary" />
@@ -288,9 +289,19 @@ function LoginPage() {
         </div>
 
         {/* Rodapé */}
-        <footer className="mt-auto flex items-center justify-center gap-2 pt-4 text-[11px] text-muted-foreground lg:text-xs">
+        <footer className="mt-auto flex flex-wrap items-center justify-center gap-1.5 pt-4 text-center text-[11px] text-muted-foreground lg:text-xs">
           <BrandIcon className="size-3.5 text-primary lg:hidden" />
-          <span>Cockpit de Pivôs — Grupo Farroupilha</span>
+          <span>© {new Date().getFullYear()}. Todos os direitos reservados. - Grupo Farroupilha</span>
+          <a
+            href="https://www.grupofarroupilha.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Acessar site do Grupo Farroupilha"
+            aria-label="Site oficial do Grupo Farroupilha"
+            className="inline-flex items-center justify-center rounded-full p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-primary"
+          >
+            <Globe className="size-3.5" />
+          </a>
         </footer>
       </section>
     </main>
