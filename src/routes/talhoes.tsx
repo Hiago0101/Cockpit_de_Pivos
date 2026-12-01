@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { api, type Farm, type Field, type SyncPimsResponse } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -570,8 +571,29 @@ function TalhoesPage() {
     return matchesCodigo || matchesDescricao || matchesFazendaNome || matchesId || matchesExterno;
   });
 
-  const totalPages = Math.ceil(filteredFields.length / pageSize) || 1;
-  const paginatedFields = filteredFields.slice(
+  const fieldSortAccessors = useMemo(
+    () => ({
+      kml: (f: Field) => f.kml_nome || (f.geojson_geometria ? "1" : ""),
+      fazenda: (f: Field) => {
+        const farmObj = farms.find((fm) => fm.id === f.fazenda);
+        return f.fazenda_nome || farmObj?.nome || "";
+      },
+      codigo: (f: Field) => f.codigo || "",
+      descricao: (f: Field) => f.descricao || f.nome || "",
+      area_ha: (f: Field) => (f.area_ha != null ? Number(f.area_ha) : null),
+    }),
+    [farms]
+  );
+
+  const {
+    sortedItems: sortedFields,
+    sortKey: fieldSortKey,
+    sortDir: fieldSortDir,
+    toggleSort: toggleFieldSort,
+  } = useTableSort(filteredFields, fieldSortAccessors);
+
+  const totalPages = Math.ceil(sortedFields.length / pageSize) || 1;
+  const paginatedFields = sortedFields.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
@@ -771,11 +793,21 @@ function TalhoesPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-5 py-3.5 text-left">Shape / KML</th>
-                    <th className="px-6 py-3.5">Fazenda Vinculada</th>
-                    <th className="px-6 py-3.5">Código do Talhão Físico</th>
-                    <th className="px-6 py-3.5">Descrição</th>
-                    <th className="px-6 py-3.5">Área (ha)</th>
+                    <SortableTh columnKey="kml" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-5 py-3.5 text-left">
+                      Shape / KML
+                    </SortableTh>
+                    <SortableTh columnKey="fazenda" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Fazenda Vinculada
+                    </SortableTh>
+                    <SortableTh columnKey="codigo" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Código do Talhão Físico
+                    </SortableTh>
+                    <SortableTh columnKey="descricao" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Descrição
+                    </SortableTh>
+                    <SortableTh columnKey="area_ha" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Área (ha)
+                    </SortableTh>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>

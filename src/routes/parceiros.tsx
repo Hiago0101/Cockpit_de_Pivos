@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { ColorPickerModal } from "@/components/common/ColorPickerModal";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { api, type Partner, type OraclePartnerCandidate } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -143,11 +144,28 @@ function ParceirosPage() {
     });
   }, [partners, searchTerm]);
 
-  const totalPages = Math.ceil(filteredPartners.length / pageSize) || 1;
+  const partnerSortAccessors = useMemo(
+    () => ({
+      cor: (p: Partner) => p.cor || "#3B82F6",
+      nome: (p: Partner) => p.nome || "",
+      cpf_cnpj: (p: Partner) => p.cpf_cnpj || "",
+      descricao: (p: Partner) => p.descricao || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedPartners,
+    sortKey: partnerSortKey,
+    sortDir: partnerSortDir,
+    toggleSort: togglePartnerSort,
+  } = useTableSort(filteredPartners, partnerSortAccessors);
+
+  const totalPages = Math.ceil(sortedPartners.length / pageSize) || 1;
   const paginatedPartners = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredPartners.slice(start, start + pageSize);
-  }, [filteredPartners, currentPage, pageSize]);
+    return sortedPartners.slice(start, start + pageSize);
+  }, [sortedPartners, currentPage, pageSize]);
 
   const handleOpenCreate = () => {
     setEditingPartner(null);
@@ -283,6 +301,23 @@ function ParceirosPage() {
     });
   }, [oracleCandidates, oracleQueryInput]);
 
+  const oracleSortAccessors = useMemo(
+    () => ({
+      nome: (item: OraclePartnerCandidate) => item.nome || "",
+      cpf_cnpj: (item: OraclePartnerCandidate) => item.cpf_cnpj || "",
+      id_externo: (item: OraclePartnerCandidate) => item.id_externo || "",
+      situacao: (item: OraclePartnerCandidate) => (item.ja_cadastrado ? "Já cadastrado" : "Novo"),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedOracleCandidates,
+    sortKey: oracleSortKey,
+    sortDir: oracleSortDir,
+    toggleSort: toggleOracleSort,
+  } = useTableSort(visibleOracleCandidates, oracleSortAccessors);
+
   const toggleCandidateSelection = (item: OraclePartnerCandidate) => {
     const key = getCandidateKey(item);
     setSelectedOracleKeys((prev) => {
@@ -405,10 +440,18 @@ function ParceirosPage() {
               <thead className="bg-muted/60 border-b border-border/80 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                 <tr>
                   <th className="py-3 px-4 w-16 text-center">Logo</th>
-                  <th className="py-3 px-4 w-32 text-center">Cor</th>
-                  <th className="py-3 px-4">Nome do Parceiro</th>
-                  <th className="py-3 px-4 w-44">CPF / CNPJ</th>
-                  <th className="py-3 px-4">Descrição</th>
+                  <SortableTh columnKey="cor" sortKey={partnerSortKey} sortDir={partnerSortDir} onSort={(k) => { togglePartnerSort(k); setCurrentPage(1); }} align="center" className="py-3 px-4 w-32 text-center">
+                    Cor
+                  </SortableTh>
+                  <SortableTh columnKey="nome" sortKey={partnerSortKey} sortDir={partnerSortDir} onSort={(k) => { togglePartnerSort(k); setCurrentPage(1); }} className="py-3 px-4">
+                    Nome do Parceiro
+                  </SortableTh>
+                  <SortableTh columnKey="cpf_cnpj" sortKey={partnerSortKey} sortDir={partnerSortDir} onSort={(k) => { togglePartnerSort(k); setCurrentPage(1); }} className="py-3 px-4 w-44">
+                    CPF / CNPJ
+                  </SortableTh>
+                  <SortableTh columnKey="descricao" sortKey={partnerSortKey} sortDir={partnerSortDir} onSort={(k) => { togglePartnerSort(k); setCurrentPage(1); }} className="py-3 px-4">
+                    Descrição
+                  </SortableTh>
                   <th className="py-3 px-4 w-24 text-right">Ações</th>
                 </tr>
               </thead>
@@ -627,10 +670,18 @@ function ParceirosPage() {
                           title="Selecionar todos visíveis"
                         />
                       </th>
-                      <th className="py-2.5 px-3">Nome do Parceiro</th>
-                      <th className="py-2.5 px-3 w-40">CPF / CNPJ</th>
-                      <th className="py-2.5 px-3 w-28">ID Externo</th>
-                      <th className="py-2.5 px-3 w-28 text-center">Situação</th>
+                      <SortableTh columnKey="nome" sortKey={oracleSortKey} sortDir={oracleSortDir} onSort={toggleOracleSort} className="py-2.5 px-3">
+                        Nome do Parceiro
+                      </SortableTh>
+                      <SortableTh columnKey="cpf_cnpj" sortKey={oracleSortKey} sortDir={oracleSortDir} onSort={toggleOracleSort} className="py-2.5 px-3 w-40">
+                        CPF / CNPJ
+                      </SortableTh>
+                      <SortableTh columnKey="id_externo" sortKey={oracleSortKey} sortDir={oracleSortDir} onSort={toggleOracleSort} className="py-2.5 px-3 w-28">
+                        ID Externo
+                      </SortableTh>
+                      <SortableTh columnKey="situacao" sortKey={oracleSortKey} sortDir={oracleSortDir} onSort={toggleOracleSort} align="center" className="py-2.5 px-3 w-28 text-center">
+                        Situação
+                      </SortableTh>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
@@ -643,14 +694,14 @@ function ParceirosPage() {
                           </div>
                         </td>
                       </tr>
-                    ) : visibleOracleCandidates.length === 0 ? (
+                    ) : sortedOracleCandidates.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-12 text-center text-muted-foreground">
                           Nenhum registro encontrado para o filtro informado.
                         </td>
                       </tr>
                     ) : (
-                      visibleOracleCandidates.map((item) => {
+                      sortedOracleCandidates.map((item) => {
                         const key = getCandidateKey(item);
                         const isSelected = selectedOracleKeys.has(key);
                         return (

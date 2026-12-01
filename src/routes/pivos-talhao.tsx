@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import {
   api,
   type Farm,
@@ -661,8 +662,37 @@ function PivosTalhaoPage() {
     return matchesCodigo || matchesDescricao || matchesPivoFisico || matchesCiclo || matchesFazenda;
   });
 
-  const totalPages = Math.ceil(filteredItems.length / pageSize) || 1;
-  const paginatedItems = filteredItems.slice(
+  const pivoTalhaoSortAccessors = useMemo(
+    () => ({
+      shape: (it: PivotTalhao) => (it.geojson_geometria ? 1 : 0),
+      fazenda: (it: PivotTalhao) => {
+        const farmObj = farms.find((f) => f.id === it.fazenda);
+        return it.fazenda_nome || farmObj?.nome || "";
+      },
+      ciclo: (it: PivotTalhao) => {
+        const cicloObj = ciclos.find((c) => c.id === it.ciclo);
+        return it.ciclo_descricao || cicloObj?.descricao || "";
+      },
+      codigo: (it: PivotTalhao) => it.codigo || "",
+      descricao: (it: PivotTalhao) => it.descricao || it.nome || "",
+      pivo_fisico: (it: PivotTalhao) => {
+        const pivotObj = physicalPivots.find((p) => p.id === it.pivo_fisico);
+        return it.pivo_fisico_codigo || pivotObj?.codigo || "";
+      },
+      area_ha: (it: PivotTalhao) => (it.area_ha != null ? Number(it.area_ha) : null),
+    }),
+    [farms, ciclos, physicalPivots]
+  );
+
+  const {
+    sortedItems: sortedItems,
+    sortKey: itemSortKey,
+    sortDir: itemSortDir,
+    toggleSort: toggleItemSort,
+  } = useTableSort(filteredItems, pivoTalhaoSortAccessors);
+
+  const totalPages = Math.ceil(sortedItems.length / pageSize) || 1;
+  const paginatedItems = sortedItems.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
@@ -961,13 +991,27 @@ function PivosTalhaoPage() {
                 <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-5 py-3.5 text-left w-20">Shape</th>
-                    <th className="px-6 py-3.5">Fazenda Vinculada</th>
-                    <th className="px-6 py-3.5">Ciclo</th>
-                    <th className="px-6 py-3.5">Talhão</th>
-                    <th className="px-6 py-3.5">Descrição</th>
-                    <th className="px-6 py-3.5">Talhão Físico Vinculado</th>
-                    <th className="px-6 py-3.5">Área (ha)</th>
+                    <SortableTh columnKey="shape" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-5 py-3.5 text-left w-20">
+                      Shape
+                    </SortableTh>
+                    <SortableTh columnKey="fazenda" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Fazenda Vinculada
+                    </SortableTh>
+                    <SortableTh columnKey="ciclo" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Ciclo
+                    </SortableTh>
+                    <SortableTh columnKey="codigo" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Talhão
+                    </SortableTh>
+                    <SortableTh columnKey="descricao" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Descrição
+                    </SortableTh>
+                    <SortableTh columnKey="pivo_fisico" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Talhão Físico Vinculado
+                    </SortableTh>
+                    <SortableTh columnKey="area_ha" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Área (ha)
+                    </SortableTh>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>

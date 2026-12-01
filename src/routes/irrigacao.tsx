@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { Droplets, Plus, Play, Square, RefreshCw, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -86,6 +87,46 @@ function IrrigacaoPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const pivotSortAccessors = useMemo(
+    () => ({
+      codigo: (p: Pivot) => p.codigo || "",
+      nome: (p: Pivot) => p.nome || "",
+      fazenda: (p: Pivot) => p.fazenda_nome || "",
+      status: (p: Pivot) => p.status_display || p.status_operacional || "",
+      velocidade: (p: Pivot) => Number(p.percentimetro_atual ?? 0),
+      lamina: (p: Pivot) => Number(p.lamina_atual_mm ?? 0),
+      area: (p: Pivot) => Number(p.area_irrigada_ha ?? 0),
+      vazao: (p: Pivot) => Number(p.vazao_nominal_m3h ?? 0),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedPivots,
+    sortKey: pivotSortKey,
+    sortDir: pivotSortDir,
+    toggleSort: togglePivotSort,
+  } = useTableSort(pivots, pivotSortAccessors);
+
+  const irrigationSortAccessors = useMemo(
+    () => ({
+      pivo_codigo: (item: IrrigationRecord) => item.pivo_codigo || "",
+      inicio_em: (item: IrrigationRecord) => item.inicio_em || "",
+      lamina: (item: IrrigationRecord) => Number(item.lamina_aplicada_mm ?? 0),
+      percentimetro: (item: IrrigationRecord) => Number(item.percentimetro ?? 0),
+      origem: (item: IrrigationRecord) => item.origem || "",
+      observacoes: (item: IrrigationRecord) => item.observacoes || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedIrrigations,
+    sortKey: irrigationSortKey,
+    sortDir: irrigationSortDir,
+    toggleSort: toggleIrrigationSort,
+  } = useTableSort(irrigations, irrigationSortAccessors);
 
   const handleCreatePivot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -384,18 +425,34 @@ function IrrigacaoPage() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th className="pb-3 font-semibold">Código</th>
-                    <th className="pb-3 font-semibold">Nome</th>
-                    <th className="pb-3 font-semibold">Fazenda</th>
-                    <th className="pb-3 font-semibold">Status</th>
-                    <th className="pb-3 font-semibold text-right">Velocidade</th>
-                    <th className="pb-3 font-semibold text-right">Lâmina (mm)</th>
-                    <th className="pb-3 font-semibold text-right">Área (ha)</th>
-                    <th className="pb-3 font-semibold text-right">Vazão (m³/h)</th>
+                    <SortableTh columnKey="codigo" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} className="pb-3 font-semibold">
+                      Código
+                    </SortableTh>
+                    <SortableTh columnKey="nome" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} className="pb-3 font-semibold">
+                      Nome
+                    </SortableTh>
+                    <SortableTh columnKey="fazenda" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} className="pb-3 font-semibold">
+                      Fazenda
+                    </SortableTh>
+                    <SortableTh columnKey="status" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} className="pb-3 font-semibold">
+                      Status
+                    </SortableTh>
+                    <SortableTh columnKey="velocidade" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} align="right" className="pb-3 font-semibold text-right">
+                      Velocidade
+                    </SortableTh>
+                    <SortableTh columnKey="lamina" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} align="right" className="pb-3 font-semibold text-right">
+                      Lâmina (mm)
+                    </SortableTh>
+                    <SortableTh columnKey="area" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} align="right" className="pb-3 font-semibold text-right">
+                      Área (ha)
+                    </SortableTh>
+                    <SortableTh columnKey="vazao" sortKey={pivotSortKey} sortDir={pivotSortDir} onSort={togglePivotSort} align="right" className="pb-3 font-semibold text-right">
+                      Vazão (m³/h)
+                    </SortableTh>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {pivots.map((p) => (
+                  {sortedPivots.map((p) => (
                     <tr key={p.id} className="hover:bg-muted/30">
                       <td className="py-3 font-mono font-bold text-primary">{p.codigo}</td>
                       <td className="py-3 font-medium text-foreground">{p.nome}</td>
@@ -435,16 +492,28 @@ function IrrigacaoPage() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs text-muted-foreground">
-                      <th className="pb-3 font-semibold">Pivô</th>
-                      <th className="pb-3 font-semibold">Início</th>
-                      <th className="pb-3 font-semibold">Lâmina Aplicada</th>
-                      <th className="pb-3 font-semibold">Percentímetro</th>
-                      <th className="pb-3 font-semibold">Origem</th>
-                      <th className="pb-3 font-semibold">Observações</th>
+                      <SortableTh columnKey="pivo_codigo" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Pivô
+                      </SortableTh>
+                      <SortableTh columnKey="inicio_em" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Início
+                      </SortableTh>
+                      <SortableTh columnKey="lamina" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Lâmina Aplicada
+                      </SortableTh>
+                      <SortableTh columnKey="percentimetro" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Percentímetro
+                      </SortableTh>
+                      <SortableTh columnKey="origem" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Origem
+                      </SortableTh>
+                      <SortableTh columnKey="observacoes" sortKey={irrigationSortKey} sortDir={irrigationSortDir} onSort={toggleIrrigationSort} className="pb-3 font-semibold">
+                        Observações
+                      </SortableTh>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {irrigations.map((item) => (
+                    {sortedIrrigations.map((item) => (
                       <tr key={item.id} className="hover:bg-muted/30">
                         <td className="py-3 font-mono font-bold text-primary">{item.pivo_codigo}</td>
                         <td className="py-3 text-muted-foreground">

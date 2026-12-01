@@ -1,5 +1,6 @@
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
-import { useState, useEffect } from "react";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Building2,
@@ -323,8 +324,23 @@ function FazendasPage() {
     return matchesNome || matchesFilial || matchesId || matchesExterno;
   });
 
-  const totalPages = Math.ceil(filteredFarms.length / pageSize) || 1;
-  const paginatedFarms = filteredFarms.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const farmSortAccessors = useMemo(
+    () => ({
+      filial: (f: Farm) => f.filial || f.codigo || "",
+      nome: (f: Farm) => f.nome || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedFarms,
+    sortKey: farmSortKey,
+    sortDir: farmSortDir,
+    toggleSort: toggleFarmSort,
+  } = useTableSort(filteredFarms, farmSortAccessors);
+
+  const totalPages = Math.ceil(sortedFarms.length / pageSize) || 1;
+  const paginatedFarms = sortedFarms.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const handleExecuteSyncFazendasOracle = async () => {
     setIsSyncing(true);
@@ -487,8 +503,12 @@ function FazendasPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                     <tr>
-                      <th className="px-6 py-3.5">Filial</th>
-                      <th className="px-6 py-3.5">Nome Fazenda</th>
+                      <SortableTh columnKey="filial" sortKey={farmSortKey} sortDir={farmSortDir} onSort={(k) => { toggleFarmSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Filial
+                      </SortableTh>
+                      <SortableTh columnKey="nome" sortKey={farmSortKey} sortDir={farmSortDir} onSort={(k) => { toggleFarmSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Nome Fazenda
+                      </SortableTh>
                       <th className="px-6 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>

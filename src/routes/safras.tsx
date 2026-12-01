@@ -1,5 +1,6 @@
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
-import { useState, useEffect } from "react";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Calendar,
@@ -306,8 +307,24 @@ function SafrasPage() {
     return matchesNome || matchesDescricao || matchesExterno || matchesId;
   });
 
-  const totalPages = Math.ceil(filteredSeasons.length / pageSize) || 1;
-  const paginatedSeasons = filteredSeasons.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const seasonSortAccessors = useMemo(
+    () => ({
+      nome: (s: Season) => s.nome || "",
+      descricao: (s: Season) => s.descricao || "",
+      periodo: (s: Season) => s.data_inicio || s.data_fim || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedSeasons,
+    sortKey: seasonSortKey,
+    sortDir: seasonSortDir,
+    toggleSort: toggleSeasonSort,
+  } = useTableSort(filteredSeasons, seasonSortAccessors);
+
+  const totalPages = Math.ceil(sortedSeasons.length / pageSize) || 1;
+  const paginatedSeasons = sortedSeasons.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -449,9 +466,15 @@ function SafrasPage() {
                 <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-6 py-3.5">Safra</th>
-                    <th className="px-6 py-3.5">Descrição</th>
-                    <th className="px-6 py-3.5">Período</th>
+                    <SortableTh columnKey="nome" sortKey={seasonSortKey} sortDir={seasonSortDir} onSort={(k) => { toggleSeasonSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Safra
+                    </SortableTh>
+                    <SortableTh columnKey="descricao" sortKey={seasonSortKey} sortDir={seasonSortDir} onSort={(k) => { toggleSeasonSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Descrição
+                    </SortableTh>
+                    <SortableTh columnKey="periodo" sortKey={seasonSortKey} sortDir={seasonSortDir} onSort={(k) => { toggleSeasonSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Período
+                    </SortableTh>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>

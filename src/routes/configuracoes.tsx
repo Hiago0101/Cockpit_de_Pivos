@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ColorPickerModal } from "@/components/common/ColorPickerModal";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1574,6 +1575,106 @@ function ConfiguracoesPage() {
     });
   }, [logsAcessos, logAccAcao, logAccUsuario, logAccDataInicio, logAccDataFim, logAccSearch]);
 
+  // Ordenação das tabelas de Configurações (Usuários, Grupos, Logs de Alterações e Logs de Acesso)
+  const userSortAccessors = useMemo(
+    () => ({
+      colaborador: (u: UserData) =>
+        `${u.first_name ? `${u.first_name} ${u.last_name || ""}` : u.username} ${u.email || ""}`.trim(),
+      grupo: (u: UserData) => u.profile?.grupo?.nome || "Sem Grupo",
+      cargo_depto: (u: UserData) =>
+        `${u.profile?.cargo || ""} ${u.profile?.departamento || ""}`.trim(),
+      fazendas: (u: UserData) => {
+        const isGrpAdmin = Boolean(u.is_superuser || u.profile?.grupo?.is_admin_padrao);
+        if (isGrpAdmin) return 999999;
+        return Number((u.profile as any)?.fazendas_ids?.length || u.profile?.fazendas?.length || 0);
+      },
+      status: (u: UserData) => (u.is_active && (u.profile?.ativo ?? true) ? "Ativo" : "Bloqueado"),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedUsers,
+    sortKey: userSortKey,
+    sortDir: userSortDir,
+    toggleSort: toggleUserSort,
+  } = useTableSort(filteredUsers, userSortAccessors);
+
+  const grupoSortAccessors = useMemo(
+    () => ({
+      cor: (g: GrupoPermissao) => g.cor || (g.is_admin_padrao ? "#10B981" : "#3B82F6"),
+      nome: (g: GrupoPermissao) => g.nome || "",
+      descricao: (g: GrupoPermissao) => g.descricao || "",
+      colaboradores: (g: GrupoPermissao) => Number(g.usuarios_count || 0),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedGrupos,
+    sortKey: grupoSortKey,
+    sortDir: grupoSortDir,
+    toggleSort: toggleGrupoSort,
+  } = useTableSort(grupos, grupoSortAccessors);
+
+  const logAltSortAccessors = useMemo(
+    () => ({
+      data_hora: (entry: AuditLogEntry) => entry.criado_em || "",
+      usuario: (entry: AuditLogEntry) => {
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        return `${nome} ${email}`.trim();
+      },
+      modulo: (entry: AuditLogEntry) => entry.tabela_display || entry.tabela || "",
+      acao: (entry: AuditLogEntry) => entry.acao_display || entry.acao || "",
+      registro: (entry: AuditLogEntry) => getRegistroNomeFromLog(entry) || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedLogsAlteracoes,
+    sortKey: logAltSortKey,
+    sortDir: logAltSortDir,
+    toggleSort: toggleLogAltSort,
+  } = useTableSort(filteredLogsAlteracoes, logAltSortAccessors);
+
+  const logAccSortAccessors = useMemo(
+    () => ({
+      data_hora: (entry: AuditLogEntry) => entry.criado_em || "",
+      colaborador: (entry: AuditLogEntry) => {
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        return `${nome} ${email}`.trim();
+      },
+      evento: (entry: AuditLogEntry) => entry.acao_display || entry.acao || "",
+      metodo: (entry: AuditLogEntry) => {
+        const det = entry.detalhes || {};
+        const isLogout = entry.acao === "LOGOUT";
+        const isAzure = entry.acao === "LOGIN_AZURE_365";
+        return String(
+          det.metodo ||
+            (isAzure
+              ? "Microsoft 365 (SSO)"
+              : isLogout
+                ? "Encerramento de Sessão"
+                : "Credenciais Locais")
+        );
+      },
+      ip: (entry: AuditLogEntry) => getIpFromLog(entry) || "",
+      dispositivo: (entry: AuditLogEntry) =>
+        String(entry.detalhes?.dispositivo || entry.detalhes?.user_agent || ""),
+      status_obs: (entry: AuditLogEntry) =>
+        String(entry.detalhes?.motivo || entry.detalhes?.status_acesso || "SUCESSO"),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedLogsAcessos,
+    sortKey: logAccSortKey,
+    sortDir: logAccSortDir,
+    toggleSort: toggleLogAccSort,
+  } = useTableSort(filteredLogsAcessos, logAccSortAccessors);
+
   const handleExportLogsAlteracoesCsv = () => {
     if (filteredLogsAlteracoes.length === 0) {
       toast.warning("Não há registros de alterações para exportar com os filtros atuais.");
@@ -1843,16 +1944,26 @@ function ConfiguracoesPage() {
                       <table className="w-full text-left text-xs min-w-[760px]">
                         <thead className="bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
                           <tr>
-                            <th className="py-3 px-4">Colaborador / E-mail</th>
-                            <th className="py-3 px-4">Grupo de Permissões</th>
-                            <th className="py-3 px-4">Cargo / Depto</th>
-                            <th className="py-3 px-4">Fazendas</th>
-                            <th className="py-3 px-4 text-center">Status</th>
+                            <SortableTh columnKey="colaborador" sortKey={userSortKey} sortDir={userSortDir} onSort={toggleUserSort} className="py-3 px-4">
+                              Colaborador / E-mail
+                            </SortableTh>
+                            <SortableTh columnKey="grupo" sortKey={userSortKey} sortDir={userSortDir} onSort={toggleUserSort} className="py-3 px-4">
+                              Grupo de Permissões
+                            </SortableTh>
+                            <SortableTh columnKey="cargo_depto" sortKey={userSortKey} sortDir={userSortDir} onSort={toggleUserSort} className="py-3 px-4">
+                              Cargo / Depto
+                            </SortableTh>
+                            <SortableTh columnKey="fazendas" sortKey={userSortKey} sortDir={userSortDir} onSort={toggleUserSort} className="py-3 px-4">
+                              Fazendas
+                            </SortableTh>
+                            <SortableTh columnKey="status" sortKey={userSortKey} sortDir={userSortDir} onSort={toggleUserSort} align="center" className="py-3 px-4 text-center">
+                              Status
+                            </SortableTh>
                             <th className="py-3 px-4 text-right">Ações</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                          {filteredUsers.map((u) => {
+                          {sortedUsers.map((u) => {
                             const grupoName = u.profile?.grupo?.nome || "Sem Grupo";
                             const matchedGrupo = u.profile?.grupo?.id
                               ? grupos.find((g) => g.id === u.profile?.grupo?.id)
@@ -1997,22 +2108,30 @@ function ConfiguracoesPage() {
                 <table className="w-full text-xs text-left min-w-[680px]">
                   <thead className="bg-muted/60 border-b border-border/80 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                     <tr>
-                      <th className="py-3 px-4 w-32 text-center">Cor</th>
-                      <th className="py-3 px-4 w-72">Nome do Grupo</th>
-                      <th className="py-3 px-4">Descrição</th>
-                      <th className="py-3 px-4 w-44 text-center">Colaboradores</th>
+                      <SortableTh columnKey="cor" sortKey={grupoSortKey} sortDir={grupoSortDir} onSort={toggleGrupoSort} align="center" className="py-3 px-4 w-32 text-center">
+                        Cor
+                      </SortableTh>
+                      <SortableTh columnKey="nome" sortKey={grupoSortKey} sortDir={grupoSortDir} onSort={toggleGrupoSort} className="py-3 px-4 w-72">
+                        Nome do Grupo
+                      </SortableTh>
+                      <SortableTh columnKey="descricao" sortKey={grupoSortKey} sortDir={grupoSortDir} onSort={toggleGrupoSort} className="py-3 px-4">
+                        Descrição
+                      </SortableTh>
+                      <SortableTh columnKey="colaboradores" sortKey={grupoSortKey} sortDir={grupoSortDir} onSort={toggleGrupoSort} align="center" className="py-3 px-4 w-44 text-center">
+                        Colaboradores
+                      </SortableTh>
                       <th className="py-3 px-4 w-48 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {grupos.length === 0 ? (
+                    {sortedGrupos.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-12 text-center text-muted-foreground">
                           Nenhum grupo de permissões cadastrado.
                         </td>
                       </tr>
                     ) : (
-                      grupos.map((g) => {
+                      sortedGrupos.map((g) => {
                         const gColor = g.cor || (g.is_admin_padrao ? "#10B981" : "#3B82F6");
                         return (
                         <tr
@@ -2813,16 +2932,26 @@ function ConfiguracoesPage() {
                   <table className="w-full text-left text-xs min-w-[980px]">
                     <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
                       <tr>
-                        <th className="py-3 px-4 w-36 whitespace-nowrap">Data / Hora</th>
-                        <th className="py-3 px-4 w-48">Usuário</th>
-                        <th className="py-3 px-4 w-36">Módulo</th>
-                        <th className="py-3 px-4 w-28 text-center">Ação</th>
-                        <th className="py-3 px-4 min-w-[300px]">Registro & O que foi alterado (De &rarr; Para)</th>
+                        <SortableTh columnKey="data_hora" sortKey={logAltSortKey} sortDir={logAltSortDir} onSort={toggleLogAltSort} className="py-3 px-4 w-36 whitespace-nowrap">
+                          Data / Hora
+                        </SortableTh>
+                        <SortableTh columnKey="usuario" sortKey={logAltSortKey} sortDir={logAltSortDir} onSort={toggleLogAltSort} className="py-3 px-4 w-48">
+                          Usuário
+                        </SortableTh>
+                        <SortableTh columnKey="modulo" sortKey={logAltSortKey} sortDir={logAltSortDir} onSort={toggleLogAltSort} className="py-3 px-4 w-36">
+                          Módulo
+                        </SortableTh>
+                        <SortableTh columnKey="acao" sortKey={logAltSortKey} sortDir={logAltSortDir} onSort={toggleLogAltSort} align="center" className="py-3 px-4 w-28 text-center">
+                          Ação
+                        </SortableTh>
+                        <SortableTh columnKey="registro" sortKey={logAltSortKey} sortDir={logAltSortDir} onSort={toggleLogAltSort} className="py-3 px-4 min-w-[300px]">
+                          Registro & O que foi alterado (De &rarr; Para)
+                        </SortableTh>
                         <th className="py-3 px-4 w-36 text-right whitespace-nowrap">Detalhes</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
-                      {filteredLogsAlteracoes.map((entry) => {
+                      {sortedLogsAlteracoes.map((entry) => {
                         const { nome, email } = getUsuarioLabelFromLog(entry);
                         const regNome = getRegistroNomeFromLog(entry);
                         const altList = extractAlteracoesFromLog(entry);
@@ -3144,17 +3273,31 @@ function ConfiguracoesPage() {
                   <table className="w-full text-left text-xs min-w-[960px]">
                     <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
                       <tr>
-                        <th className="py-3 px-4 w-40 whitespace-nowrap">Data / Hora</th>
-                        <th className="py-3 px-4 w-52">Colaborador / E-mail</th>
-                        <th className="py-3 px-4 w-36 text-center whitespace-nowrap">Evento de Acesso</th>
-                        <th className="py-3 px-4 w-36 whitespace-nowrap">Método</th>
-                        <th className="py-3 px-4 w-32 whitespace-nowrap">Endereço IP</th>
-                        <th className="py-3 px-4 min-w-[180px]">Navegador / Dispositivo</th>
-                        <th className="py-3 px-4 min-w-[160px]">Status / Observação</th>
+                        <SortableTh columnKey="data_hora" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 w-40 whitespace-nowrap">
+                          Data / Hora
+                        </SortableTh>
+                        <SortableTh columnKey="colaborador" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 w-52">
+                          Colaborador / E-mail
+                        </SortableTh>
+                        <SortableTh columnKey="evento" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} align="center" className="py-3 px-4 w-36 text-center whitespace-nowrap">
+                          Evento de Acesso
+                        </SortableTh>
+                        <SortableTh columnKey="metodo" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 w-36 whitespace-nowrap">
+                          Método
+                        </SortableTh>
+                        <SortableTh columnKey="ip" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 w-32 whitespace-nowrap">
+                          Endereço IP
+                        </SortableTh>
+                        <SortableTh columnKey="dispositivo" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 min-w-[180px]">
+                          Navegador / Dispositivo
+                        </SortableTh>
+                        <SortableTh columnKey="status_obs" sortKey={logAccSortKey} sortDir={logAccSortDir} onSort={toggleLogAccSort} className="py-3 px-4 min-w-[160px]">
+                          Status / Observação
+                        </SortableTh>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
-                      {filteredLogsAcessos.map((entry) => {
+                      {sortedLogsAcessos.map((entry) => {
                         const { nome, email } = getUsuarioLabelFromLog(entry);
                         const det = entry.detalhes || {};
                         const isDenied =
