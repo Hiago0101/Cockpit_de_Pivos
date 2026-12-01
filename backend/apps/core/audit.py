@@ -344,7 +344,11 @@ class JustificativaObrigatoriaError(APIException):
 
 def obter_config_justificativa() -> Dict[str, Any]:
     """Lê a configuração global de justificativa obrigatória em ParametroSistema."""
-    default_cfg = {"habilitado": False, "modulos": {}}
+    default_cfg = {
+        "habilitado": False,
+        "modulos": {},
+        "somente_com_conteudo_anterior": {},
+    }
     try:
         param = ParametroSistema.objects.filter(chave=JUSTIFICATIVA_PARAM_KEY).first()
         if not param or not param.valor:
@@ -361,7 +365,26 @@ def obter_config_justificativa() -> Dict[str, Any]:
                     campos_limpos = [str(c).strip() for c in v if str(c).strip()]
                     if campos_limpos:
                         modulos_clean[str(k)] = list(dict.fromkeys(campos_limpos))
-        return {"habilitado": habilitado, "modulos": modulos_clean}
+
+        raw_somente = parsed.get("somente_com_conteudo_anterior") or {}
+        somente_clean: Dict[str, List[str]] = {}
+        if isinstance(raw_somente, dict):
+            for k, v in raw_somente.items():
+                if isinstance(v, list):
+                    ativos_modulo = set(modulos_clean.get(str(k), []))
+                    campos_limpos = [
+                        str(c).strip()
+                        for c in v
+                        if str(c).strip() and str(c).strip() in ativos_modulo
+                    ]
+                    if campos_limpos:
+                        somente_clean[str(k)] = list(dict.fromkeys(campos_limpos))
+
+        return {
+            "habilitado": habilitado,
+            "modulos": modulos_clean,
+            "somente_com_conteudo_anterior": somente_clean,
+        }
     except Exception:
         return default_cfg
 
@@ -369,6 +392,7 @@ def obter_config_justificativa() -> Dict[str, Any]:
 def salvar_config_justificativa(
     habilitado: bool,
     modulos: Dict[str, List[str]],
+    somente_com_conteudo_anterior: Optional[Dict[str, List[str]]] = None,
     usuario=None,
 ) -> Dict[str, Any]:
     """Persiste a configuração de justificativa obrigatória em ParametroSistema."""
@@ -385,12 +409,22 @@ def salvar_config_justificativa(
                 if filtered:
                     modulos_clean[tabela] = list(dict.fromkeys(filtered))
 
+    somente_clean: Dict[str, List[str]] = {}
+    if isinstance(somente_com_conteudo_anterior, dict):
+        for tabela, campos in somente_com_conteudo_anterior.items():
+            if tabela in modulos_clean and isinstance(campos, list):
+                ativos_set = set(modulos_clean[tabela])
+                filtered = [str(c) for c in campos if str(c) in ativos_set]
+                if filtered:
+                    somente_clean[tabela] = list(dict.fromkeys(filtered))
+
     payload = {
         "habilitado": bool(habilitado),
         "modulos": modulos_clean,
+        "somente_com_conteudo_anterior": somente_clean,
     }
 
-    param, _ = ParametroSistema.objects.update_or_create(
+    ParametroSistema.objects.update_or_create(
         chave=JUSTIFICATIVA_PARAM_KEY,
         defaults={
             "nome": "Justificativa Obrigatória em Alterações",
@@ -431,6 +465,14 @@ def extrair_justificativa_request(request) -> str:
     return ""
 
 
+def _tem_conteudo_anterior(valor_de: Any) -> bool:
+    """Retorna True se o campo possuía algum conteúdo preenchido antes da alteração."""
+    if valor_de is None:
+        return False
+    texto = str(valor_de).strip()
+    return texto not in ("", "Vazio", "—", "-", "None", "null")
+
+
 def validar_justificativa_alteracao(
     request,
     tabela: str,
@@ -456,7 +498,19 @@ def validar_justificativa_alteracao(
     if not campos_monitorados:
         return (justificativa or None, [])
 
-    campos_exigidos = [a for a in alteracoes if a.get("campo") in campos_monitorados]
+    campos_somente_com_conteudo = set(
+        (cfg.get("somente_com_conteudo_anterior") or {}).get(tabela, [])
+    )
+
+    campos_exigidos = []
+    for a in alteracoes:
+        campo_nome = a.get("campo")
+        if campo_nome not in campos_monitorados:
+            continue
+        if campo_nome in campos_somente_com_conteudo and not _tem_conteudo_anterior(a.get("de")):
+            continue
+        campos_exigidos.append(a)
+
     if not campos_exigidos:
         return (justificativa or None, [])
 

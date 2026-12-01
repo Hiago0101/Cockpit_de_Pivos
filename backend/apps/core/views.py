@@ -41,7 +41,7 @@ from .integracoes import (
     mapear_item_payload,
     extrair_lista_do_payload,
 )
-from .permissions import IsAdminOrManager, IsAdminUserOnly
+from .permissions import IsAdminOrManager, IsAdminUserOnly, is_user_admin
 from .azure_ad import (
     lookup_azure_user,
     validate_user_access_token_with_graph,
@@ -857,6 +857,7 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({
                 "habilitado": cfg["habilitado"],
                 "modulos": cfg["modulos"],
+                "somente_com_conteudo_anterior": cfg.get("somente_com_conteudo_anterior", {}),
                 "catalogo": JUSTIFICATIVA_MODULOS_CATALOGO,
             })
 
@@ -869,7 +870,13 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         anterior = obter_config_justificativa()
         habilitado = bool(request.data.get("habilitado", False))
         modulos = request.data.get("modulos") or {}
-        salvo = salvar_config_justificativa(habilitado, modulos, usuario=request.user)
+        somente_com_conteudo_anterior = request.data.get("somente_com_conteudo_anterior") or {}
+        salvo = salvar_config_justificativa(
+            habilitado,
+            modulos,
+            somente_com_conteudo_anterior=somente_com_conteudo_anterior,
+            usuario=request.user,
+        )
 
         total_campos = sum(len(v) for v in salvo["modulos"].values())
         registrar_log(
@@ -887,6 +894,7 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({
             "habilitado": salvo["habilitado"],
             "modulos": salvo["modulos"],
+            "somente_com_conteudo_anterior": salvo.get("somente_com_conteudo_anterior", {}),
             "catalogo": JUSTIFICATIVA_MODULOS_CATALOGO,
         })
 

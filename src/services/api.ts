@@ -505,6 +505,7 @@ export interface AuditJustificationModuleCatalog {
 export interface AuditJustificationConfig {
   habilitado: boolean;
   modulos: Record<string, string[]>;
+  somente_com_conteudo_anterior?: Record<string, string[]>;
   catalogo: AuditJustificationModuleCatalog[];
 }
 
@@ -1283,6 +1284,7 @@ export const api = {
   saveAuditJustificationRules: (payload: {
     habilitado: boolean;
     modulos: Record<string, string[]>;
+    somente_com_conteudo_anterior?: Record<string, string[]>;
   }): Promise<AuditJustificationConfig> =>
     request<AuditJustificationConfig>("/core/audit-logs/regras-justificativa/", {
       method: "PUT",
