@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -13,10 +13,26 @@ import { Badge } from "@/components/ui/badge";
 import { CloudDownload, Search, RefreshCw, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
+import {
+  SortableTh,
+  useTableSort,
+  type SortableValue,
+} from "@/components/common/SortableTableHeader";
+
+function extractTextFromNode(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractTextFromNode).join(" ").trim();
+  if (React.isValidElement(node)) {
+    return extractTextFromNode((node.props as any)?.children);
+  }
+  return "";
+}
 
 export interface SyncColumnDef {
   header: string;
   accessor: (item: any) => React.ReactNode;
+  sortValue?: (item: any) => SortableValue;
   className?: string;
   width?: string;
 }
@@ -77,6 +93,24 @@ export function SincronizacaoModal({
       return values.includes(q);
     });
   }, [candidates, queryInput]);
+
+  const syncSortAccessors = useMemo(() => {
+    const map: Record<string, (item: any) => SortableValue> = {
+      situacao: (item: any) => (item?.["ja_cadastrado"] ? "Já cadastrado" : "Novo"),
+    };
+    colunas.forEach((col, idx) => {
+      map[`col_${idx}`] = (item: any) =>
+        col.sortValue ? col.sortValue(item) : extractTextFromNode(col.accessor(item));
+    });
+    return map;
+  }, [colunas]);
+
+  const {
+    sortedItems: sortedCandidates,
+    sortKey: syncSortKey,
+    sortDir: syncSortDir,
+    toggleSort: toggleSyncSort,
+  } = useTableSort(visibleCandidates, syncSortAccessors);
 
   const toggleSelection = (item: any) => {
     const key = getKey(item);
@@ -245,14 +279,27 @@ export function SincronizacaoModal({
                       />
                     </th>
                     {colunas.map((col, idx) => (
-                      <th
+                      <SortableTh
                         key={idx}
+                        columnKey={`col_${idx}`}
+                        sortKey={syncSortKey}
+                        sortDir={syncSortDir}
+                        onSort={toggleSyncSort}
                         className={`py-2.5 px-3 ${col.className || ""} ${col.width ? `w-[${col.width}]` : ""}`}
                       >
                         {col.header}
-                      </th>
+                      </SortableTh>
                     ))}
-                    <th className="py-2.5 px-3 w-28 text-center">Situação</th>
+                    <SortableTh
+                      columnKey="situacao"
+                      sortKey={syncSortKey}
+                      sortDir={syncSortDir}
+                      onSort={toggleSyncSort}
+                      align="center"
+                      className="py-2.5 px-3 w-28 text-center"
+                    >
+                      Situação
+                    </SortableTh>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
@@ -265,14 +312,14 @@ export function SincronizacaoModal({
                         </div>
                       </td>
                     </tr>
-                  ) : visibleCandidates.length === 0 ? (
+                  ) : sortedCandidates.length === 0 ? (
                     <tr>
                       <td colSpan={colunas.length + 2} className="py-12 text-center text-muted-foreground">
                         Nenhum registro encontrado para a integração de {titulo}.
                       </td>
                     </tr>
                   ) : (
-                    visibleCandidates.map((item: any) => {
+                    sortedCandidates.map((item: any) => {
                       const key = getKey(item);
                       const isSelected = selectedKeys.has(key);
                       return (

@@ -43,6 +43,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { api, type Variedade, type Crop, type SyncPimsResponse } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -264,11 +265,33 @@ function VariedadesPage() {
     });
   }, [variedades, selectedCropFilters, searchTerm]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredVariedades.length / pageSize));
+  const variedadeSortAccessors = useMemo(
+    () => ({
+      cultura: (v: Variedade) => {
+        const cropObj = crops.find((c) => c.id === v.cultura);
+        return v.cultura_descricao || v.cultura_nome || cropObj?.descricao || "";
+      },
+      descricao: (v: Variedade) => v.descricao || "",
+      dias_ciclo: (v: Variedade) => {
+        const cropObj = crops.find((c) => c.id === v.cultura);
+        return v.dias_ciclo ?? cropObj?.dias_ciclo ?? null;
+      },
+    }),
+    [crops]
+  );
+
+  const {
+    sortedItems: sortedVariedades,
+    sortKey: variedadeSortKey,
+    sortDir: variedadeSortDir,
+    toggleSort: toggleVariedadeSort,
+  } = useTableSort(filteredVariedades, variedadeSortAccessors);
+
+  const totalPages = Math.max(1, Math.ceil(sortedVariedades.length / pageSize));
   const paginatedVariedades = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredVariedades.slice(start, start + pageSize);
-  }, [filteredVariedades, currentPage, pageSize]);
+    return sortedVariedades.slice(start, start + pageSize);
+  }, [sortedVariedades, currentPage, pageSize]);
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -431,9 +454,15 @@ function VariedadesPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                     <tr>
-                      <th className="px-6 py-3.5">Cultura Vinculada</th>
-                      <th className="px-6 py-3.5">Descrição da Variedade</th>
-                      <th className="px-6 py-3.5">Dias Colheita</th>
+                      <SortableTh columnKey="cultura" sortKey={variedadeSortKey} sortDir={variedadeSortDir} onSort={(k) => { toggleVariedadeSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Cultura Vinculada
+                      </SortableTh>
+                      <SortableTh columnKey="descricao" sortKey={variedadeSortKey} sortDir={variedadeSortDir} onSort={(k) => { toggleVariedadeSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Descrição da Variedade
+                      </SortableTh>
+                      <SortableTh columnKey="dias_ciclo" sortKey={variedadeSortKey} sortDir={variedadeSortDir} onSort={(k) => { toggleVariedadeSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Dias Colheita
+                      </SortableTh>
                       <th className="px-6 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>

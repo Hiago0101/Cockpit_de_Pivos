@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -313,15 +314,39 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
     });
   }, [itensFiltradosPorSafra, tipoFiltro, fazendaFiltro, searchTerm]);
 
+  const alertSortAccessors = useMemo(
+    () => ({
+      fazenda_pivo: (item: PlanDateAlertItem) =>
+        `${item.pivo_talhao_codigo || item.talhao_codigo || ""} ${item.fazenda_nome || ""}`.trim(),
+      cultura_safra: (item: PlanDateAlertItem) =>
+        `${item.cultura_nome || ""} ${item.variedade_descricao || ""} ${item.safra_nome || ""}`.trim(),
+      ciclo: (item: PlanDateAlertItem) => item.ciclo_descricao || "",
+      data_plantio: (item: PlanDateAlertItem) => item.data_plantio || "",
+      data_colheita_prevista: (item: PlanDateAlertItem) => item.data_colheita_prevista || "",
+      data_plantio_real: (item: PlanDateAlertItem) => item.data_plantio_real || "",
+      data_colheita_real: (item: PlanDateAlertItem) => item.data_colheita_real || "",
+      alertas: (item: PlanDateAlertItem) =>
+        item.alertas.map((code) => ALERT_META[code]?.label || code).join(", "),
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedAlertItens,
+    sortKey: alertSortKey,
+    sortDir: alertSortDir,
+    toggleSort: toggleAlertSort,
+  } = useTableSort(filteredItens, alertSortAccessors);
+
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedSafras, tipoFiltro, fazendaFiltro, searchTerm]);
+  }, [selectedSafras, tipoFiltro, fazendaFiltro, searchTerm, alertSortKey, alertSortDir]);
 
-  const totalPages = Math.ceil(filteredItens.length / pageSize) || 1;
+  const totalPages = Math.ceil(sortedAlertItens.length / pageSize) || 1;
   const paginatedItens = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredItens.slice(start, start + pageSize);
-  }, [filteredItens, currentPage, pageSize]);
+    return sortedAlertItens.slice(start, start + pageSize);
+  }, [sortedAlertItens, currentPage, pageSize]);
 
   const openEditModal = (item: PlanDateAlertItem) => {
     setEditingItem(item);
@@ -654,13 +679,30 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3">Fazenda / Pivô</th>
-                  <th className="px-4 py-3">Cultura / Safra</th>
-                  <th className="px-4 py-3">Plantio Prev.</th>
-                  <th className="px-4 py-3">Colheita Prev.</th>
-                  <th className="px-4 py-3">Plantio Real</th>
-                  <th className="px-4 py-3">Colheita Real</th>
-                  <th className="px-4 py-3">Alertas</th>
+                  <SortableTh columnKey="fazenda_pivo" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Fazenda / Pivô
+                  </SortableTh>
+                  <SortableTh columnKey="cultura_safra" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Cultura / Safra
+                  </SortableTh>
+                  <SortableTh columnKey="ciclo" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Ciclo
+                  </SortableTh>
+                  <SortableTh columnKey="data_plantio" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Plantio Prev.
+                  </SortableTh>
+                  <SortableTh columnKey="data_colheita_prevista" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Colheita Prev.
+                  </SortableTh>
+                  <SortableTh columnKey="data_plantio_real" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Plantio Real
+                  </SortableTh>
+                  <SortableTh columnKey="data_colheita_real" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Colheita Real
+                  </SortableTh>
+                  <SortableTh columnKey="alertas" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Alertas
+                  </SortableTh>
                   <th className="px-4 py-3 text-right">Ação</th>
                 </tr>
               </thead>
@@ -688,8 +730,21 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         {item.safra_nome}
-                        {item.ciclo_descricao ? ` · ${item.ciclo_descricao}` : ""}
                       </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {item.ciclo_descricao ? (
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] font-medium bg-muted/60 text-foreground border-border"
+                        >
+                          {item.ciclo_descricao}
+                        </Badge>
+                      ) : (
+                        <span className="font-semibold text-sky-600 dark:text-sky-400">
+                          Sem ciclo
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap font-medium">
                       {formatDateBR(item.data_plantio)}

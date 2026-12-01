@@ -49,6 +49,7 @@ import {
 
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { SortableTh, type SortDirection } from "@/components/common/SortableTableHeader";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export function PlanListView() {
@@ -185,8 +186,16 @@ export function PlanListView() {
   };
 
   const toggleSort = (field: string) => {
+    setPage(1);
     setOrdering((prev) => (prev === field ? `-${field}` : field));
   };
+
+  const activeSortKey = ordering ? ordering.replace(/^-/, "") : null;
+  const activeSortDir: SortDirection = !ordering
+    ? null
+    : ordering.startsWith("-")
+      ? "desc"
+      : "asc";
 
   const formatDate = (dateStr?: string | null) => {
     if (!dateStr) return "—";
@@ -433,45 +442,33 @@ export function PlanListView() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border text-[11px] font-semibold text-muted-foreground select-none">
                   <tr>
-                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("ciclo__descricao")}>
-                      <div className="flex items-center gap-1">
-                        <span>Ciclo / Safra</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("fazenda__nome")}>
-                      <div className="flex items-center gap-1">
-                        <span>Fazenda</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("pivo__codigo")}>
-                      <div className="flex items-center gap-1">
-                        <span>Talhão / Área</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3.5 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("cultura__descricao")}>
-                      <div className="flex items-center gap-1">
-                        <span>Cultura</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_plantio")}>
-                      <div className="flex items-center gap-1">
-                        <span>Previsão de plantio</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3 py-3">Plantio realizado</th>
-                    <th className="px-3 py-3 cursor-pointer hover:text-foreground" onClick={() => toggleSort("data_colheita_prevista")}>
-                      <div className="flex items-center gap-1">
-                        <span>Previsão de colheita</span>
-                        <ArrowUpDown className="size-3 text-muted-foreground/60" />
-                      </div>
-                    </th>
-                    <th className="px-3 py-3">Colheita realizada</th>
-                    <th className="px-3.5 py-3">Status</th>
+                    <SortableTh columnKey="ciclo__descricao" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3.5 py-3">
+                      Ciclo / Safra
+                    </SortableTh>
+                    <SortableTh columnKey="fazenda__nome" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3.5 py-3">
+                      Fazenda
+                    </SortableTh>
+                    <SortableTh columnKey="pivo__codigo" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3.5 py-3">
+                      Talhão / Área
+                    </SortableTh>
+                    <SortableTh columnKey="cultura__descricao" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3.5 py-3">
+                      Cultura
+                    </SortableTh>
+                    <SortableTh columnKey="data_plantio" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3 py-3">
+                      Previsão de plantio
+                    </SortableTh>
+                    <SortableTh columnKey="data_plantio_real" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3 py-3">
+                      Plantio realizado
+                    </SortableTh>
+                    <SortableTh columnKey="data_colheita_prevista" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3 py-3">
+                      Previsão de colheita
+                    </SortableTh>
+                    <SortableTh columnKey="data_colheita_real" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3 py-3">
+                      Colheita realizada
+                    </SortableTh>
+                    <SortableTh columnKey="status" sortKey={activeSortKey} sortDir={activeSortDir} onSort={toggleSort} className="px-3.5 py-3">
+                      Status
+                    </SortableTh>
                     <th className="px-3.5 py-3 text-right">Ações</th>
                   </tr>
                 </thead>

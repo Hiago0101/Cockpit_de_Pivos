@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { api, type Ciclo } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -165,12 +166,26 @@ function CiclosPage() {
     });
   }, [ciclos, searchTerm]);
 
+  const cicloSortAccessors = useMemo(
+    () => ({
+      descricao: (c: Ciclo) => c.descricao || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedCiclos,
+    sortKey: cicloSortKey,
+    sortDir: cicloSortDir,
+    toggleSort: toggleCicloSort,
+  } = useTableSort(filteredCiclos, cicloSortAccessors);
+
   // Paginação
-  const totalPages = Math.max(1, Math.ceil(filteredCiclos.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(sortedCiclos.length / pageSize));
   const paginatedCiclos = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return filteredCiclos.slice(start, start + pageSize);
-  }, [filteredCiclos, currentPage, pageSize]);
+    return sortedCiclos.slice(start, start + pageSize);
+  }, [sortedCiclos, currentPage, pageSize]);
 
   return (
     <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
@@ -283,7 +298,9 @@ function CiclosPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                     <tr>
-                      <th className="px-6 py-3.5">Descrição do Ciclo</th>
+                      <SortableTh columnKey="descricao" sortKey={cicloSortKey} sortDir={cicloSortDir} onSort={(k) => { toggleCicloSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                        Descrição do Ciclo
+                      </SortableTh>
                       <th className="px-6 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>

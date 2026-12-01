@@ -1,5 +1,6 @@
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
-import { useState, useEffect } from "react";
+import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
+import { useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Sprout,
@@ -331,8 +332,25 @@ function CulturasPage() {
     return matchesDescricao || matchesAbreviada || matchesExterno;
   });
 
-  const totalPages = Math.ceil(filteredCrops.length / pageSize) || 1;
-  const paginatedCrops = filteredCrops.slice(
+  const cropSortAccessors = useMemo(
+    () => ({
+      cultura: (c: Crop) => c.descricao_abreviada || c.descricao || "",
+      descricao: (c: Crop) => c.descricao || "",
+      dias_ciclo: (c: Crop) => c.dias_ciclo ?? null,
+      cor: (c: Crop) => c.cor || "",
+    }),
+    []
+  );
+
+  const {
+    sortedItems: sortedCrops,
+    sortKey: cropSortKey,
+    sortDir: cropSortDir,
+    toggleSort: toggleCropSort,
+  } = useTableSort(filteredCrops, cropSortAccessors);
+
+  const totalPages = Math.ceil(sortedCrops.length / pageSize) || 1;
+  const paginatedCrops = sortedCrops.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
@@ -480,10 +498,18 @@ function CulturasPage() {
                 <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                   <tr>
-                    <th className="px-6 py-3.5">Cultura</th>
-                    <th className="px-6 py-3.5">Descrição Completa</th>
-                    <th className="px-6 py-3.5">Dias Colheita</th>
-                    <th className="px-6 py-3.5">Cor da Cultura</th>
+                    <SortableTh columnKey="cultura" sortKey={cropSortKey} sortDir={cropSortDir} onSort={(k) => { toggleCropSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Cultura
+                    </SortableTh>
+                    <SortableTh columnKey="descricao" sortKey={cropSortKey} sortDir={cropSortDir} onSort={(k) => { toggleCropSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Descrição Completa
+                    </SortableTh>
+                    <SortableTh columnKey="dias_ciclo" sortKey={cropSortKey} sortDir={cropSortDir} onSort={(k) => { toggleCropSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Dias Colheita
+                    </SortableTh>
+                    <SortableTh columnKey="cor" sortKey={cropSortKey} sortDir={cropSortDir} onSort={(k) => { toggleCropSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Cor da Cultura
+                    </SortableTh>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
