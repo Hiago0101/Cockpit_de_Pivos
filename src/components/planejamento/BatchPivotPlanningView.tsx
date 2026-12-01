@@ -34,6 +34,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { CultureShapeModal } from "./CultureShapeModal";
 import { PlanHistoryModal } from "./PlanHistoryModal";
@@ -2434,17 +2440,25 @@ export function BatchPivotPlanningView() {
                                       </div>
 
                                       <div className="flex items-center gap-0.5">
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          variant="ghost"
-                                          onClick={() => setHistoryPlan(plan)}
-                                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-primary cursor-pointer"
-                                          title="Ver histórico de alterações deste planejamento"
-                                        >
-                                          <History className="size-3 mr-1" />
-                                          Histórico
-                                        </Button>
+                                        <TooltipProvider delayDuration={150}>
+                                          <Tooltip>
+                                            <TooltipTrigger asChild>
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() => setHistoryPlan(plan)}
+                                                className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-primary cursor-pointer"
+                                                aria-label="Histórico Alterações"
+                                              >
+                                                <History className="size-3.5" />
+                                              </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top" className="text-[11px] font-medium px-2.5 py-1">
+                                              Histórico Alterações
+                                            </TooltipContent>
+                                          </Tooltip>
+                                        </TooltipProvider>
 
                                         {canEdit("planejamento") && (
                                           <Button

@@ -579,7 +579,8 @@ export function PlanListView() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              title="Histórico de Alterações"
+                              title="Histórico Alterações"
+                              aria-label="Histórico Alterações"
                               onClick={() => setHistoryPlan(p)}
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-primary cursor-pointer"
                             >
