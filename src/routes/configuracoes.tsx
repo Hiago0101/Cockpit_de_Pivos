@@ -422,11 +422,13 @@ function ConfiguracoesPage() {
   const [justConfig, setJustConfig] = useState<AuditJustificationConfig>({
     habilitado: false,
     modulos: {},
+    somente_com_conteudo_anterior: {},
     catalogo: [],
   });
   const [isJustConfigModalOpen, setIsJustConfigModalOpen] = useState(false);
   const [draftJustHabilitado, setDraftJustHabilitado] = useState(false);
   const [draftJustModulos, setDraftJustModulos] = useState<Record<string, string[]>>({});
+  const [draftJustSomenteComConteudo, setDraftJustSomenteComConteudo] = useState<Record<string, string[]>>({});
   const [justSelectedTabela, setJustSelectedTabela] = useState<string>("PlanoOperacional");
   const [justFieldSearch, setJustFieldSearch] = useState<string>("");
   const [isSavingJustRules, setIsSavingJustRules] = useState(false);
@@ -447,6 +449,11 @@ function ConfiguracoesPage() {
       cloned[k] = Array.isArray(v) ? [...v] : [];
     });
     setDraftJustModulos(cloned);
+    const clonedSomente: Record<string, string[]> = {};
+    Object.entries(justConfig.somente_com_conteudo_anterior || {}).forEach(([k, v]) => {
+      clonedSomente[k] = Array.isArray(v) ? [...v] : [];
+    });
+    setDraftJustSomenteComConteudo(clonedSomente);
     if (justConfig.catalogo.length > 0 && !justConfig.catalogo.some((m) => m.tabela === justSelectedTabela)) {
       setJustSelectedTabela(justConfig.catalogo[0]!.tabela);
     }
@@ -459,12 +466,30 @@ function ConfiguracoesPage() {
       const current = prev[tabela] || [];
       const exists = current.includes(campo);
       const nextList = exists ? current.filter((c) => c !== campo) : [...current, campo];
+      if (exists) {
+        setDraftJustSomenteComConteudo((prevSomente) => ({
+          ...prevSomente,
+          [tabela]: (prevSomente[tabela] || []).filter((c) => c !== campo),
+        }));
+      }
+      return { ...prev, [tabela]: nextList };
+    });
+  };
+
+  const handleToggleDraftJustSomenteComConteudo = (tabela: string, campo: string) => {
+    setDraftJustSomenteComConteudo((prev) => {
+      const current = prev[tabela] || [];
+      const exists = current.includes(campo);
+      const nextList = exists ? current.filter((c) => c !== campo) : [...current, campo];
       return { ...prev, [tabela]: nextList };
     });
   };
 
   const handleSetAllDraftJustModulo = (tabela: string, campos: string[]) => {
     setDraftJustModulos((prev) => ({ ...prev, [tabela]: [...campos] }));
+    if (campos.length === 0) {
+      setDraftJustSomenteComConteudo((prev) => ({ ...prev, [tabela]: [] }));
+    }
   };
 
   const handleSaveJustRules = async () => {
@@ -473,6 +498,7 @@ function ConfiguracoesPage() {
       const saved = await api.saveAuditJustificationRules({
         habilitado: draftJustHabilitado,
         modulos: draftJustModulos,
+        somente_com_conteudo_anterior: draftJustSomenteComConteudo,
       });
       setJustConfig(saved);
       setIsJustConfigModalOpen(false);
@@ -4486,6 +4512,9 @@ function ConfiguracoesPage() {
                     );
                   }
                   const selectedInMod = new Set(draftJustModulos[activeMod.tabela] || []);
+                  const somenteComConteudoInMod = new Set(
+                    draftJustSomenteComConteudo[activeMod.tabela] || []
+                  );
                   const filteredFields = activeMod.campos.filter((c) => {
                     if (!justFieldSearch.trim()) return true;
                     const q = justFieldSearch.trim().toLowerCase();
@@ -4546,14 +4575,15 @@ function ConfiguracoesPage() {
                       <div className="divide-y divide-border/50 overflow-y-auto max-h-[260px]">
                         {filteredFields.map((f) => {
                           const checked = selectedInMod.has(f.campo);
+                          const onlyIfFilled = somenteComConteudoInMod.has(f.campo);
                           return (
-                            <label
+                            <div
                               key={f.campo}
-                              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs cursor-pointer transition-colors ${
+                              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs transition-colors ${
                                 checked ? "bg-primary/5" : "hover:bg-muted/30"
                               }`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
+                              <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={checked}
@@ -4562,18 +4592,44 @@ function ConfiguracoesPage() {
                                   }
                                   className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer shrink-0"
                                 />
-                                <span
-                                  className={`truncate ${
-                                    checked ? "font-semibold text-foreground" : "text-foreground/90"
+                                <div className="min-w-0">
+                                  <span
+                                    className={`block truncate ${
+                                      checked ? "font-semibold text-foreground" : "text-foreground/90"
+                                    }`}
+                                  >
+                                    {f.rotulo}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-muted-foreground">
+                                    {f.campo}
+                                  </span>
+                                </div>
+                              </label>
+
+                              {checked && (
+                                <label
+                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold cursor-pointer shrink-0 transition-colors ${
+                                    onlyIfFilled
+                                      ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                                      : "border-border bg-background text-muted-foreground hover:text-foreground"
                                   }`}
+                                  title="Quando marcado, só exige justificativa se o campo já possuía conteúdo antes da edição. Preencher um campo vazio não pedirá justificativa."
                                 >
-                                  {f.rotulo}
-                                </span>
-                              </div>
-                              <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                                {f.campo}
-                              </span>
-                            </label>
+                                  <input
+                                    type="checkbox"
+                                    checked={onlyIfFilled}
+                                    onChange={() =>
+                                      handleToggleDraftJustSomenteComConteudo(
+                                        activeMod.tabela,
+                                        f.campo
+                                      )
+                                    }
+                                    className="size-3 rounded border-input text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                  />
+                                  <span>Só se já preenchido</span>
+                                </label>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
