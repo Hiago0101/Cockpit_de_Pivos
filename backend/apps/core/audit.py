@@ -1,9 +1,12 @@
+import base64
+import json
 from decimal import Decimal
 from datetime import date, datetime
 import uuid
-from typing import Any, Dict, List, Optional
-from django.db import models
-from .models import AuditLog
+from typing import Any, Dict, List, Optional, Tuple
+from django.db import models, transaction
+from rest_framework.exceptions import APIException
+from .models import AuditLog, ParametroSistema
 
 ACCESS_ACTIONS = {
     "LOGIN_AZURE_365",
@@ -157,6 +160,8 @@ FIELD_LABELS: Dict[str, str] = {
     "inicio_previsto": "Início Previsto",
     "fim_previsto": "Fim Previsto",
     "justificativa": "Justificativa",
+    "justificativa_alteracao": "Justificativa da Alteração",
+    "campos_justificados": "Campos Justificados",
     "motivo_descarte": "Motivo do Descarte",
     "aproveitada": "Aproveitada",
     "entidade": "Entidade",
@@ -181,6 +186,292 @@ IGNORED_FIELDS = {
     "ultima_sincronizacao",
     "token_autenticacao",
 }
+
+
+# -----------------------------------------------------------------------------
+# REGRAS DE JUSTIFICATIVA OBRIGATÓRIA POR MÓDULO E CAMPO
+# -----------------------------------------------------------------------------
+JUSTIFICATIVA_PARAM_KEY = "audit_justificativa_config"
+
+JUSTIFICATIVA_MODULOS_CATALOGO: List[Dict[str, Any]] = [
+    {
+        "tabela": "PlanoOperacional",
+        "nome": "Planejamento Agrícola",
+        "campos": [
+            {"campo": "data_plantio", "rotulo": "Data de Plantio Prevista"},
+            {"campo": "data_colheita_prevista", "rotulo": "Data de Colheita Prevista"},
+            {"campo": "data_plantio_real", "rotulo": "Data de Plantio Real"},
+            {"campo": "data_colheita_real", "rotulo": "Data de Colheita Real"},
+            {"campo": "cultura", "rotulo": "Cultura"},
+            {"campo": "variedade", "rotulo": "Variedade"},
+            {"campo": "ciclo", "rotulo": "Ciclo"},
+            {"campo": "safra", "rotulo": "Safra"},
+            {"campo": "pivo_talhao", "rotulo": "Talhão"},
+            {"campo": "parceiro", "rotulo": "Parceiro"},
+            {"campo": "area_planejada_ha", "rotulo": "Área Planejada (ha)"},
+            {"campo": "status", "rotulo": "Status"},
+            {"campo": "observacoes", "rotulo": "Observações"},
+        ],
+    },
+    {
+        "tabela": "Cultura",
+        "nome": "Culturas",
+        "campos": [
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "descricao_abreviada", "rotulo": "Descrição Abreviada"},
+            {"campo": "dias_ciclo", "rotulo": "Dias para Colheita"},
+            {"campo": "cor", "rotulo": "Cor"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+        ],
+    },
+    {
+        "tabela": "Variedade",
+        "nome": "Variedades",
+        "campos": [
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "cultura", "rotulo": "Cultura"},
+            {"campo": "dias_ciclo", "rotulo": "Dias para Colheita"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+            {"campo": "ativo", "rotulo": "Ativo"},
+        ],
+    },
+    {
+        "tabela": "Safra",
+        "nome": "Safras",
+        "campos": [
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "data_inicio", "rotulo": "Data de Início"},
+            {"campo": "data_fim", "rotulo": "Data de Término"},
+            {"campo": "ativa", "rotulo": "Ativa"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+        ],
+    },
+    {
+        "tabela": "Ciclo",
+        "nome": "Ciclos",
+        "campos": [
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "ativo", "rotulo": "Ativo"},
+        ],
+    },
+    {
+        "tabela": "Fazenda",
+        "nome": "Fazendas",
+        "campos": [
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "filial", "rotulo": "Filial"},
+            {"campo": "codigo", "rotulo": "Código"},
+            {"campo": "municipio", "rotulo": "Município"},
+            {"campo": "uf", "rotulo": "UF"},
+            {"campo": "area_total_ha", "rotulo": "Área Total (ha)"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+        ],
+    },
+    {
+        "tabela": "Talhao",
+        "nome": "Talhão Físico",
+        "campos": [
+            {"campo": "codigo", "rotulo": "Código"},
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "fazenda", "rotulo": "Fazenda"},
+            {"campo": "area_ha", "rotulo": "Área (ha)"},
+            {"campo": "kml_nome", "rotulo": "Arquivo KML"},
+            {"campo": "geojson_geometria", "rotulo": "Geometria do Polígono"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+        ],
+    },
+    {
+        "tabela": "PivoTalhao",
+        "nome": "Talhão",
+        "campos": [
+            {"campo": "codigo", "rotulo": "Código"},
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "fazenda", "rotulo": "Fazenda"},
+            {"campo": "pivo_fisico", "rotulo": "Talhão Físico"},
+            {"campo": "ciclo", "rotulo": "Ciclo"},
+            {"campo": "area_ha", "rotulo": "Área (ha)"},
+            {"campo": "geojson_geometria", "rotulo": "Geometria do Polígono"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+        ],
+    },
+    {
+        "tabela": "Parceiro",
+        "nome": "Parceiros",
+        "campos": [
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "cpf_cnpj", "rotulo": "CPF / CNPJ"},
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "cor", "rotulo": "Cor"},
+            {"campo": "id_externo", "rotulo": "ID Externo"},
+            {"campo": "ativo", "rotulo": "Ativo"},
+        ],
+    },
+    {
+        "tabela": "auth_user",
+        "nome": "Usuários & Acessos",
+        "campos": [
+            {"campo": "grupo", "rotulo": "Grupo de Permissões"},
+            {"campo": "is_active", "rotulo": "Ativo"},
+            {"campo": "cargo", "rotulo": "Cargo"},
+            {"campo": "departamento", "rotulo": "Departamento"},
+            {"campo": "fazendas", "rotulo": "Fazendas"},
+            {"campo": "email", "rotulo": "E-mail"},
+        ],
+    },
+    {
+        "tabela": "GrupoPermissao",
+        "nome": "Grupos de Permissões",
+        "campos": [
+            {"campo": "nome", "rotulo": "Nome"},
+            {"campo": "descricao", "rotulo": "Descrição"},
+            {"campo": "cor", "rotulo": "Cor"},
+            {"campo": "ativo", "rotulo": "Ativo"},
+            {"campo": "is_admin_padrao", "rotulo": "Administrador Padrão"},
+        ],
+    },
+]
+
+
+class JustificativaObrigatoriaError(APIException):
+    """Exceção HTTP 428 disparada quando uma alteração modifica campos que exigem justificativa."""
+    status_code = 428
+    default_code = "JUSTIFICATIVA_OBRIGATORIA"
+    default_detail = "Esta alteração modifica campos que exigem justificativa obrigatória."
+
+
+def obter_config_justificativa() -> Dict[str, Any]:
+    """Lê a configuração global de justificativa obrigatória em ParametroSistema."""
+    default_cfg = {"habilitado": False, "modulos": {}}
+    try:
+        param = ParametroSistema.objects.filter(chave=JUSTIFICATIVA_PARAM_KEY).first()
+        if not param or not param.valor:
+            return default_cfg
+        parsed = json.loads(param.valor)
+        if not isinstance(parsed, dict):
+            return default_cfg
+        habilitado = bool(parsed.get("habilitado", False))
+        raw_modulos = parsed.get("modulos") or {}
+        modulos_clean: Dict[str, List[str]] = {}
+        if isinstance(raw_modulos, dict):
+            for k, v in raw_modulos.items():
+                if isinstance(v, list):
+                    campos_limpos = [str(c).strip() for c in v if str(c).strip()]
+                    if campos_limpos:
+                        modulos_clean[str(k)] = list(dict.fromkeys(campos_limpos))
+        return {"habilitado": habilitado, "modulos": modulos_clean}
+    except Exception:
+        return default_cfg
+
+
+def salvar_config_justificativa(
+    habilitado: bool,
+    modulos: Dict[str, List[str]],
+    usuario=None,
+) -> Dict[str, Any]:
+    """Persiste a configuração de justificativa obrigatória em ParametroSistema."""
+    valid_fields_by_table = {
+        m["tabela"]: {c["campo"] for c in m["campos"]}
+        for m in JUSTIFICATIVA_MODULOS_CATALOGO
+    }
+    modulos_clean: Dict[str, List[str]] = {}
+    if isinstance(modulos, dict):
+        for tabela, campos in modulos.items():
+            if tabela in valid_fields_by_table and isinstance(campos, list):
+                valid_set = valid_fields_by_table[tabela]
+                filtered = [str(c) for c in campos if str(c) in valid_set]
+                if filtered:
+                    modulos_clean[tabela] = list(dict.fromkeys(filtered))
+
+    payload = {
+        "habilitado": bool(habilitado),
+        "modulos": modulos_clean,
+    }
+
+    param, _ = ParametroSistema.objects.update_or_create(
+        chave=JUSTIFICATIVA_PARAM_KEY,
+        defaults={
+            "nome": "Justificativa Obrigatória em Alterações",
+            "descricao": "Configuração de módulos e campos que exigem justificativa obrigatória ao serem alterados.",
+            "tipo": "JSON",
+            "valor": json.dumps(payload, ensure_ascii=False),
+            "categoria": "SISTEMA",
+            "atualizado_por": usuario if (usuario and getattr(usuario, "is_authenticated", False)) else None,
+        },
+    )
+    return payload
+
+
+def extrair_justificativa_request(request) -> str:
+    """Extrai a justificativa enviada via header X-Audit-Justification (UTF-8 Base64 ou texto) ou body."""
+    if not request:
+        return ""
+    header_val = ""
+    if hasattr(request, "headers"):
+        header_val = request.headers.get("X-Audit-Justification") or ""
+    if not header_val and hasattr(request, "META"):
+        header_val = request.META.get("HTTP_X_AUDIT_JUSTIFICATION") or ""
+
+    if header_val:
+        raw = str(header_val).strip()
+        if raw.startswith("b64:"):
+            try:
+                decoded = base64.b64decode(raw[4:]).decode("utf-8")
+                return decoded.strip()
+            except Exception:
+                return ""
+        return raw
+
+    if hasattr(request, "data") and isinstance(request.data, dict):
+        body_val = request.data.get("justificativa_alteracao") or ""
+        if body_val:
+            return str(body_val).strip()
+    return ""
+
+
+def validar_justificativa_alteracao(
+    request,
+    tabela: str,
+    alteracoes: List[Dict[str, Any]],
+    fallback_justificativa: str = "",
+) -> Tuple[Optional[str], List[str]]:
+    """
+    Verifica se algum campo alterado exige justificativa conforme as regras configuradas.
+    Retorna (justificativa_ou_none, lista_campos_que_exigiram).
+    Se exigir e o usuário não tiver informado uma justificativa válida (>= 3 caracteres),
+    levanta JustificativaObrigatoriaError (HTTP 428) para abortar/reverter a transação.
+    """
+    justificativa = extrair_justificativa_request(request) or (fallback_justificativa or "").strip()
+
+    if not alteracoes:
+        return (justificativa or None, [])
+
+    cfg = obter_config_justificativa()
+    if not cfg.get("habilitado"):
+        return (justificativa or None, [])
+
+    campos_monitorados = set((cfg.get("modulos") or {}).get(tabela, []))
+    if not campos_monitorados:
+        return (justificativa or None, [])
+
+    campos_exigidos = [a for a in alteracoes if a.get("campo") in campos_monitorados]
+    if not campos_exigidos:
+        return (justificativa or None, [])
+
+    if not justificativa or len(justificativa) < 3:
+        raise JustificativaObrigatoriaError(
+            detail={
+                "code": "JUSTIFICATIVA_OBRIGATORIA",
+                "detail": "Esta alteração modifica campos que exigem justificativa obrigatória.",
+                "tabela": tabela,
+                "tabela_display": TABELA_LABELS.get(tabela, tabela),
+                "campos_exigidos": campos_exigidos,
+            }
+        )
+
+    return (justificativa, [a.get("rotulo") or a.get("campo") for a in campos_exigidos])
 
 
 def get_client_ip(request) -> Optional[str]:
@@ -505,27 +796,39 @@ class AuditedModelViewSetMixin:
         return instance
 
     def perform_update(self, serializer):
-        instance_before = self.get_object()
-        estado_anterior = capturar_estado_instancia(instance_before)
-        instance = serializer.save()
-        instance.refresh_from_db()
-        estado_novo = capturar_estado_instancia(instance)
-        entidade_nome = obter_identificador_entidade(instance)
-        tabela = self._get_audit_tabela(instance)
+        request = getattr(self, "request", None)
+        with transaction.atomic():
+            instance_before = self.get_object()
+            estado_anterior = capturar_estado_instancia(instance_before)
+            instance = serializer.save()
+            instance.refresh_from_db()
+            estado_novo = capturar_estado_instancia(instance)
+            entidade_nome = obter_identificador_entidade(instance)
+            tabela = self._get_audit_tabela(instance)
 
-        alteracoes = calcular_alteracoes(estado_anterior, estado_novo, instance=instance)
+            alteracoes = calcular_alteracoes(estado_anterior, estado_novo, instance=instance)
+            justificativa, campos_justificados = validar_justificativa_alteracao(
+                request, tabela, alteracoes
+            )
 
-        registrar_log(
-            tabela=tabela,
-            entidade_id=str(instance.pk),
-            acao="UPDATE",
-            request=getattr(self, "request", None),
-            entidade_nome=entidade_nome,
-            alteracoes=alteracoes,
-            dados_anteriores=estado_anterior,
-            dados_novos=estado_novo,
-        )
-        return instance
+            detalhes_extras: Dict[str, Any] = {}
+            if justificativa:
+                detalhes_extras["justificativa_alteracao"] = justificativa
+            if campos_justificados:
+                detalhes_extras["campos_justificados"] = campos_justificados
+
+            registrar_log(
+                tabela=tabela,
+                entidade_id=str(instance.pk),
+                acao="UPDATE",
+                request=request,
+                entidade_nome=entidade_nome,
+                alteracoes=alteracoes,
+                dados_anteriores=estado_anterior,
+                dados_novos=estado_novo,
+                detalhes_extras=detalhes_extras or None,
+            )
+            return instance
 
     def perform_destroy(self, instance):
         estado_anterior = capturar_estado_instancia(instance)

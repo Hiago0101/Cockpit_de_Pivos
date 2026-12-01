@@ -1,3 +1,9 @@
+import {
+  encodeJustificationHeader,
+  requestAuditJustification,
+  type JustificationRequiredPayload,
+} from "@/lib/audit-justification-bus";
+
 /**
  * Camada de comunicação com a API Central do Cockpit de Pivôs.
  * Consome os endpoints versionados sob /api/v1/ do backend Django REST Framework.
@@ -451,11 +457,55 @@ export interface PlanningIndicators {
 
 export interface PlanAuditItem {
   id: string;
+  tabela?: string;
+  tabela_display?: string;
+  entidade_id?: string;
   acao: string;
-  detalhes: any;
-  usuario: string;
+  acao_display?: string;
+  detalhes: {
+    entidade_nome?: string;
+    registro_nome?: string;
+    resumo?: string;
+    ip?: string;
+    dispositivo?: string;
+    user_agent?: string;
+    justificativa_alteracao?: string;
+    justificativa_sobreposicao?: string;
+    campos_justificados?: string[];
+    motivo?: string;
+    alteracoes?: Array<{
+      campo: string;
+      rotulo?: string;
+      de: any;
+      para: any;
+    }>;
+    dados_anteriores?: Record<string, any>;
+    dados_novos?: Record<string, any>;
+    [key: string]: any;
+  };
+  usuario?: number | string | null;
+  usuario_nome?: string;
+  usuario_email?: string;
+  usuario_username?: string;
   ip_address?: string | null;
   criado_em: string;
+}
+
+export interface AuditJustificationFieldDef {
+  campo: string;
+  rotulo: string;
+}
+
+export interface AuditJustificationModuleCatalog {
+  tabela: string;
+  nome: string;
+  campos: AuditJustificationFieldDef[];
+}
+
+export interface AuditJustificationConfig {
+  habilitado: boolean;
+  modulos: Record<string, string[]>;
+  catalogo: AuditJustificationModuleCatalog[];
 }
 
 export type PlanDateAlertCode =
@@ -953,12 +1003,41 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         }
       }
       const errorBody = await response.json().catch(() => ({}));
+
+      // Interceptação global de Justificativa Obrigatória (HTTP 428)
+      if (
+        response.status === 428 &&
+        errorBody?.code === "JUSTIFICATIVA_OBRIGATORIA" &&
+        !headers["X-Audit-Justification"]
+      ) {
+        const justificationText = await requestAuditJustification(
+          errorBody as JustificationRequiredPayload
+        );
+        if (!justificationText) {
+          const cancelErr: any = new Error(
+            "Alteração cancelada: é necessário informar uma justificativa para salvar."
+          );
+          cancelErr.isJustificationCancelled = true;
+          throw cancelErr;
+        }
+        return request<T>(endpoint, {
+          ...options,
+          headers: {
+            ...(options.headers as Record<string, string>),
+            "X-Audit-Justification": encodeJustificationHeader(justificationText),
+          },
+        });
+      }
+
       const message =
         errorBody.detail ||
         errorBody.message ||
         (typeof errorBody === "object" ? Object.values(errorBody).flat().join(" ") : "") ||
         `Erro HTTP ${response.status} na API`;
-      throw new Error(message || `Erro HTTP ${response.status} na API`);
+      const err: any = new Error(message || `Erro HTTP ${response.status} na API`);
+      err.data = errorBody;
+      err.status = response.status;
+      throw err;
     }
 
     if (response.status === 204 || response.headers?.get?.("content-length") === "0") {
@@ -1197,6 +1276,18 @@ export const api = {
     const res = await request<AuditLogEntry[] | { results: AuditLogEntry[] }>(`/core/audit-logs/${qs}`);
     return Array.isArray(res) ? res : res.results;
   },
+
+  getAuditJustificationRules: (): Promise<AuditJustificationConfig> =>
+    request<AuditJustificationConfig>("/core/audit-logs/regras-justificativa/"),
+
+  saveAuditJustificationRules: (payload: {
+    habilitado: boolean;
+    modulos: Record<string, string[]>;
+  }): Promise<AuditJustificationConfig> =>
+    request<AuditJustificationConfig>("/core/audit-logs/regras-justificativa/", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   // Health
   checkHealth: () => request<{ status: string }>("/health/"),
@@ -1899,7 +1990,11 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify(data),
       });
-    } catch {}
+    } catch (err: any) {
+      if (err?.isJustificationCancelled) {
+        throw err;
+      }
+    }
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("cockpit_partners");
       const list: Partner[] = stored ? JSON.parse(stored) : [];

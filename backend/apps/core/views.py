@@ -13,9 +13,13 @@ from .models import AuditLog, UserProfile, GrupoPermissao, PermissaoModulo, Modu
 from .audit import (
     ACCESS_ACTIONS,
     AuditedModelViewSetMixin,
+    JUSTIFICATIVA_MODULOS_CATALOGO,
     capturar_estado_instancia,
     calcular_alteracoes,
+    obter_config_justificativa,
     registrar_log,
+    salvar_config_justificativa,
+    validar_justificativa_alteracao,
 )
 from .pagination import CatalogPagination
 from .serializers import (
@@ -661,32 +665,43 @@ class UserViewSet(viewsets.ModelViewSet):
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
+        from django.db import transaction
         partial = kwargs.pop('partial', False)
-        instance = self.get_object()
-        estado_anterior = self._capturar_estado_usuario(instance)
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
-        serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-        estado_novo = self._capturar_estado_usuario(user)
-        grupo_nome = user.profile.grupo.nome if (user.profile and user.profile.grupo) else "SEM_GRUPO"
-        alteracoes = calcular_alteracoes(estado_anterior, estado_novo)
-        registrar_log(
-            tabela="auth_user",
-            entidade_id=str(user.id),
-            acao="UPDATE_USER_365",
-            request=request,
-            usuario=self.request.user,
-            entidade_nome=f"{user.get_full_name().strip() or user.username} ({user.email})",
-            alteracoes=alteracoes,
-            dados_anteriores=estado_anterior,
-            dados_novos=estado_novo,
-            detalhes_extras={
+        with transaction.atomic():
+            instance = self.get_object()
+            estado_anterior = self._capturar_estado_usuario(instance)
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
+            user = serializer.save()
+            estado_novo = self._capturar_estado_usuario(user)
+            grupo_nome = user.profile.grupo.nome if (user.profile and user.profile.grupo) else "SEM_GRUPO"
+            alteracoes = calcular_alteracoes(estado_anterior, estado_novo)
+            justificativa, campos_justificados = validar_justificativa_alteracao(
+                request, "auth_user", alteracoes
+            )
+            detalhes_extras = {
                 "username": user.username,
                 "email": user.email,
                 "is_active": user.is_active,
                 "grupo": grupo_nome,
-            },
-        )
+            }
+            if justificativa:
+                detalhes_extras["justificativa_alteracao"] = justificativa
+            if campos_justificados:
+                detalhes_extras["campos_justificados"] = campos_justificados
+
+            registrar_log(
+                tabela="auth_user",
+                entidade_id=str(user.id),
+                acao="UPDATE_USER_365",
+                request=request,
+                usuario=self.request.user,
+                entidade_nome=f"{user.get_full_name().strip() or user.username} ({user.email})",
+                alteracoes=alteracoes,
+                dados_anteriores=estado_anterior,
+                dados_novos=estado_novo,
+                detalhes_extras=detalhes_extras,
+            )
         return Response(UserSerializer(user).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="toggle_ativo")
@@ -833,6 +848,47 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
             )
 
         return qs
+
+    @action(detail=False, methods=["get", "put"], url_path="regras-justificativa")
+    def regras_justificativa(self, request):
+        """Consulta ou atualiza a configuração de campos que exigem justificativa obrigatória."""
+        if request.method == "GET":
+            cfg = obter_config_justificativa()
+            return Response({
+                "habilitado": cfg["habilitado"],
+                "modulos": cfg["modulos"],
+                "catalogo": JUSTIFICATIVA_MODULOS_CATALOGO,
+            })
+
+        if not is_user_admin(request.user):
+            return Response(
+                {"detail": "Apenas administradores podem alterar as regras de justificativa obrigatória."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        anterior = obter_config_justificativa()
+        habilitado = bool(request.data.get("habilitado", False))
+        modulos = request.data.get("modulos") or {}
+        salvo = salvar_config_justificativa(habilitado, modulos, usuario=request.user)
+
+        total_campos = sum(len(v) for v in salvo["modulos"].values())
+        registrar_log(
+            tabela="core_parametrosistema",
+            entidade_id="audit_justificativa_config",
+            acao="UPDATE",
+            request=request,
+            entidade_nome="Regras de Justificativa Obrigatória",
+            dados_anteriores=anterior,
+            dados_novos=salvo,
+            detalhes_extras={
+                "resumo": f"Justificativa obrigatória {'ativada' if salvo['habilitado'] else 'desativada'} ({total_campos} campo(s) marcado(s))",
+            },
+        )
+        return Response({
+            "habilitado": salvo["habilitado"],
+            "modulos": salvo["modulos"],
+            "catalogo": JUSTIFICATIVA_MODULOS_CATALOGO,
+        })
 
 
 class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):

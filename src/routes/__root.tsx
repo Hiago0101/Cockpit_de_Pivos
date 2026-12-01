@@ -15,6 +15,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppShell } from "@/components/app-shell";
+import { AuditJustificationModal } from "@/components/common/AuditJustificationModal";
 import { Toaster } from "@/components/ui/sonner";
 import { api, getAuthToken } from "@/services/api";
 
@@ -178,6 +179,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {isLogin ? <Outlet /> : <AppShell><Outlet /></AppShell>}
+      <AuditJustificationModal />
       <Toaster richColors position="top-right" closeButton />
     </QueryClientProvider>
   );

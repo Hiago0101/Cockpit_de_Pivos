@@ -12,6 +12,7 @@ import {
 import { StatusBadge } from "./StatusBadge";
 import { PlanFormModal } from "./PlanFormModal";
 import { PlanDetailModal } from "./PlanDetailModal";
+import { PlanHistoryModal } from "./PlanHistoryModal";
 import { StatusTransitionModal } from "./StatusTransitionModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,7 @@ import {
   ArrowUpDown,
   Building2,
   FilterX,
+  History,
 } from "lucide-react";
 
 import { DataTablePagination } from "@/components/common/DataTablePagination";
@@ -81,6 +83,7 @@ export function PlanListView() {
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedPlanForDetail, setSelectedPlanForDetail] = useState<CropPlan | null>(null);
+  const [historyPlan, setHistoryPlan] = useState<CropPlan | null>(null);
 
   const [transitionOpen, setTransitionOpen] = useState(false);
   const [planToTransition, setPlanToTransition] = useState<CropPlan | null>(null);
@@ -576,6 +579,15 @@ export function PlanListView() {
                             <Button
                               variant="ghost"
                               size="sm"
+                              title="Histórico de Alterações"
+                              onClick={() => setHistoryPlan(p)}
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-primary cursor-pointer"
+                            >
+                              <History className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               title="Visualizar Detalhes"
                               onClick={() => handleOpenDetail(p)}
                               className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
@@ -628,6 +640,12 @@ export function PlanListView() {
       </div>
 
       {/* Modais */}
+      <PlanHistoryModal
+        plan={historyPlan}
+        isOpen={Boolean(historyPlan)}
+        onClose={() => setHistoryPlan(null)}
+      />
+
       {formOpen && (
         <PlanFormModal
           isOpen={formOpen}
