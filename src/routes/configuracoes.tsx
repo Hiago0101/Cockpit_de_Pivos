@@ -42,6 +42,7 @@ import {
   SlidersHorizontal,
   Sprout,
   Palette,
+  MessageSquareText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ColorPickerModal } from "@/components/common/ColorPickerModal";
@@ -74,6 +75,8 @@ import {
   type ConfiguracaoIntegracaoAPI,
   type AuditLogEntry,
   type AuditLogFieldChange,
+  type AuditJustificationConfig,
+  type AuditJustificationModuleCatalog,
   type ParametroSistema,
 } from "@/services/api";
 
@@ -415,11 +418,77 @@ function ConfiguracoesPage() {
   const [logAccDataInicio, setLogAccDataInicio] = useState("");
   const [logAccDataFim, setLogAccDataFim] = useState("");
 
+  // Regras de Justificativa Obrigatória por Campo (Log de Alterações)
+  const [justConfig, setJustConfig] = useState<AuditJustificationConfig>({
+    habilitado: false,
+    modulos: {},
+    catalogo: [],
+  });
+  const [isJustConfigModalOpen, setIsJustConfigModalOpen] = useState(false);
+  const [draftJustHabilitado, setDraftJustHabilitado] = useState(false);
+  const [draftJustModulos, setDraftJustModulos] = useState<Record<string, string[]>>({});
+  const [justSelectedTabela, setJustSelectedTabela] = useState<string>("PlanoOperacional");
+  const [justFieldSearch, setJustFieldSearch] = useState<string>("");
+  const [isSavingJustRules, setIsSavingJustRules] = useState(false);
+
+  const totalJustFieldsSelected = useMemo(
+    () =>
+      Object.values(justConfig.modulos || {}).reduce(
+        (acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0),
+        0
+      ),
+    [justConfig.modulos]
+  );
+
+  const handleOpenJustConfigModal = () => {
+    setDraftJustHabilitado(Boolean(justConfig.habilitado));
+    const cloned: Record<string, string[]> = {};
+    Object.entries(justConfig.modulos || {}).forEach(([k, v]) => {
+      cloned[k] = Array.isArray(v) ? [...v] : [];
+    });
+    setDraftJustModulos(cloned);
+    if (justConfig.catalogo.length > 0 && !justConfig.catalogo.some((m) => m.tabela === justSelectedTabela)) {
+      setJustSelectedTabela(justConfig.catalogo[0]!.tabela);
+    }
+    setJustFieldSearch("");
+    setIsJustConfigModalOpen(true);
+  };
+
+  const handleToggleDraftJustCampo = (tabela: string, campo: string) => {
+    setDraftJustModulos((prev) => {
+      const current = prev[tabela] || [];
+      const exists = current.includes(campo);
+      const nextList = exists ? current.filter((c) => c !== campo) : [...current, campo];
+      return { ...prev, [tabela]: nextList };
+    });
+  };
+
+  const handleSetAllDraftJustModulo = (tabela: string, campos: string[]) => {
+    setDraftJustModulos((prev) => ({ ...prev, [tabela]: [...campos] }));
+  };
+
+  const handleSaveJustRules = async () => {
+    setIsSavingJustRules(true);
+    try {
+      const saved = await api.saveAuditJustificationRules({
+        habilitado: draftJustHabilitado,
+        modulos: draftJustModulos,
+      });
+      setJustConfig(saved);
+      setIsJustConfigModalOpen(false);
+      toast.success("Regras de justificativa obrigatória salvas com sucesso!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar regras de justificativa.");
+    } finally {
+      setIsSavingJustRules(false);
+    }
+  };
+
   const loadData = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [farmsData, gruposData, modulosData, azureCfg, integracoesData, auditLogsData, parametrosData] = await Promise.all([
+      const [farmsData, gruposData, modulosData, azureCfg, integracoesData, auditLogsData, parametrosData, justRulesData] = await Promise.all([
         api.getFarms().catch(() => []),
         api.getGruposPermissao().catch(() => []),
         api.getModulosDisponiveis().catch(() => []),
@@ -427,12 +496,16 @@ function ConfiguracoesPage() {
         api.getIntegracoesApi().catch(() => []),
         api.getAuditLogs({ page_size: 1000 }).catch(() => []),
         api.getParametros().catch(() => []),
+        api.getAuditJustificationRules().catch(() => null),
       ]);
       setFarms(farmsData);
       setGrupos(gruposData);
       setIntegracoes(integracoesData);
       setAuditLogs(auditLogsData);
       setParametros(parametrosData);
+      if (justRulesData) {
+        setJustConfig(justRulesData);
+      }
       const paramSobreposicao = parametrosData.find((p) => p.chave === "dias_sobreposicao_maximo");
       if (paramSobreposicao) {
         setDiasSobreposicaoVal(Number(paramSobreposicao.valor) || 0);
@@ -1506,6 +1579,7 @@ function ConfiguracoesPage() {
           .join(" ")
           .toLowerCase();
         const resumo = String(entry.detalhes?.resumo || "").toLowerCase();
+        const justText = String(entry.detalhes?.justificativa_alteracao || "").toLowerCase();
         const ip = getIpFromLog(entry).toLowerCase();
         const modDisplay = String(entry.tabela_display || entry.tabela || "").toLowerCase();
 
@@ -1515,6 +1589,7 @@ function ConfiguracoesPage() {
           regNome.toLowerCase().includes(q) ||
           altText.includes(q) ||
           resumo.includes(q) ||
+          justText.includes(q) ||
           ip.includes(q) ||
           modDisplay.includes(q);
         if (!matched) return false;
@@ -1688,6 +1763,7 @@ function ConfiguracoesPage() {
       "Acao",
       "Registro",
       "O que foi alterado (De -> Para)",
+      "Justificativa",
       "Endereco IP",
       "Navegador / Dispositivo",
     ];
@@ -1707,6 +1783,7 @@ function ConfiguracoesPage() {
         entry.acao_display || entry.acao,
         regNome,
         diffStr,
+        String(entry.detalhes?.justificativa_alteracao || "—"),
         getIpFromLog(entry) || "—",
         String(entry.detalhes?.dispositivo || "—"),
       ];
@@ -2776,6 +2853,58 @@ function ConfiguracoesPage() {
             </Card>
           </div>
 
+          {/* Painel de Governança: Justificativa Obrigatória por Campo */}
+          <Card className="border-border shadow-2xs bg-muted/15">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`size-9 rounded-lg flex items-center justify-center shrink-0 border ${
+                    justConfig.habilitado
+                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                      : "bg-muted text-muted-foreground border-border"
+                  }`}
+                >
+                  <MessageSquareText className="size-4" />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-foreground">
+                      Justificativa Obrigatória em Alterações
+                    </h3>
+                    <Badge
+                      variant="outline"
+                      className={
+                        justConfig.habilitado
+                          ? "text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                          : "text-[10px] font-semibold bg-muted text-muted-foreground border-border"
+                      }
+                    >
+                      {justConfig.habilitado
+                        ? `Ativa · ${totalJustFieldsSelected} campo(s) marcado(s)`
+                        : "Desativada"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Quando habilitada, qualquer alteração nos campos selecionados exige que o usuário informe uma justificativa antes de salvar.
+                  </p>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <Button
+                  type="button"
+                  variant={justConfig.habilitado ? "outline" : "default"}
+                  size="sm"
+                  onClick={handleOpenJustConfigModal}
+                  className="h-9 px-3.5 text-xs font-semibold gap-1.5 cursor-pointer shrink-0 shadow-xs"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                  Configurar Campos Obrigatórios
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Barra de Filtros */}
           <Card className="border-border shadow-2xs">
             <CardContent className="p-4 space-y-3">
@@ -3044,6 +3173,16 @@ function ConfiguracoesPage() {
                                   )}
                                 </div>
                               ) : null}
+
+                              {entry.detalhes?.justificativa_alteracao && (
+                                <div className="mt-1.5 flex items-start gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-950 dark:text-amber-200">
+                                  <MessageSquareText className="size-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                  <div className="min-w-0 leading-snug">
+                                    <span className="font-bold mr-1">Justificativa:</span>
+                                    <span className="break-words">{String(entry.detalhes.justificativa_alteracao)}</span>
+                                  </div>
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-4 text-right whitespace-nowrap w-36">
                               <Button
@@ -4139,6 +4278,35 @@ function ConfiguracoesPage() {
                   </div>
                 </div>
 
+                {/* Bloco de Justificativa (quando informada pelo usuário) */}
+                {det["justificativa_alteracao"] && (
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
+                      <MessageSquareText className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>Justificativa Informada</span>
+                    </div>
+                    <p className="text-foreground whitespace-pre-wrap leading-relaxed">
+                      {String(det["justificativa_alteracao"])}
+                    </p>
+                    {Array.isArray(det["campos_justificados"]) && det["campos_justificados"].length > 0 && (
+                      <div className="pt-1 flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-semibold uppercase text-muted-foreground">
+                          Campos monitorados alterados:
+                        </span>
+                        {det["campos_justificados"].map((c: string, i: number) => (
+                          <Badge
+                            key={`${c}-${i}`}
+                            variant="outline"
+                            className="text-[10px] bg-background/80 border-amber-500/30 text-foreground"
+                          >
+                            {c}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Tabela Comparativa de Campos Alterados (Anterior -> Atual) */}
                 <div className="space-y-2 min-w-0">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -4214,6 +4382,239 @@ function ConfiguracoesPage() {
               </div>
             );
           })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* =====================================================================
+          MODAL: CONFIGURAÇÃO DE JUSTIFICATIVA OBRIGATÓRIA POR CAMPO
+         ===================================================================== */}
+      <Dialog open={isJustConfigModalOpen} onOpenChange={setIsJustConfigModalOpen}>
+        <DialogContent className="sm:max-w-3xl max-w-3xl max-h-[88vh] flex flex-col p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4 border-b border-border bg-muted/20 shrink-0">
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <MessageSquareText className="size-4.5 text-primary" />
+              Configurar Justificativa Obrigatória em Alterações
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Habilite a exigência e marque os campos que, ao serem alterados, exigirão que o usuário informe o motivo antes de concluir o salvamento (uma única justificativa por operação).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="p-5 space-y-4 overflow-y-auto flex-1">
+            {/* Switch Principal */}
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-3.5 shadow-2xs">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-foreground">
+                  Habilitar exigência de justificativa
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Ativa a verificação automática ao salvar alterações em qualquer campo marcado abaixo.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draftJustHabilitado}
+                onClick={() => setDraftJustHabilitado((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+                  draftJustHabilitado ? "bg-primary" : "bg-muted-foreground/30"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                    draftJustHabilitado ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Grade: Lista de Módulos (esquerda) + Checkboxes de Campos (direita) */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 min-h-[340px]">
+              {/* Coluna Módulos */}
+              <div className="md:col-span-5 rounded-xl border border-border bg-muted/15 overflow-hidden flex flex-col">
+                <div className="px-3 py-2 border-b border-border bg-muted/40 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Módulos / Cadastros
+                </div>
+                <div className="divide-y divide-border/60 overflow-y-auto max-h-[340px]">
+                  {justConfig.catalogo.map((mod: AuditJustificationModuleCatalog) => {
+                    const selectedCount = (draftJustModulos[mod.tabela] || []).length;
+                    const isSelected = justSelectedTabela === mod.tabela;
+                    return (
+                      <button
+                        key={mod.tabela}
+                        type="button"
+                        onClick={() => {
+                          setJustSelectedTabela(mod.tabela);
+                          setJustFieldSearch("");
+                        }}
+                        className={`w-full px-3 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-primary/10 text-primary font-bold"
+                            : "hover:bg-muted/50 text-foreground"
+                        }`}
+                      >
+                        <span className="truncate">{mod.nome}</span>
+                        {selectedCount > 0 ? (
+                          <Badge
+                            variant="default"
+                            className="text-[10px] h-5 px-1.5 font-mono shrink-0"
+                          >
+                            {selectedCount}
+                          </Badge>
+                        ) : (
+                          <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                            0
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Coluna Campos do Módulo Selecionado */}
+              <div className="md:col-span-7 rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+                {(() => {
+                  const activeMod =
+                    justConfig.catalogo.find((m) => m.tabela === justSelectedTabela) ||
+                    justConfig.catalogo[0];
+                  if (!activeMod) {
+                    return (
+                      <div className="p-8 text-center text-xs text-muted-foreground">
+                        Nenhum módulo disponível para configuração.
+                      </div>
+                    );
+                  }
+                  const selectedInMod = new Set(draftJustModulos[activeMod.tabela] || []);
+                  const filteredFields = activeMod.campos.filter((c) => {
+                    if (!justFieldSearch.trim()) return true;
+                    const q = justFieldSearch.trim().toLowerCase();
+                    return (
+                      c.rotulo.toLowerCase().includes(q) || c.campo.toLowerCase().includes(q)
+                    );
+                  });
+
+                  return (
+                    <>
+                      <div className="px-3.5 py-2.5 border-b border-border bg-muted/30 flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <p className="text-xs font-bold text-foreground">{activeMod.nome}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {selectedInMod.size} de {activeMod.campos.length} campo(s) selecionado(s)
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              handleSetAllDraftJustModulo(
+                                activeMod.tabela,
+                                activeMod.campos.map((c) => c.campo)
+                              )
+                            }
+                            className="h-7 px-2 text-[10px] cursor-pointer"
+                          >
+                            Marcar todos
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleSetAllDraftJustModulo(activeMod.tabela, [])}
+                            className="h-7 px-2 text-[10px] cursor-pointer text-muted-foreground"
+                          >
+                            Limpar
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 border-b border-border/60">
+                        <div className="relative">
+                          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                          <Input
+                            type="text"
+                            placeholder={`Filtrar campos de ${activeMod.nome}...`}
+                            value={justFieldSearch}
+                            onChange={(e) => setJustFieldSearch(e.target.value)}
+                            className="h-8 pl-8 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-border/50 overflow-y-auto max-h-[260px]">
+                        {filteredFields.map((f) => {
+                          const checked = selectedInMod.has(f.campo);
+                          return (
+                            <label
+                              key={f.campo}
+                              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs cursor-pointer transition-colors ${
+                                checked ? "bg-primary/5" : "hover:bg-muted/30"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    handleToggleDraftJustCampo(activeMod.tabela, f.campo)
+                                  }
+                                  className="size-4 rounded border-input text-primary focus:ring-primary cursor-pointer shrink-0"
+                                />
+                                <span
+                                  className={`truncate ${
+                                    checked ? "font-semibold text-foreground" : "text-foreground/90"
+                                  }`}
+                                >
+                                  {f.rotulo}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                                {f.campo}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="px-5 py-3.5 border-t border-border bg-muted/20 gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsJustConfigModalOpen(false)}
+              disabled={isSavingJustRules}
+              className="cursor-pointer text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveJustRules}
+              disabled={isSavingJustRules}
+              className="cursor-pointer text-xs font-semibold gap-1.5"
+            >
+              {isSavingJustRules ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="size-3.5" />
+                  Salvar Configurações
+                </>
+              )}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

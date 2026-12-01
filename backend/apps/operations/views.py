@@ -39,8 +39,10 @@ from .services import (
 )
 from drf_spectacular.utils import extend_schema
 
+from django.db import transaction
 from django.db.models import Q, Sum, Count
 from apps.core.models import AuditLog
+from apps.core.serializers import AuditLogSerializer
 from apps.core.audit import (
     AuditedModelViewSetMixin,
     capturar_estado_instancia,
@@ -48,6 +50,7 @@ from apps.core.audit import (
     get_field_label,
     obter_identificador_entidade,
     registrar_log,
+    validar_justificativa_alteracao,
 )
 
 class CulturaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
@@ -555,25 +558,20 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        instance_before = self.get_object()
-        old_status = instance_before.status
-        estado_anterior = capturar_estado_instancia(instance_before)
-        instance = serializer.save()
-        instance.refresh_from_db()
-        estado_novo = capturar_estado_instancia(instance)
-        entidade_nome = obter_identificador_entidade(instance)
-        alteracoes = calcular_alteracoes(estado_anterior, estado_novo, instance=instance)
+        with transaction.atomic():
+            instance_before = self.get_object()
+            old_status = instance_before.status
+            estado_anterior = capturar_estado_instancia(instance_before)
+            instance = serializer.save()
+            instance.refresh_from_db()
+            estado_novo = capturar_estado_instancia(instance)
+            entidade_nome = obter_identificador_entidade(instance)
+            alteracoes = calcular_alteracoes(estado_anterior, estado_novo, instance=instance)
+            justificativa, campos_justificados = validar_justificativa_alteracao(
+                self.request, "PlanoOperacional", alteracoes
+            )
 
-        registrar_log(
-            tabela="PlanoOperacional",
-            entidade_id=str(instance.id),
-            acao="UPDATE",
-            request=self.request,
-            entidade_nome=entidade_nome,
-            alteracoes=alteracoes,
-            dados_anteriores=estado_anterior,
-            dados_novos=estado_novo,
-            detalhes_extras={
+            detalhes_extras = {
                 "antigo_status": old_status,
                 "novo_status": instance.status,
                 "area_planejada_ha": float(instance.area_planejada_ha),
@@ -583,8 +581,23 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 "data_colheita_real": str(instance.data_colheita_real) if instance.data_colheita_real else None,
                 "permite_sobreposicao": instance.permite_sobreposicao,
                 "justificativa_sobreposicao": instance.justificativa_sobreposicao,
-            },
-        )
+            }
+            if justificativa:
+                detalhes_extras["justificativa_alteracao"] = justificativa
+            if campos_justificados:
+                detalhes_extras["campos_justificados"] = campos_justificados
+
+            registrar_log(
+                tabela="PlanoOperacional",
+                entidade_id=str(instance.id),
+                acao="UPDATE",
+                request=self.request,
+                entidade_nome=entidade_nome,
+                alteracoes=alteracoes,
+                dados_anteriores=estado_anterior,
+                dados_novos=estado_novo,
+                detalhes_extras=detalhes_extras,
+            )
 
     def perform_destroy(self, instance):
         # Exclusão segura: se houver histórico de irrigação ou estiver em andamento/concluído, cancela em vez de apagar
@@ -630,6 +643,16 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
         if not novo_status:
             return Response({"status": "O novo status é obrigatório."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if plano.status != novo_status:
+            justificativa, _ = validar_justificativa_alteracao(
+                request,
+                "PlanoOperacional",
+                [{"campo": "status", "rotulo": "Status", "de": plano.status, "para": novo_status}],
+                fallback_justificativa=motivo,
+            )
+            if justificativa and not motivo:
+                motivo = justificativa
 
         try:
             plano = executar_transicao_status(
@@ -996,22 +1019,16 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="historico-auditoria", permission_classes=[IsAuthenticated])
     def historico_auditoria(self, request, pk=None):
         plano = self.get_object()
-        logs = AuditLog.objects.filter(
-            tabela="PlanoOperacional",
-            entidade_id=str(plano.id)
-        ).select_related("usuario")[:50]
-
-        data = []
-        for l in logs:
-            data.append({
-                "id": str(l.id),
-                "acao": l.acao,
-                "detalhes": l.detalhes,
-                "usuario": l.usuario.username if l.usuario else "Sistema",
-                "ip_address": l.ip_address,
-                "criado_em": l.criado_em.isoformat(),
-            })
-        return Response({"results": data, "total": len(data)})
+        logs = (
+            AuditLog.objects.filter(
+                tabela__in=["PlanoOperacional", "plano_operacional"],
+                entidade_id=str(plano.id),
+            )
+            .select_related("usuario")
+            .order_by("-criado_em")[:200]
+        )
+        serialized = AuditLogSerializer(logs, many=True).data
+        return Response({"results": serialized, "total": len(serialized)})
 
 class RegistroIrrigacaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Apontamentos de campo e histórico de lâmina de irrigação."""

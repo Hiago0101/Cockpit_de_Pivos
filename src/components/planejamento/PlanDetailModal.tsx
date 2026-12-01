@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "./StatusBadge";
+import { PlanHistoryModal } from "./PlanHistoryModal";
 import {
   api,
   type CropPlan,
@@ -22,6 +23,7 @@ import {
   FileText,
   Edit,
   Trash2,
+  History,
 } from "lucide-react";
 
 interface PlanDetailModalProps {
@@ -55,6 +57,7 @@ export function PlanDetailModal({
   onDelete,
 }: PlanDetailModalProps) {
   const [localCrop, setLocalCrop] = useState<Crop | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     if (!plan) return;
@@ -113,7 +116,8 @@ export function PlanDetailModal({
     : Number(plan.area_planejada_ha || 0);
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* Banner Visual com parte da Imagem da Cultura */}
         {cropImage && (
@@ -389,42 +393,62 @@ export function PlanDetailModal({
         </div>
 
         <DialogFooter className="shrink-0 border-t border-border px-5 py-3 bg-muted/20">
-          <div className="flex items-center justify-end w-full gap-2">
-            {!hasMultipleVarieties && onDelete && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                onClick={() => {
-                  onClose();
-                  onDelete(plan);
-                }}
-                title="Excluir Planejamento"
-              >
-                <Trash2 className="size-3.5" />
-                Excluir
-              </Button>
-            )}
-            {!hasMultipleVarieties && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-xs gap-1 cursor-pointer"
-                onClick={() => {
-                  onClose();
-                  onEdit(plan);
-                }}
-              >
-                <Edit className="size-3.5" />
-                Editar
-              </Button>
-            )}
-            <Button variant="default" size="sm" onClick={onClose} className="cursor-pointer">
-              Fechar
+          <div className="flex items-center justify-between w-full gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs gap-1.5 cursor-pointer"
+              onClick={() => setHistoryOpen(true)}
+              title="Ver linha do tempo de alterações deste planejamento"
+            >
+              <History className="size-3.5 text-primary" />
+              Histórico
             </Button>
+
+            <div className="flex items-center gap-2">
+              {!hasMultipleVarieties && onDelete && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-xs gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                  onClick={() => {
+                    onClose();
+                    onDelete(plan);
+                  }}
+                  title="Excluir Planejamento"
+                >
+                  <Trash2 className="size-3.5" />
+                  Excluir
+                </Button>
+              )}
+              {!hasMultipleVarieties && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs gap-1 cursor-pointer"
+                  onClick={() => {
+                    onClose();
+                    onEdit(plan);
+                  }}
+                >
+                  <Edit className="size-3.5" />
+                  Editar
+                </Button>
+              )}
+              <Button variant="default" size="sm" onClick={onClose} className="cursor-pointer">
+                Fechar
+              </Button>
+            </div>
           </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <PlanHistoryModal
+      plan={plan}
+      isOpen={historyOpen}
+      onClose={() => setHistoryOpen(false)}
+    />
+    </>
   );
 }

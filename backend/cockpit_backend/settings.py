@@ -183,6 +183,12 @@ else:
 
 CORS_ALLOW_CREDENTIALS = True
 
+from corsheaders.defaults import default_headers
+CORS_ALLOW_HEADERS = [
+    *default_headers,
+    "x-audit-justification",
+]
+
 _csrf_env = [o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 CSRF_TRUSTED_ORIGINS = _csrf_env or _cors_env
 

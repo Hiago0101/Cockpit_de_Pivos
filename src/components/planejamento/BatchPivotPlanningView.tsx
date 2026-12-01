@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { CultureShapeModal } from "./CultureShapeModal";
+import { PlanHistoryModal } from "./PlanHistoryModal";
 import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
 import { toast } from "sonner";
@@ -65,6 +66,7 @@ import {
   Handshake,
   Loader2,
   AlertTriangle,
+  History,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 
@@ -100,6 +102,9 @@ export function BatchPivotPlanningView() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [planToDelete, setPlanToDelete] = useState<CropPlan | null>(null);
   const [isDeletingPlan, setIsDeletingPlan] = useState(false);
+
+  // Modal de Histórico / Timeline de Alterações do Planejamento
+  const [historyPlan, setHistoryPlan] = useState<CropPlan | null>(null);
 
   // Modal de Edição Individual de Shape da Cultura
   const [cultureShapeModalOpen, setCultureShapeModalOpen] = useState(false);
@@ -2429,6 +2434,18 @@ export function BatchPivotPlanningView() {
                                       </div>
 
                                       <div className="flex items-center gap-0.5">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="ghost"
+                                          onClick={() => setHistoryPlan(plan)}
+                                          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-primary cursor-pointer"
+                                          title="Ver histórico de alterações deste planejamento"
+                                        >
+                                          <History className="size-3 mr-1" />
+                                          Histórico
+                                        </Button>
+
                                         {canEdit("planejamento") && (
                                           <Button
                                             type="button"
@@ -2561,6 +2578,13 @@ export function BatchPivotPlanningView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Modal de Histórico / Timeline de Alterações do Planejamento */}
+      <PlanHistoryModal
+        plan={historyPlan}
+        isOpen={Boolean(historyPlan)}
+        onClose={() => setHistoryPlan(null)}
+      />
 
       {/* Modal de Sincronização de Planejamento (PIMS) */}
       <SincronizacaoModal
