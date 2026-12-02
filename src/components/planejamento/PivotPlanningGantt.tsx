@@ -1197,7 +1197,6 @@ export function PivotPlanningGantt({
   const resolveEventsSortKey = (
     events: PlanCalendarEvent[],
     field: "plantio_efetivo" | "colheita_efetiva",
-    dir: "asc" | "desc",
     windowStartIso: string,
     windowEndIso: string
   ): UnitDateSortKey => {
@@ -1226,9 +1225,12 @@ export function PivotPlanningGantt({
 
     if (dates.length === 0) return { tier: 2, date: null };
     dates.sort((a, b) => a.localeCompare(b));
+    // Para Data Plantio, sempre usa a menor data do talhão/divisão no período;
+    // para Data Colheita, sempre usa a maior data do talhão/divisão no período.
+    // A direção ASC/DESC é aplicada sobre essa mesma data em compareSortKeys.
     return {
       tier: hasVisible ? 0 : 1,
-      date: dir === "asc" ? dates[0]! : dates[dates.length - 1]!,
+      date: field === "plantio_efetivo" ? dates[0]! : dates[dates.length - 1]!,
     };
   };
 
@@ -1444,7 +1446,7 @@ export function PivotPlanningGantt({
           for (const [divKey, divEvts] of byDivision.entries()) {
             divSortKeyCache.set(
               divKey,
-              resolveEventsSortKey(divEvts, sortBy, sortDir, windowStartIso, windowEndIso)
+              resolveEventsSortKey(divEvts, sortBy, windowStartIso, windowEndIso)
             );
           }
         }
@@ -1512,7 +1514,7 @@ export function PivotPlanningGantt({
             }
             const laneIndices = Array.from({ length: divLanes }, (_, idx) => idx);
             const laneKeys = laneIndices.map((idx) =>
-              resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, sortDir, windowStartIso, windowEndIso)
+              resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, windowStartIso, windowEndIso)
             );
             laneIndices.sort((ia, ib) => {
               const cmp = compareSortKeys(laneKeys[ia]!, laneKeys[ib]!, dirFactor);
@@ -1599,7 +1601,7 @@ export function PivotPlanningGantt({
           }
           const laneIndices = Array.from({ length: totalLogicalLanes }, (_, idx) => idx);
           const laneKeys = laneIndices.map((idx) =>
-            resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, sortDir, windowStartIso, windowEndIso)
+            resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, windowStartIso, windowEndIso)
           );
           laneIndices.sort((ia, ib) => {
             const cmp = compareSortKeys(laneKeys[ia]!, laneKeys[ib]!, dirFactor);
@@ -1751,7 +1753,7 @@ export function PivotPlanningGantt({
           const evts = timelineByUnit.eventsMap.get(u.id) || [];
           dateKeyCache.set(
             u.id,
-            resolveEventsSortKey(evts, sortBy, sortDir, windowStartIso, windowEndIso)
+            resolveEventsSortKey(evts, sortBy, windowStartIso, windowEndIso)
           );
         }
       }
