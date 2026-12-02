@@ -275,21 +275,31 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
                 "descricao": "Nome oficial da cultura agrícola",
                 "exemplo": "ALGODAO HERBACEO",
             },
+            {
+                "campo": "dias_ciclo",
+                "rotulo": "Dias de Ciclo",
+                "obrigatorio": False,
+                "descricao": "Quantidade padrão de dias entre o plantio e a previsão de colheita da cultura (opcional)",
+                "exemplo": 120,
+            },
         ],
         "mapeamento_padrao": {
             "id_externo": "ID_OCUPACAO",
             "descricao_abreviada": "DA_OCUPACAO",
             "descricao": "DE_OCUPACAO",
+            "dias_ciclo": "",
         },
         "exemplo_payload_recebimento": {
             "ID_OCUPACAO": "12",
             "DA_OCUPACAO": "ALGODAO",
             "DE_OCUPACAO": "ALGODAO HERBACEO",
+            "DIAS_CICLO": 120,
         },
         "exemplo_payload_gravacao": {
             "id_externo": "12",
             "descricao_abreviada": "ALGODAO",
             "descricao": "ALGODAO HERBACEO",
+            "dias_ciclo": 120,
         },
     },
     "variedades": {
@@ -318,21 +328,31 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
                 "descricao": "ID externo da cultura à qual a variedade pertence",
                 "exemplo": "12",
             },
+            {
+                "campo": "dias_ciclo",
+                "rotulo": "Dias de Ciclo",
+                "obrigatorio": False,
+                "descricao": "Quantidade padrão de dias entre o plantio e a previsão de colheita da variedade (opcional)",
+                "exemplo": 120,
+            },
         ],
         "mapeamento_padrao": {
             "id_externo": "ID_VARIEDADE",
             "descricao": "DE_VARIEDADE",
             "cultura_id_externo": "ID_OCUPACAO",
+            "dias_ciclo": "",
         },
         "exemplo_payload_recebimento": {
             "ID_VARIEDADE": "450",
             "DE_VARIEDADE": "TMG 44 B2RF",
             "ID_OCUPACAO": "12",
+            "DIAS_CICLO": 120,
         },
         "exemplo_payload_gravacao": {
             "id_externo": "450",
             "descricao": "TMG 44 B2RF",
             "cultura_id_externo": "12",
+            "dias_ciclo": 120,
         },
     },
     "planejamento": {
@@ -566,6 +586,16 @@ def _get_nested_value(obj: dict, path: str) -> Any:
     return curr
 
 
+def _normalizar_int_positivo_integracao(valor: Any) -> Optional[int]:
+    if valor in (None, ""):
+        return None
+    try:
+        num = int(round(float(str(valor).strip().replace(",", "."))))
+        return num if num > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], entidade: str) -> Dict[str, Any]:
     """
     Transforma um item do payload de recebimento (qualquer formato externo)
@@ -590,7 +620,9 @@ def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], en
                 valor_encontrado = val
                 break
 
-        if valor_encontrado is None:
+        if campo_sistema == "dias_ciclo":
+            resultado[campo_sistema] = _normalizar_int_positivo_integracao(valor_encontrado)
+        elif valor_encontrado is None:
             resultado[campo_sistema] = ""
         elif isinstance(valor_encontrado, (int, float)):
             if campo_sistema in ("area_ha", "area_planejada_ha"):
@@ -599,8 +631,6 @@ def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], en
                 resultado[campo_sistema] = str(valor_encontrado).strip()
         else:
             resultado[campo_sistema] = str(valor_encontrado).strip()
-
-
 
     return resultado
 
@@ -1746,6 +1776,7 @@ def executar_importacao_itens(
                 descricao = str(item.get("descricao") or "").strip()
                 descricao_abrev = str(item.get("descricao_abreviada") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                dias_ciclo = _normalizar_int_positivo_integracao(item.get("dias_ciclo"))
 
                 if not descricao:
                     continue
@@ -1769,6 +1800,7 @@ def executar_importacao_itens(
                                 obj.descricao = desc_safe
                                 if abrev_safe: obj.descricao_abreviada = abrev_safe
                                 if id_ext_safe: obj.id_externo = id_ext_safe
+                                if dias_ciclo is not None: obj.dias_ciclo = dias_ciclo
                                 obj.save()
                                 total_atualizados += 1
                             else:
@@ -1778,6 +1810,7 @@ def executar_importacao_itens(
                                 descricao=desc_safe,
                                 descricao_abreviada=abrev_safe,
                                 id_externo=id_ext_safe,
+                                dias_ciclo=dias_ciclo,
                             )
                             total_criados += 1
                 except Exception as e:
@@ -1791,6 +1824,7 @@ def executar_importacao_itens(
                 descricao = str(item.get("descricao") or "").strip()
                 cultura_id_ext = str(item.get("cultura_id_externo") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                dias_ciclo = _normalizar_int_positivo_integracao(item.get("dias_ciclo"))
 
                 if not descricao:
                     continue
@@ -1821,6 +1855,7 @@ def executar_importacao_itens(
                                 obj.descricao = desc_safe
                                 if cultura: obj.cultura = cultura
                                 if id_ext_safe: obj.id_externo = id_ext_safe
+                                if dias_ciclo is not None: obj.dias_ciclo = dias_ciclo
                                 obj.save()
                                 total_atualizados += 1
                             else:
@@ -1830,6 +1865,7 @@ def executar_importacao_itens(
                                 descricao=desc_safe,
                                 cultura=cultura,
                                 id_externo=id_ext_safe,
+                                dias_ciclo=dias_ciclo,
                                 ativo=True,
                             )
                             total_criados += 1

@@ -83,9 +83,9 @@ import {
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
     meta: [
-      { title: "Usuários, Permissões e Integrações — Cockpit de Pivôs" },
+      { title: "Administração — Cockpit Agrícola" },
       { name: "description", content: "Gerenciamento de colaboradores Microsoft 365, grupos de permissões por tela e configuração de APIs e payloads de integração." },
-      { property: "og:title", content: "Usuários, Permissões e Integrações — Cockpit de Pivôs" },
+      { property: "og:title", content: "Administração — Cockpit Agrícola" },
       { property: "og:description", content: "Gerenciamento de colaboradores Microsoft 365, grupos de permissões por tela e configuração de APIs e payloads de integração." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -175,7 +175,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
   },
   {
     codigo: "usuarios_grupos",
-    nome: "Usuários & Acessos",
+    nome: "Administração",
     rota: "/configuracoes",
     isCadastro: true,
     subtitulo: "Gestão de colaboradores Microsoft 365, grupos de permissões e integrações de API",
@@ -1178,11 +1178,13 @@ function ConfiguracoesPage() {
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
       { campo: "descricao_abreviada", label: "Descrição Abreviada", obrigatorio: false },
       { campo: "descricao", label: "Descrição Completa", obrigatorio: true },
+      { campo: "dias_ciclo", label: "Dias de Ciclo", obrigatorio: false },
     ],
     variedades: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
       { campo: "descricao", label: "Descrição da Variedade", obrigatorio: true },
       { campo: "cultura_id_externo", label: "ID Externo da Cultura", obrigatorio: true },
+      { campo: "dias_ciclo", label: "Dias de Ciclo", obrigatorio: false },
     ],
     parceiros: [
       { campo: "id_externo", label: "ID Externo (RECNO)", obrigatorio: false },
@@ -1877,7 +1879,7 @@ function ConfiguracoesPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Usuários, Permissões & Integrações API
+            Administração
           </h1>
           <p className="text-sm text-muted-foreground">
             Acesso corporativo Microsoft 365, matriz de permissões por tela e amarra de payloads de integração externa.
