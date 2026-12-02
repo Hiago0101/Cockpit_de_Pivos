@@ -820,6 +820,16 @@ function VariedadesPage() {
             width: "160px",
           },
           {
+            header: "Dias de Ciclo",
+            accessor: (it: any) => (
+              <span className="font-mono text-xs text-muted-foreground">
+                {it["dias_ciclo"] ? `${it["dias_ciclo"]} dias` : "—"}
+              </span>
+            ),
+            sortValue: (it: any) => (it["dias_ciclo"] ? Number(it["dias_ciclo"]) : null),
+            width: "120px",
+          },
+          {
             header: "ID Externo",
             accessor: (it: any) => (
               <code className="font-mono text-xs text-muted-foreground">{it["id_externo"] || "—"}</code>

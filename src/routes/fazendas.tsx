@@ -757,7 +757,7 @@ function FazendasPage() {
                 )}
 
                 <p className="text-[11px] text-muted-foreground">
-                  Alterações aqui atualizam automaticamente a permissão em <strong>Usuários &amp; Acessos</strong>. Administradores já possuem acesso total a todas as filiais.
+                  Alterações aqui atualizam automaticamente a permissão em <strong>Administração</strong>. Administradores já possuem acesso total a todas as filiais.
                 </p>
               </div>
             )}

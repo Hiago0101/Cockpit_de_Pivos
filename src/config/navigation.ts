@@ -57,7 +57,7 @@ export const primaryNavigation: NavigationItem[] = [
 ];
 
 export const secondaryNavigation: NavigationItem[] = [
-  { label: "Usuários & Acessos", path: "/configuracoes", icon: Settings, modulo: "usuarios_grupos" },
+  { label: "Administração", path: "/configuracoes", icon: Settings, modulo: "usuarios_grupos" },
 ];
 
 export const BrandIcon = Leaf;
