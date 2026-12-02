@@ -1190,7 +1190,6 @@ export function PivotPlanningGantt({
   }, [allPlanningUnits, selectedUnits]);
 
   type UnitDateSortKey = {
-    tier: number; // 0 = ativo na data ref, 1 = próximo futuro na janela, 2 = passado, 3 = sem data
     tier: number; // 0 = tem evento no período selecionado, 1 = apenas fora da janela, 2 = sem data
     date: string | null;
   };
@@ -1204,7 +1203,6 @@ export function PivotPlanningGantt({
   ): UnitDateSortKey => {
     const nonInherited = events.filter((e) => !e.is_inherited_from_pivo);
     const source = nonInherited.length > 0 ? nonInherited : events;
-    if (source.length === 0) return { tier: 3, date: null };
     if (source.length === 0) return { tier: 2, date: null };
 
     const getEffStart = (evt: PlanCalendarEvent): string =>
@@ -1212,65 +1210,23 @@ export function PivotPlanningGantt({
     const getEffEnd = (evt: PlanCalendarEvent): string =>
       (evt.data_colheita_real || evt.data_colheita_prevista || "").slice(0, 10);
 
-    // Prioriza eventos que intersectam o horizonte visível do Gantt
     // Considera todos os eventos visíveis no período selecionado do Gantt
     const visibleEvts = source.filter((evt) => {
       const s = getEffStart(evt);
       const e = getEffEnd(evt) || s;
       return Boolean(s) && e >= windowStartIso && s <= windowEndIso;
     });
-    const pool = visibleEvts.length > 0 ? visibleEvts : source;
 
-    // 1. Eventos ativos na Data de Referência (Hoje ou data simulada)
-    const activeAtRef = pool.filter((evt) => {
-      const s = getEffStart(evt);
-      const e = getEffEnd(evt) || s;
-      return Boolean(s) && s <= effectiveRefDate && effectiveRefDate <= e;
-    });
     const hasVisible = visibleEvts.length > 0;
     const pool = hasVisible ? visibleEvts : source;
 
-    let tier = 0;
-    let candidates: PlanCalendarEvent[] = activeAtRef;
-
-    // 2. Se livre na Data de Referência, escolhe o próximo evento futuro na janela
-    if (candidates.length === 0) {
-      const upcoming = pool
-        .filter((evt) => getEffStart(evt) > effectiveRefDate)
-        .sort((a, b) => getEffStart(a).localeCompare(getEffStart(b)));
-      if (upcoming.length > 0) {
-        tier = 1;
-        const earliestStart = getEffStart(upcoming[0]!);
-        candidates = upcoming.filter((e) => getEffStart(e) === earliestStart);
-      }
-    }
-
-    // 3. Se só houver eventos anteriores na janela, escolhe o mais recente
-    if (candidates.length === 0) {
-      const past = [...pool].sort((a, b) =>
-        (getEffEnd(b) || getEffStart(b)).localeCompare(
-          getEffEnd(a) || getEffStart(a)
-        )
-      );
-      if (past.length > 0) {
-        tier = 2;
-        const latestEnd = getEffEnd(past[0]!) || getEffStart(past[0]!);
-        candidates = past.filter(
-          (e) => (getEffEnd(e) || getEffStart(e)) === latestEnd
-        );
-      }
-    }
-
-    const dates = candidates
     const dates = pool
       .map((evt) => (field === "plantio_efetivo" ? getEffStart(evt) : getEffEnd(evt)))
       .filter((d) => Boolean(d));
 
-    if (dates.length === 0) return { tier: 3, date: null };
     if (dates.length === 0) return { tier: 2, date: null };
     dates.sort((a, b) => a.localeCompare(b));
     return {
-      tier,
       tier: hasVisible ? 0 : 1,
       date: dir === "asc" ? dates[0]! : dates[dates.length - 1]!,
     };
@@ -1511,8 +1467,6 @@ export function PivotPlanningGantt({
             return tieBreak();
           }
 
-          const keyA = divSortKeyCache.get(a) ?? { tier: 3, date: null };
-          const keyB = divSortKeyCache.get(b) ?? { tier: 3, date: null };
           const keyA = divSortKeyCache.get(a) ?? { tier: 2, date: null };
           const keyB = divSortKeyCache.get(b) ?? { tier: 2, date: null };
           const cmp = compareSortKeys(keyA, keyB, dirFactor);
@@ -1820,8 +1774,6 @@ export function PivotPlanningGantt({
           return tieBreak();
         }
 
-        const keyA = dateKeyCache.get(a.id) ?? { tier: 3, date: null };
-        const keyB = dateKeyCache.get(b.id) ?? { tier: 3, date: null };
         const keyA = dateKeyCache.get(a.id) ?? { tier: 2, date: null };
         const keyB = dateKeyCache.get(b.id) ?? { tier: 2, date: null };
         const cmp = compareSortKeys(keyA, keyB, dirFactor);
