@@ -541,9 +541,9 @@ export function PivotPlanningGantt({
   const farmOptions = useMemo(() => {
     const farmIdsWithUnits = showUnplanned
       ? new Set<string>([
-          ...fields.map((fl) => String(fl.fazenda)),
-          ...pivotsTalhao.map((pt) => String(pt.fazenda)),
-        ])
+        ...fields.map((fl) => String(fl.fazenda)),
+        ...pivotsTalhao.map((pt) => String(pt.fazenda)),
+      ])
       : null;
     return farms
       .filter(
@@ -1007,12 +1007,12 @@ export function PivotPlanningGantt({
         const areaVal = isSubTalhaoUnit
           ? Number(firstPt?.area_ha || evt.area_planejada_ha || 0)
           : Number(
-              physFieldObj?.area_ha ||
-                physFieldObj?.area_kml_ha ||
-                (physPivotObj as any)?.area_ha ||
-                evt.area_planejada_ha ||
-                0
-            );
+            physFieldObj?.area_ha ||
+            physFieldObj?.area_kml_ha ||
+            (physPivotObj as any)?.area_ha ||
+            evt.area_planejada_ha ||
+            0
+          );
         unitMap.set(key, {
           id: key,
           tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
@@ -1189,6 +1189,105 @@ export function PivotPlanningGantt({
     return allPlanningUnits.filter((u) => sel.has(u.id));
   }, [allPlanningUnits, selectedUnits]);
 
+  type UnitDateSortKey = {
+    tier: number; // 0 = ativo na data ref, 1 = próximo futuro na janela, 2 = passado, 3 = sem data
+    tier: number; // 0 = tem evento no período selecionado, 1 = apenas fora da janela, 2 = sem data
+    date: string | null;
+  };
+
+  const resolveEventsSortKey = (
+    events: PlanCalendarEvent[],
+    field: "plantio_efetivo" | "colheita_efetiva",
+    dir: "asc" | "desc",
+    windowStartIso: string,
+    windowEndIso: string
+  ): UnitDateSortKey => {
+    const nonInherited = events.filter((e) => !e.is_inherited_from_pivo);
+    const source = nonInherited.length > 0 ? nonInherited : events;
+    if (source.length === 0) return { tier: 3, date: null };
+    if (source.length === 0) return { tier: 2, date: null };
+
+    const getEffStart = (evt: PlanCalendarEvent): string =>
+      (evt.data_plantio_real || evt.data_plantio || "").slice(0, 10);
+    const getEffEnd = (evt: PlanCalendarEvent): string =>
+      (evt.data_colheita_real || evt.data_colheita_prevista || "").slice(0, 10);
+
+    // Prioriza eventos que intersectam o horizonte visível do Gantt
+    // Considera todos os eventos visíveis no período selecionado do Gantt
+    const visibleEvts = source.filter((evt) => {
+      const s = getEffStart(evt);
+      const e = getEffEnd(evt) || s;
+      return Boolean(s) && e >= windowStartIso && s <= windowEndIso;
+    });
+    const pool = visibleEvts.length > 0 ? visibleEvts : source;
+
+    // 1. Eventos ativos na Data de Referência (Hoje ou data simulada)
+    const activeAtRef = pool.filter((evt) => {
+      const s = getEffStart(evt);
+      const e = getEffEnd(evt) || s;
+      return Boolean(s) && s <= effectiveRefDate && effectiveRefDate <= e;
+    });
+    const hasVisible = visibleEvts.length > 0;
+    const pool = hasVisible ? visibleEvts : source;
+
+    let tier = 0;
+    let candidates: PlanCalendarEvent[] = activeAtRef;
+
+    // 2. Se livre na Data de Referência, escolhe o próximo evento futuro na janela
+    if (candidates.length === 0) {
+      const upcoming = pool
+        .filter((evt) => getEffStart(evt) > effectiveRefDate)
+        .sort((a, b) => getEffStart(a).localeCompare(getEffStart(b)));
+      if (upcoming.length > 0) {
+        tier = 1;
+        const earliestStart = getEffStart(upcoming[0]!);
+        candidates = upcoming.filter((e) => getEffStart(e) === earliestStart);
+      }
+    }
+
+    // 3. Se só houver eventos anteriores na janela, escolhe o mais recente
+    if (candidates.length === 0) {
+      const past = [...pool].sort((a, b) =>
+        (getEffEnd(b) || getEffStart(b)).localeCompare(
+          getEffEnd(a) || getEffStart(a)
+        )
+      );
+      if (past.length > 0) {
+        tier = 2;
+        const latestEnd = getEffEnd(past[0]!) || getEffStart(past[0]!);
+        candidates = past.filter(
+          (e) => (getEffEnd(e) || getEffStart(e)) === latestEnd
+        );
+      }
+    }
+
+    const dates = candidates
+    const dates = pool
+      .map((evt) => (field === "plantio_efetivo" ? getEffStart(evt) : getEffEnd(evt)))
+      .filter((d) => Boolean(d));
+
+    if (dates.length === 0) return { tier: 3, date: null };
+    if (dates.length === 0) return { tier: 2, date: null };
+    dates.sort((a, b) => a.localeCompare(b));
+    return {
+      tier,
+      tier: hasVisible ? 0 : 1,
+      date: dir === "asc" ? dates[0]! : dates[dates.length - 1]!,
+    };
+  };
+
+  const compareSortKeys = (
+    a: UnitDateSortKey,
+    b: UnitDateSortKey,
+    dirFactor: number
+  ): number => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (!a.date && !b.date) return 0;
+    if (!a.date) return 1;
+    if (!b.date) return -1;
+    return a.date.localeCompare(b.date) * dirFactor;
+  };
+
   // Consolida eventos, janelas livres (incluindo transição entre ciclos do mesmo pivô físico),
   // conflitos e marcador de "Sem planejamento futuro" por unidade canônica
   const timelineByUnit = useMemo(() => {
@@ -1200,13 +1299,22 @@ export function PivotPlanningGantt({
     const unitTotalLanesMap = new Map<string, number>();
     const groupedEventIdsMap = new Map<string, string[]>();
     const diasTolerancia = (calendarData as any)?.dias_tolerancia_sobreposicao ?? 5;
+    const windowStartIso = formatDateIsoLocal(windowStart);
+    const windowEndIso = formatDateIsoLocal(windowEnd);
+    const dirFactor = sortDir === "asc" ? 1 : -1;
 
-    // Indexa pivo_fisico_codigo dos sub-talhões para garantir o mesmo agrupamento físico de allPlanningUnits
+    // Indexa pivo_fisico_codigo e área dos sub-talhões para garantir o mesmo agrupamento físico de allPlanningUnits
     const ptPhysCodeByKey = new Map<string, string>();
+    const ptAreaByKey = new Map<string, number>();
     for (const pt of pivotsTalhao) {
+      const ptKey = getCanonicalUnitKey(pt.fazenda, pt.codigo);
+      const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+      if (areaVal > 0) {
+        ptAreaByKey.set(ptKey, areaVal);
+      }
       if (pt.pivo_fisico_codigo) {
         ptPhysCodeByKey.set(
-          getCanonicalUnitKey(pt.fazenda, pt.codigo),
+          ptKey,
           pt.pivo_fisico_codigo.trim().toUpperCase()
         );
       }
@@ -1364,13 +1472,58 @@ export function PivotPlanningGantt({
           else byDivision.set(divKey, [evt]);
         }
 
-        const sortedDivisions = Array.from(byDivision.entries()).sort(([a], [b]) =>
-          a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" })
-        );
+        const getDivisionArea = (divKey: string, divEvts: PlanCalendarEvent[]): number => {
+          const fromCadastro = ptAreaByKey.get(getCanonicalUnitKey(unit.fazenda, divKey));
+          if (fromCadastro && fromCadastro > 0) return fromCadastro;
+          let maxArea = 0;
+          for (const e of divEvts) {
+            const a = Number(e.area_planejada_ha || 0);
+            if (a > maxArea) maxArea = a;
+          }
+          return maxArea;
+        };
+
+        const divSortKeyCache = new Map<string, UnitDateSortKey>();
+        if (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva") {
+          for (const [divKey, divEvts] of byDivision.entries()) {
+            divSortKeyCache.set(
+              divKey,
+              resolveEventsSortKey(divEvts, sortBy, sortDir, windowStartIso, windowEndIso)
+            );
+          }
+        }
+
+        const sortedDivisions = Array.from(byDivision.entries()).sort(([a, evtsA], [b, evtsB]) => {
+          const tieBreak = () =>
+            a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" });
+
+          if (sortBy === "nome") {
+            return tieBreak() * dirFactor;
+          }
+
+          if (sortBy === "area") {
+            const areaA = getDivisionArea(a, evtsA);
+            const areaB = getDivisionArea(b, evtsB);
+            if (areaA === 0 && areaB === 0) return tieBreak();
+            if (areaA === 0) return 1;
+            if (areaB === 0) return -1;
+            if (areaA !== areaB) return (areaA - areaB) * dirFactor;
+            return tieBreak();
+          }
+
+          const keyA = divSortKeyCache.get(a) ?? { tier: 3, date: null };
+          const keyB = divSortKeyCache.get(b) ?? { tier: 3, date: null };
+          const keyA = divSortKeyCache.get(a) ?? { tier: 2, date: null };
+          const keyB = divSortKeyCache.get(b) ?? { tier: 2, date: null };
+          const cmp = compareSortKeys(keyA, keyB, dirFactor);
+          if (cmp !== 0) return cmp;
+          return tieBreak();
+        });
 
         let laneOffset = 0;
         for (const [divKey, divEvents] of sortedDivisions) {
           const divLaneEnds: Date[] = [];
+          const localLaneByEvent = new Map<string, number>();
           for (const evt of divEvents) {
             const sDate = new Date(getStart(evt) + "T00:00:00");
             const eDate = new Date(getEnd(evt) + "T00:00:00");
@@ -1390,10 +1543,35 @@ export function PivotPlanningGantt({
               assigned = divLaneEnds.length;
               divLaneEnds.push(eDate);
             }
-            eventLanesMap.set(evt.id, laneOffset + assigned);
+            localLaneByEvent.set(evt.id, assigned);
           }
 
           const divLanes = Math.max(1, divLaneEnds.length);
+
+          // Se a divisão possui múltiplas faixas paralelas e a ordenação é por data, ordena também as sub-faixas
+          const laneRemap = new Map<number, number>();
+          if (divLanes > 1 && (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva")) {
+            const eventsByLocalLane: PlanCalendarEvent[][] = Array.from({ length: divLanes }, () => []);
+            for (const evt of divEvents) {
+              const l = localLaneByEvent.get(evt.id) ?? 0;
+              eventsByLocalLane[l]?.push(evt);
+            }
+            const laneIndices = Array.from({ length: divLanes }, (_, idx) => idx);
+            const laneKeys = laneIndices.map((idx) =>
+              resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, sortDir, windowStartIso, windowEndIso)
+            );
+            laneIndices.sort((ia, ib) => {
+              const cmp = compareSortKeys(laneKeys[ia]!, laneKeys[ib]!, dirFactor);
+              return cmp !== 0 ? cmp : ia - ib;
+            });
+            laneIndices.forEach((oldIdx, newIdx) => laneRemap.set(oldIdx, newIdx));
+          }
+
+          for (const evt of divEvents) {
+            const oldLocal = localLaneByEvent.get(evt.id) ?? 0;
+            const finalLocal = laneRemap.has(oldLocal) ? laneRemap.get(oldLocal)! : oldLocal;
+            eventLanesMap.set(evt.id, laneOffset + finalLocal);
+          }
 
           // Sweep-line de janelas livres específico desta divisão (ex: P1B livre entre Algodão e Milho Doce)
           if (divEvents.length > 1) {
@@ -1435,6 +1613,7 @@ export function PivotPlanningGantt({
         unitTotalLanesMap.set(unit.id, Math.max(1, laneOffset));
       } else {
         const laneEndDates: Date[] = [];
+        const localLaneByEvent = new Map<string, number>();
         for (const evt of combinedEvents) {
           const sDate = new Date(getStart(evt) + "T00:00:00");
           const eDate = new Date(getEnd(evt) + "T00:00:00");
@@ -1453,9 +1632,32 @@ export function PivotPlanningGantt({
             assigned = laneEndDates.length;
             laneEndDates.push(eDate);
           }
-          eventLanesMap.set(evt.id, assigned);
+          localLaneByEvent.set(evt.id, assigned);
         }
-        unitTotalLanesMap.set(unit.id, Math.max(1, laneEndDates.length));
+
+        const totalLogicalLanes = Math.max(1, laneEndDates.length);
+        const laneRemap = new Map<number, number>();
+        if (totalLogicalLanes > 1 && (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva")) {
+          const eventsByLocalLane: PlanCalendarEvent[][] = Array.from({ length: totalLogicalLanes }, () => []);
+          for (const evt of combinedEvents) {
+            const l = localLaneByEvent.get(evt.id) ?? 0;
+            eventsByLocalLane[l]?.push(evt);
+          }
+          const laneIndices = Array.from({ length: totalLogicalLanes }, (_, idx) => idx);
+          const laneKeys = laneIndices.map((idx) =>
+            resolveEventsSortKey(eventsByLocalLane[idx] || [], sortBy, sortDir, windowStartIso, windowEndIso)
+          );
+          laneIndices.sort((ia, ib) => {
+            const cmp = compareSortKeys(laneKeys[ia]!, laneKeys[ib]!, dirFactor);
+            return cmp !== 0 ? cmp : ia - ib;
+          });
+          laneIndices.forEach((oldIdx, newIdx) => laneRemap.set(oldIdx, newIdx));
+        }
+        for (const evt of combinedEvents) {
+          const oldLocal = localLaneByEvent.get(evt.id) ?? 0;
+          eventLanesMap.set(evt.id, laneRemap.has(oldLocal) ? laneRemap.get(oldLocal)! : oldLocal);
+        }
+        unitTotalLanesMap.set(unit.id, totalLogicalLanes);
 
         // Sweep-line (interval merge) para modo Talhão Lógico
         if (combinedEvents.length > 1) {
@@ -1552,77 +1754,23 @@ export function PivotPlanningGantt({
     }
 
     return { eventsMap, freeMap, conflictMap, semFuturoMap, eventLanesMap, unitTotalLanesMap, groupedEventIdsMap };
-  }, [calendarData.events, (calendarData as any)?.dias_tolerancia_sobreposicao, planningUnits, pivotsTalhao, viewMode]);
+  }, [
+    calendarData.events,
+    (calendarData as any)?.dias_tolerancia_sobreposicao,
+    planningUnits,
+    pivotsTalhao,
+    viewMode,
+    sortBy,
+    sortDir,
+    effectiveRefDate,
+    windowStart,
+    windowEnd,
+  ]);
 
   // Agrupamento das unidades por filial/fazenda com ordenação interna configurável (ASC/DESC)
   const unitsByFarm = useMemo(() => {
     const windowStartIso = formatDateIsoLocal(windowStart);
     const windowEndIso = formatDateIsoLocal(windowEnd);
-
-    const getEffectiveStart = (evt: PlanCalendarEvent): string =>
-      (evt.data_plantio_real || evt.data_plantio || "").slice(0, 10);
-    const getEffectiveEnd = (evt: PlanCalendarEvent): string =>
-      (evt.data_colheita_real || evt.data_colheita_prevista || "").slice(0, 10);
-
-    const resolveUnitSortDate = (
-      unitId: string,
-      field: "plantio_efetivo" | "colheita_efetiva",
-      dir: "asc" | "desc"
-    ): string | null => {
-      const allEvts = timelineByUnit.eventsMap.get(unitId) || [];
-      if (allEvts.length === 0) return null;
-
-      // Prioriza eventos que intersectam o horizonte visível do Gantt
-      const visibleEvts = allEvts.filter((evt) => {
-        const s = getEffectiveStart(evt);
-        const e = getEffectiveEnd(evt) || s;
-        return Boolean(s) && e >= windowStartIso && s <= windowEndIso;
-      });
-      const pool = visibleEvts.length > 0 ? visibleEvts : allEvts;
-
-      // 1. Eventos ativos na Data de Referência (Hoje ou data simulada)
-      const activeAtRef = pool.filter((evt) => {
-        const s = getEffectiveStart(evt);
-        const e = getEffectiveEnd(evt) || s;
-        return Boolean(s) && s <= effectiveRefDate && effectiveRefDate <= e;
-      });
-
-      let candidates: PlanCalendarEvent[] = activeAtRef;
-
-      // 2. Se livre na Data de Referência, escolhe o próximo evento futuro na janela
-      if (candidates.length === 0) {
-        const upcoming = pool
-          .filter((evt) => getEffectiveStart(evt) > effectiveRefDate)
-          .sort((a, b) => getEffectiveStart(a).localeCompare(getEffectiveStart(b)));
-        if (upcoming.length > 0) {
-          const earliestStart = getEffectiveStart(upcoming[0]!);
-          candidates = upcoming.filter((e) => getEffectiveStart(e) === earliestStart);
-        }
-      }
-
-      // 3. Se só houver eventos anteriores na janela, escolhe o mais recente
-      if (candidates.length === 0) {
-        const past = [...pool].sort((a, b) =>
-          (getEffectiveEnd(b) || getEffectiveStart(b)).localeCompare(
-            getEffectiveEnd(a) || getEffectiveStart(a)
-          )
-        );
-        if (past.length > 0) {
-          const latestEnd = getEffectiveEnd(past[0]!) || getEffectiveStart(past[0]!);
-          candidates = past.filter(
-            (e) => (getEffectiveEnd(e) || getEffectiveStart(e)) === latestEnd
-          );
-        }
-      }
-
-      const dates = candidates
-        .map((evt) => (field === "plantio_efetivo" ? getEffectiveStart(evt) : getEffectiveEnd(evt)))
-        .filter((d) => Boolean(d));
-
-      if (dates.length === 0) return null;
-      dates.sort((a, b) => a.localeCompare(b));
-      return dir === "asc" ? dates[0]! : dates[dates.length - 1]!;
-    };
 
     const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
 
@@ -1643,10 +1791,14 @@ export function PivotPlanningGantt({
     });
 
     for (const group of groups) {
-      const dateCache = new Map<string, string | null>();
+      const dateKeyCache = new Map<string, UnitDateSortKey>();
       if (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva") {
         for (const u of group.units) {
-          dateCache.set(u.id, resolveUnitSortDate(u.id, sortBy, sortDir));
+          const evts = timelineByUnit.eventsMap.get(u.id) || [];
+          dateKeyCache.set(
+            u.id,
+            resolveEventsSortKey(evts, sortBy, sortDir, windowStartIso, windowEndIso)
+          );
         }
       }
 
@@ -1668,13 +1820,12 @@ export function PivotPlanningGantt({
           return tieBreak();
         }
 
-        const dateA = dateCache.get(a.id) ?? null;
-        const dateB = dateCache.get(b.id) ?? null;
-        if (!dateA && !dateB) return tieBreak();
-        if (!dateA) return 1;
-        if (!dateB) return -1;
-        const cmp = dateA.localeCompare(dateB);
-        if (cmp !== 0) return cmp * dirFactor;
+        const keyA = dateKeyCache.get(a.id) ?? { tier: 3, date: null };
+        const keyB = dateKeyCache.get(b.id) ?? { tier: 3, date: null };
+        const keyA = dateKeyCache.get(a.id) ?? { tier: 2, date: null };
+        const keyB = dateKeyCache.get(b.id) ?? { tier: 2, date: null };
+        const cmp = compareSortKeys(keyA, keyB, dirFactor);
+        if (cmp !== 0) return cmp;
         return tieBreak();
       });
     }
@@ -1772,1160 +1923,1130 @@ export function PivotPlanningGantt({
       >
         {/* Barra de Controles e Filtros do Gantt (sticky acompanha rolagem sobre Gantt e Mapa no Cockpit) */}
         <div
-          className={`rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 shrink-0 ${
-            stickyFilterBar && !isFullscreen
+          className={`rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 shrink-0 ${stickyFilterBar && !isFullscreen
               ? "sticky top-16 z-[45] bg-card/95 backdrop-blur-md shadow-md"
               : ""
-          }`}
+            }`}
         >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
-              <CalendarDays className="size-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-bold text-foreground">
-                  Planejamento dos Pivôs
-                </h3>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
+                <CalendarDays className="size-4" />
               </div>
-              <p className="text-xs text-muted-foreground">
-                Cronograma operacional consolidado por talhão, janelas livres entre ciclos e períodos sem planejamento futuro
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {/* Alternador de Cores: Cultura vs Parceiro (vale para Gantt e Mapa) */}
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
-              <button
-                type="button"
-                onClick={() => setColorMode("cultura")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  colorMode === "cultura"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Exibir cores por Cultura no Gantt e no Mapa"
-              >
-                <Sprout className="size-3 text-emerald-500" />
-                <span>Cultura</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setColorMode("parceiro")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  colorMode === "parceiro"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Exibir cores por Parceiro no Gantt e no Mapa"
-              >
-                <Handshake className="size-3 text-blue-500" />
-                <span>Parceiro</span>
-              </button>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-foreground">
+                    Planejamento dos Pivôs
+                  </h3>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Cronograma operacional consolidado por talhão, janelas livres entre ciclos e períodos sem planejamento futuro
+                </p>
+              </div>
             </div>
 
-            {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setViewMode("logico");
-                  setSelectedUnits([]);
-                }}
-                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  viewMode === "logico"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Exibir cada subdivisão (talhão lógico) em sua própria linha"
-              >
-                Talhão Lógico
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setViewMode("fisico");
-                  setSelectedUnits([]);
-                }}
-                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  viewMode === "fisico"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Agrupar todas as subdivisões na linha do talhão físico (pivô)"
-              >
-                Talhão Físico
-              </button>
-            </div>
-
-            {/* Seletor de Horizonte de Meses */}
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
-              {([3, 6, 12, 24] as const).map((m) => (
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Alternador de Cores: Cultura vs Parceiro (vale para Gantt e Mapa) */}
+              <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
                 <button
-                  key={m}
-                  onClick={() => setHorizonMonths(m)}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                    horizonMonths === m
+                  type="button"
+                  onClick={() => setColorMode("cultura")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${colorMode === "cultura"
                       ? "bg-card text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
-                  }`}
+                    }`}
+                  title="Exibir cores por Cultura no Gantt e no Mapa"
                 >
-                  {m}m
+                  <Sprout className="size-3 text-emerald-500" />
+                  <span>Cultura</span>
                 </button>
-              ))}
-            </div>
-
-            {/* Navegação Temporal: Mover no Tempo (Mês a Mês ou Data Direta) */}
-            <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleShiftMonth(-1)}
-                className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Voltar 1 mês na data de referência"
-              >
-                <ChevronLeft className="size-3.5" />
-                <span className="hidden sm:inline">-1 Mês</span>
-              </Button>
-
-              <div className="flex items-center gap-1.5 px-2 border-x border-border/60">
-                <History className={`size-3.5 ${isFutureDate ? "text-amber-500" : "text-primary"} shrink-0`} />
-                <input
-                  type="text"
-                  value={manualDateText}
-                  onChange={(e) => handleManualDateChange(e.target.value)}
-                  onBlur={handleManualDateBlur}
-                  onKeyDown={handleManualDateKeyDown}
-                  placeholder="DD/MM/AAAA"
-                  maxLength={10}
-                  className="w-[84px] h-6 bg-transparent text-[11px] font-bold text-foreground focus:outline-none focus:bg-muted/30 focus:ring-1 focus:ring-primary/40 rounded px-1 font-mono tracking-tight"
-                  title="Data de Referência - Digite manualmente (DD/MM/AAAA) ou use o calendário"
-                />
                 <button
                   type="button"
-                  onClick={() => datePickerRef.current?.showPicker?.() || datePickerRef.current?.click()}
-                  className="p-0.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                  title="Abrir seletor de calendário"
+                  onClick={() => setColorMode("parceiro")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${colorMode === "parceiro"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  title="Exibir cores por Parceiro no Gantt e no Mapa"
                 >
-                  <Calendar className="size-3.5" />
+                  <Handshake className="size-3 text-blue-500" />
+                  <span>Parceiro</span>
                 </button>
-                <input
-                  ref={datePickerRef}
-                  type="date"
-                  value={effectiveRefDate}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      handleUpdateReferenceDate(e.target.value);
-                      const target = new Date(e.target.value + "T00:00:00");
-                      if (!isNaN(target.getTime()) && (target < windowStart || target >= windowEnd)) {
-                        setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+              </div>
+
+              {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico */}
+              <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("logico");
+                    setSelectedUnits([]);
+                  }}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${viewMode === "logico"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  title="Exibir cada subdivisão (talhão lógico) em sua própria linha"
+                >
+                  Talhão Lógico
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode("fisico");
+                    setSelectedUnits([]);
+                  }}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${viewMode === "fisico"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  title="Agrupar todas as subdivisões na linha do talhão físico (pivô)"
+                >
+                  Talhão Físico
+                </button>
+              </div>
+
+              {/* Seletor de Horizonte de Meses */}
+              <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+                {([3, 6, 12, 24] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setHorizonMonths(m)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${horizonMonths === m
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                      }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+
+              {/* Navegação Temporal: Mover no Tempo (Mês a Mês ou Data Direta) */}
+              <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleShiftMonth(-1)}
+                  className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Voltar 1 mês na data de referência"
+                >
+                  <ChevronLeft className="size-3.5" />
+                  <span className="hidden sm:inline">-1 Mês</span>
+                </Button>
+
+                <div className="flex items-center gap-1.5 px-2 border-x border-border/60">
+                  <History className={`size-3.5 ${isFutureDate ? "text-amber-500" : "text-primary"} shrink-0`} />
+                  <input
+                    type="text"
+                    value={manualDateText}
+                    onChange={(e) => handleManualDateChange(e.target.value)}
+                    onBlur={handleManualDateBlur}
+                    onKeyDown={handleManualDateKeyDown}
+                    placeholder="DD/MM/AAAA"
+                    maxLength={10}
+                    className="w-[84px] h-6 bg-transparent text-[11px] font-bold text-foreground focus:outline-none focus:bg-muted/30 focus:ring-1 focus:ring-primary/40 rounded px-1 font-mono tracking-tight"
+                    title="Data de Referência - Digite manualmente (DD/MM/AAAA) ou use o calendário"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => datePickerRef.current?.showPicker?.() || datePickerRef.current?.click()}
+                    className="p-0.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    title="Abrir seletor de calendário"
+                  >
+                    <Calendar className="size-3.5" />
+                  </button>
+                  <input
+                    ref={datePickerRef}
+                    type="date"
+                    value={effectiveRefDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleUpdateReferenceDate(e.target.value);
+                        const target = new Date(e.target.value + "T00:00:00");
+                        if (!isNaN(target.getTime()) && (target < windowStart || target >= windowEnd)) {
+                          setViewDate(new Date(target.getFullYear(), target.getMonth(), 1));
+                        }
                       }
+                    }}
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleShiftMonth(1)}
+                  className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Avançar 1 mês na data de referência"
+                >
+                  <span className="hidden sm:inline">+1 Mês</span>
+                  <ChevronRight className="size-3.5" />
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleToday}
+                  className={`h-7 px-2 text-xs font-semibold ml-0.5 cursor-pointer ${!isTimeTravelActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  title="Redefinir para data de Hoje"
+                >
+                  Hoje
+                </Button>
+              </div>
+
+              {/* Navegação da Janela do Horizonte */}
+              <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handlePrev}
+                  className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                  title="Mover janela de visualização para trás"
+                >
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleNext}
+                  className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                  title="Mover janela de visualização para frente"
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+
+              {/* Atualizar */}
+              {showRefreshButton && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    fetchCalendar(true);
+                    loadCatalogsAndBaseEvents();
+                  }}
+                  disabled={loading}
+                  className="h-8 gap-1.5 text-xs"
+                  title="Recarregar dados"
+                >
+                  <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+                </Button>
+              )}
+
+              {/* Novo Planejamento */}
+              {showNewPlanButton && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (onNewPlanClick) {
+                      onNewPlanClick();
+                    } else {
+                      setPlanToEdit(null);
+                      setFormModalOpen(true);
                     }
                   }}
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                />
-              </div>
+                  className="h-8 gap-1.5 text-xs font-semibold"
+                >
+                  <Plus className="size-3.5" />
+                  Novo Planejamento
+                </Button>
+              )}
+            </div>
+          </div>
 
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleShiftMonth(1)}
-                className="h-7 px-2 text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Avançar 1 mês na data de referência"
-              >
-                <span className="hidden sm:inline">+1 Mês</span>
-                <ChevronRight className="size-3.5" />
-              </Button>
+          {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1 border-t border-border/60 items-center">
+            <SearchableFilterSelect
+              label="Filiais"
+              allLabel={showUnplanned ? "Todas as Filiais" : "Todas as Filiais com Planejamento"}
+              searchPlaceholder="Pesquisar filial por nome..."
+              icon={<Building2 className="size-3.5 text-muted-foreground" />}
+              options={farmOptions}
+              selectedIds={selectedFarms}
+              onChange={setSelectedFarms}
+            />
 
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleToday}
-                className={`h-7 px-2 text-xs font-semibold ml-0.5 cursor-pointer ${
-                  !isTimeTravelActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:text-foreground"
+            <HierarchicalFieldFilterSelect
+              allLabel="Todos os Talhões"
+              searchPlaceholder="Pesquisar talhão físico ou divisão..."
+              groups={hierarchicalUnitGroups}
+              selectedIds={selectedUnits}
+              onChange={setSelectedUnits}
+            />
+
+            <SearchableFilterSelect
+              label="Safras"
+              allLabel="Todas as Safras com Planejamento"
+              searchPlaceholder="Pesquisar safra..."
+              icon={<Calendar className="size-3.5 text-muted-foreground" />}
+              options={seasonOptions}
+              selectedIds={selectedSeasons}
+              onChange={setSelectedSeasons}
+            />
+
+            <SearchableFilterSelect
+              label="Culturas"
+              allLabel="Todas as Culturas com Planejamento"
+              searchPlaceholder="Pesquisar cultura..."
+              icon={<Sprout className="size-3.5 text-muted-foreground" />}
+              options={cropOptions}
+              selectedIds={selectedCrops}
+              onChange={setSelectedCrops}
+            />
+
+            <button
+              type="button"
+              onClick={() => setShowUnplanned((prev) => !prev)}
+              className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer ${showUnplanned
+                  ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
+                  : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 }`}
-                title="Redefinir para data de Hoje"
-              >
-                Hoje
-              </Button>
-            </div>
-
-            {/* Navegação da Janela do Horizonte */}
-            <div className="flex items-center rounded-lg border border-border bg-background p-0.5 shadow-2xs">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handlePrev}
-                className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                title="Mover janela de visualização para trás"
-              >
-                <ChevronLeft className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleNext}
-                className="h-7 w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                title="Mover janela de visualização para frente"
-              >
-                <ChevronRight className="size-3.5" />
-              </Button>
-            </div>
-
-            {/* Atualizar */}
-            {showRefreshButton && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  fetchCalendar(true);
-                  loadCatalogsAndBaseEvents();
-                }}
-                disabled={loading}
-                className="h-8 gap-1.5 text-xs"
-                title="Recarregar dados"
-              >
-                <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-              </Button>
-            )}
-
-            {/* Novo Planejamento */}
-            {showNewPlanButton && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  if (onNewPlanClick) {
-                    onNewPlanClick();
-                  } else {
-                    setPlanToEdit(null);
-                    setFormModalOpen(true);
-                  }
-                }}
-                className="h-8 gap-1.5 text-xs font-semibold"
-              >
-                <Plus className="size-3.5" />
-                Novo Planejamento
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1 border-t border-border/60 items-center">
-          <SearchableFilterSelect
-            label="Filiais"
-            allLabel={showUnplanned ? "Todas as Filiais" : "Todas as Filiais com Planejamento"}
-            searchPlaceholder="Pesquisar filial por nome..."
-            icon={<Building2 className="size-3.5 text-muted-foreground" />}
-            options={farmOptions}
-            selectedIds={selectedFarms}
-            onChange={setSelectedFarms}
-          />
-
-          <HierarchicalFieldFilterSelect
-            allLabel="Todos os Talhões"
-            searchPlaceholder="Pesquisar talhão físico ou divisão..."
-            groups={hierarchicalUnitGroups}
-            selectedIds={selectedUnits}
-            onChange={setSelectedUnits}
-          />
-
-          <SearchableFilterSelect
-            label="Safras"
-            allLabel="Todas as Safras com Planejamento"
-            searchPlaceholder="Pesquisar safra..."
-            icon={<Calendar className="size-3.5 text-muted-foreground" />}
-            options={seasonOptions}
-            selectedIds={selectedSeasons}
-            onChange={setSelectedSeasons}
-          />
-
-          <SearchableFilterSelect
-            label="Culturas"
-            allLabel="Todas as Culturas com Planejamento"
-            searchPlaceholder="Pesquisar cultura..."
-            icon={<Sprout className="size-3.5 text-muted-foreground" />}
-            options={cropOptions}
-            selectedIds={selectedCrops}
-            onChange={setSelectedCrops}
-          />
-
-          <button
-            type="button"
-            onClick={() => setShowUnplanned((prev) => !prev)}
-            className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer ${
-              showUnplanned
-                ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
-                : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-            }`}
-            title="Exibir também talhões sem planejamento nos meses visualizados"
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              {showUnplanned ? <Eye className="size-3.5 shrink-0" /> : <EyeOff className="size-3.5 shrink-0" />}
-              <span className="truncate">Mostrar sem planejamento</span>
-            </span>
-            <span
-              className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                showUnplanned ? "bg-primary justify-end" : "bg-muted-foreground/30 justify-start"
-              }`}
+              title="Exibir também talhões sem planejamento nos meses visualizados"
             >
-              <span className="size-3 rounded-full bg-white shadow-xs" />
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* Container Principal do Gantt com Rolagem Vertical/Horizontal e Cabeçalho Fixo */}
-      <TooltipProvider delayDuration={120}>
-      <div
-        className={
-          isFullscreen
-            ? "flex-1 min-h-0 flex flex-col rounded-xl border border-border bg-card shadow-sm overflow-hidden"
-            : "relative z-0 isolate rounded-xl border border-border bg-card shadow-sm"
-        }
-      >
-        {loading && planningUnits.length === 0 ? (
-          <div className="py-24 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-            <RefreshCw className="size-5 animate-spin text-primary" />
-            <span>Carregando cronograma de planejamento...</span>
-          </div>
-        ) : planningUnits.length === 0 ? (
-          <div className="py-24 text-center text-xs text-muted-foreground space-y-2">
-            <p className="font-semibold text-foreground text-sm">Nenhuma unidade ou talhão com planejamento encontrado.</p>
-            <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
-          </div>
-        ) : (
-          <>
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-border/60 bg-muted/20 text-[11px] text-muted-foreground ${
-              isFullscreen ? "" : "rounded-t-xl"
-            }`}
-          >
-            <div className="flex items-center gap-3.5">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
-                <span className="font-medium text-foreground/85">Talhão Físico</span>
+              <span className="flex items-center gap-1.5 truncate">
+                {showUnplanned ? <Eye className="size-3.5 shrink-0" /> : <EyeOff className="size-3.5 shrink-0" />}
+                <span className="truncate">Mostrar sem planejamento</span>
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-sky-500 shrink-0" />
-                <span className="font-medium text-foreground/85">Talhão (Subdivisão)</span>
-              </span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Controle de Ordenação (mantém agrupamento por filial) */}
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                  <ArrowUpDown className="size-3" />
-                  <span className="hidden sm:inline">Ordenar:</span>
-                </span>
-                <Select
-                  value={sortBy}
-                  onValueChange={(val) =>
-                    setSortBy(val as "nome" | "area" | "plantio_efetivo" | "colheita_efetiva")
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 w-auto min-w-[160px] bg-background text-[11px] font-semibold text-foreground px-2.5 py-0 gap-1.5 shadow-2xs cursor-pointer"
-                    title="Ordenar talhões dentro de cada filial"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end" className="text-xs">
-                    <SelectItem value="nome" className="text-xs cursor-pointer">
-                      Nome do Talhão
-                    </SelectItem>
-                    <SelectItem value="area" className="text-xs cursor-pointer">
-                      Tamanho do Talhão (ha)
-                    </SelectItem>
-                    <SelectItem value="plantio_efetivo" className="text-xs cursor-pointer">
-                      Data Plantio
-                    </SelectItem>
-                    <SelectItem value="colheita_efetiva" className="text-xs cursor-pointer">
-                      Data Colheita
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <button
-                  type="button"
-                  onClick={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/35 bg-primary/10 px-2 text-[11px] font-bold text-primary hover:bg-primary/15 transition-colors cursor-pointer shrink-0"
-                  title={
-                    sortDir === "asc"
-                      ? "Ordem Crescente (ASC) — clique para inverter para Decrescente"
-                      : "Ordem Decrescente (DESC) — clique para inverter para Crescente"
-                  }
-                >
-                  {sortDir === "asc" ? (
-                    <>
-                      <ArrowUp className="size-3" />
-                      <span>ASC</span>
-                    </>
-                  ) : (
-                    <>
-                      <ArrowDown className="size-3" />
-                      <span>DESC</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <span className="hidden md:inline text-border">|</span>
-
-              <span className="font-semibold text-foreground">
-                {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
-              </span>
-              <span>·</span>
-              <span className="font-semibold text-foreground">
-                {planningUnits.length} {planningUnits.length === 1 ? "talhão" : "talhões"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsFullscreen((prev) => !prev)}
-                className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
-                title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Gantt em tela cheia"}
+              <span
+                className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${showUnplanned ? "bg-primary justify-end" : "bg-muted-foreground/30 justify-start"
+                  }`}
               >
-                {isFullscreen ? (
-                  <>
-                    <Minimize2 className="size-3 text-primary" />
-                    <span>Sair (Esc)</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="size-3 text-primary" />
-                    <span>Tela Cheia</span>
-                  </>
-                )}
-              </button>
-            </div>
+                <span className="size-3 rounded-full bg-white shadow-xs" />
+              </span>
+            </button>
           </div>
+        </div>
+
+        {/* Container Principal do Gantt com Rolagem Vertical/Horizontal e Cabeçalho Fixo */}
+        <TooltipProvider delayDuration={120}>
           <div
-            ref={ganttScrollRef}
-            onMouseDown={handleTimelineMouseDown}
-            onClickCapture={handleTimelineClickCapture}
-            className={`overflow-auto select-none w-full ${
-              isFullscreen ? "flex-1 min-h-0" : "max-h-[72vh] rounded-b-xl"
-            } ${isDraggingTimeline ? "cursor-grabbing" : "cursor-grab"}`}
+            className={
+              isFullscreen
+                ? "flex-1 min-h-0 flex flex-col rounded-xl border border-border bg-card shadow-sm overflow-hidden"
+                : "relative z-0 isolate rounded-xl border border-border bg-card shadow-sm"
+            }
           >
-            <div className="w-full min-w-[980px]">
-              {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
-              <div className="flex h-10 border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
-                {/* Coluna de Identificação da Unidade */}
-                <div className="w-60 shrink-0 px-3 font-bold text-foreground border-r border-border flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleColumnSort("nome")}
-                    className={`inline-flex items-center gap-1 text-left transition-colors cursor-pointer hover:text-primary ${
-                      sortBy === "nome" ? "text-primary font-bold" : "text-foreground font-bold"
-                    }`}
-                    title="Ordenar por Nome do Talhão"
-                  >
-                    <span>Unidade / Talhão</span>
-                    {sortBy === "nome" &&
-                      (sortDir === "asc" ? (
-                        <ArrowUp className="size-3 text-primary shrink-0" />
-                      ) : (
-                        <ArrowDown className="size-3 text-primary shrink-0" />
-                      ))}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleColumnSort("area")}
-                    className={`inline-flex items-center gap-0.5 text-[10px] transition-colors cursor-pointer hover:text-primary shrink-0 ${
-                      sortBy === "area"
-                        ? "text-primary font-bold"
-                        : "text-muted-foreground font-normal"
-                    }`}
-                    title="Ordenar por Tamanho do Talhão (ha)"
-                  >
-                    <span>Área (ha)</span>
-                    {sortBy === "area" &&
-                      (sortDir === "asc" ? (
-                        <ArrowUp className="size-2.5 text-primary shrink-0" />
-                      ) : (
-                        <ArrowDown className="size-2.5 text-primary shrink-0" />
-                      ))}
-                  </button>
-                </div>
-
-                {/* Meses do Horizonte */}
-                <div className="flex-1 flex relative">
-                  {monthColumns.map((col, idx) => {
-                    const isMonthActive = Boolean(
-                      effectiveRefDate &&
-                      effectiveRefDate.startsWith(`${col.year}-${String(col.month + 1).padStart(2, "0")}`)
-                    );
-                    const isDenseHorizon = monthColumns.length > 12;
-
-                    return (
-                      <div
-                        key={idx}
-                        onClick={() => handleMonthClick(col)}
-                        className={`flex-1 min-w-0 px-0.5 flex items-center justify-center text-center whitespace-nowrap font-bold ${
-                          isDenseHorizon ? "text-[10px] tracking-tight" : "text-[11px]"
-                        } border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${
-                          isMonthActive
-                            ? isFutureDate
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
-                              : "bg-primary/15 text-primary border-b-2 border-b-primary font-extrabold shadow-2xs"
-                            : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-                        }`}
-                        title={`Clique para ir para ${col.label} e ver o status no Mapa e Gantt`}
-                      >
-                        <div className={`flex items-center justify-center ${isDenseHorizon ? "gap-0.5" : "gap-1"} whitespace-nowrap`}>
-                          <span className="whitespace-nowrap">{col.label}</span>
-                          {isMonthActive && (
-                            <span
-                              className={`size-1.5 shrink-0 rounded-full ${
-                                isFutureDate ? "bg-amber-500" : "bg-primary"
-                              }`}
-                              title={
-                                isFutureDate
-                                  ? "Mês Simulado Ativo"
-                                  : isTimeTravelActive
-                                  ? "Mês Histórico Selecionado"
-                                  : "Mês Atual"
-                              }
-                            />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {/* Marcador de topo da Data de Referência / Viagem no Tempo */}
-                  {referenceLineLeftPercent !== null && (
-                    <div
-                      style={{ left: `${referenceLineLeftPercent}%` }}
-                      className="pointer-events-none absolute top-0 bottom-0 z-30 -translate-x-1/2 flex flex-col items-center"
-                    >
-                      <span
-                        className={`px-1.5 py-0.5 rounded-b text-[9px] font-extrabold shadow-sm whitespace-nowrap ${
-                          isFutureDate
-                            ? "bg-amber-500 text-amber-950"
-                            : "bg-primary text-primary-foreground"
-                        }`}
-                      >
-                        {isFutureDate
-                          ? `Simulado: ${effectiveRefDate.split("-").reverse().slice(0, 2).join("/")}`
-                          : isTimeTravelActive
-                          ? effectiveRefDate.split("-").reverse().slice(0, 2).join("/")
-                          : "Hoje"}
-                      </span>
-                    </div>
-                  )}
-                </div>
+            {loading && planningUnits.length === 0 ? (
+              <div className="py-24 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+                <RefreshCw className="size-5 animate-spin text-primary" />
+                <span>Carregando cronograma de planejamento...</span>
               </div>
-
-              {/* Linhas Agrupadas por Fazenda */}
-              <div className="divide-y divide-border">
-                {unitsByFarm.map((group, gIdx) => (
-                  <div key={gIdx} className="space-y-0 relative">
-                    {/* Header da Fazenda (fixo no topo durante a rolagem do grupo) */}
-                    <div className="sticky top-10 z-[35] bg-card/95 backdrop-blur-xs px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border shadow-2xs">
-                      <Building2 className="size-3.5 text-primary" />
-                      <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
-                      {group.farm?.filial && (
-                        <span className="text-[10px] text-muted-foreground font-normal">
-                          (Filial {group.farm.filial})
-                        </span>
-                      )}
-                      <span className="text-[10px] text-muted-foreground ml-auto font-normal">
-                        {group.units.length} {group.units.length === 1 ? "talhão" : "talhões"}
+            ) : planningUnits.length === 0 ? (
+              <div className="py-24 text-center text-xs text-muted-foreground space-y-2">
+                <p className="font-semibold text-foreground text-sm">Nenhuma unidade ou talhão com planejamento encontrado.</p>
+                <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-border/60 bg-muted/20 text-[11px] text-muted-foreground ${isFullscreen ? "" : "rounded-t-xl"
+                    }`}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="font-medium text-foreground/85">Talhão Físico</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-sky-500 shrink-0" />
+                      <span className="font-medium text-foreground/85">Talhão (Subdivisão)</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Controle de Ordenação (mantém agrupamento por filial) */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                        <ArrowUpDown className="size-3" />
+                        <span className="hidden sm:inline">Ordenar:</span>
                       </span>
+                      <Select
+                        value={sortBy}
+                        onValueChange={(val) =>
+                          setSortBy(val as "nome" | "area" | "plantio_efetivo" | "colheita_efetiva")
+                        }
+                      >
+                        <SelectTrigger
+                          className="h-7 w-auto min-w-[160px] bg-background text-[11px] font-semibold text-foreground px-2.5 py-0 gap-1.5 shadow-2xs cursor-pointer"
+                          title="Ordenar talhões dentro de cada filial"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end" className="text-xs">
+                          <SelectItem value="nome" className="text-xs cursor-pointer">
+                            Nome do Talhão
+                          </SelectItem>
+                          <SelectItem value="area" className="text-xs cursor-pointer">
+                            Tamanho do Talhão (ha)
+                          </SelectItem>
+                          <SelectItem value="plantio_efetivo" className="text-xs cursor-pointer">
+                            Data Plantio
+                          </SelectItem>
+                          <SelectItem value="colheita_efetiva" className="text-xs cursor-pointer">
+                            Data Colheita
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <button
+                        type="button"
+                        onClick={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/35 bg-primary/10 px-2 text-[11px] font-bold text-primary hover:bg-primary/15 transition-colors cursor-pointer shrink-0"
+                        title={
+                          sortDir === "asc"
+                            ? "Ordem Crescente (ASC) — clique para inverter para Decrescente"
+                            : "Ordem Decrescente (DESC) — clique para inverter para Crescente"
+                        }
+                      >
+                        {sortDir === "asc" ? (
+                          <>
+                            <ArrowUp className="size-3" />
+                            <span>ASC</span>
+                          </>
+                        ) : (
+                          <>
+                            <ArrowDown className="size-3" />
+                            <span>DESC</span>
+                          </>
+                        )}
+                      </button>
                     </div>
 
-                    {/* Linhas de cada Unidade / Talhão Consolidado */}
-                    {group.units.map((unit) => {
-                      const unitEvents = timelineByUnit.eventsMap.get(unit.id) || [];
-                      const unitFreePeriods = timelineByUnit.freeMap.get(unit.id) || [];
-                      const unitConflicts = timelineByUnit.conflictMap.get(unit.id) || [];
-                      const unitSemFuturo = timelineByUnit.semFuturoMap.get(unit.id);
+                    <span className="hidden md:inline text-border">|</span>
 
-                      const areaLabel = `${Number(unit.area_ha || 0).toFixed(1)} ha`;
-                      const areaTitle =
-                        unit.areas_por_ciclo.length > 1
-                          ? `Área de referência: ${Number(unit.area_ha || 0).toFixed(1)} ha (variações nos ciclos: ${unit.areas_por_ciclo.map((a) => a.toFixed(1)).join(" / ")} ha)`
-                          : "Área do talhão / pivô";
-
-                      const totalLanes = timelineByUnit.unitTotalLanesMap?.get(unit.id) ?? 1;
-                      const rowMinHeight = totalLanes * 32 + 8;
-
-                      return (
-                        <div
-                          key={unit.id}
-                          style={{ minHeight: `${rowMinHeight}px` }}
-                          className="flex hover:bg-primary/[0.04] transition-colors group relative before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-primary/35 before:opacity-0 hover:before:opacity-100 before:z-20 before:transition-opacity after:content-[''] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-primary/35 after:opacity-0 hover:after:opacity-100 after:z-20 after:transition-opacity"
-                        >
-                          {/* Coluna Esquerda da Unidade */}
-                          <div
-                            className={`w-60 shrink-0 p-3 border-r border-border border-l-2 border-l-transparent group-hover:border-l-primary/60 flex flex-col justify-center bg-card group-hover:bg-primary/[0.06] transition-colors ${
-                              unit.tipo === "TALHAO" &&
-                              unit.pivo_fisico_codigo &&
-                              unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase()
-                                ? "pl-5"
-                                : ""
+                    <span className="font-semibold text-foreground">
+                      {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
+                    </span>
+                    <span>·</span>
+                    <span className="font-semibold text-foreground">
+                      {planningUnits.length} {planningUnits.length === 1 ? "talhão" : "talhões"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsFullscreen((prev) => !prev)}
+                      className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted transition-colors cursor-pointer"
+                      title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Gantt em tela cheia"}
+                    >
+                      {isFullscreen ? (
+                        <>
+                          <Minimize2 className="size-3 text-primary" />
+                          <span>Sair (Esc)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="size-3 text-primary" />
+                          <span>Tela Cheia</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div
+                  ref={ganttScrollRef}
+                  onMouseDown={handleTimelineMouseDown}
+                  onClickCapture={handleTimelineClickCapture}
+                  className={`overflow-auto select-none w-full ${isFullscreen ? "flex-1 min-h-0" : "max-h-[72vh] rounded-b-xl"
+                    } ${isDraggingTimeline ? "cursor-grabbing" : "cursor-grab"}`}
+                >
+                  <div className="w-full min-w-[980px]">
+                    {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
+                    <div className="flex h-10 border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
+                      {/* Coluna de Identificação da Unidade */}
+                      <div className="w-60 shrink-0 px-3 font-bold text-foreground border-r border-border flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColumnSort("nome")}
+                          className={`inline-flex items-center gap-1 text-left transition-colors cursor-pointer hover:text-primary ${sortBy === "nome" ? "text-primary font-bold" : "text-foreground font-bold"
                             }`}
-                          >
-                            <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
-                              <span
-                                className={`size-2 rounded-full shrink-0 ${
-                                  unit.tipo === "PIVO" ? "bg-emerald-500" : "bg-sky-500"
+                          title="Ordenar por Nome do Talhão"
+                        >
+                          <span>Unidade / Talhão</span>
+                          {sortBy === "nome" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp className="size-3 text-primary shrink-0" />
+                            ) : (
+                              <ArrowDown className="size-3 text-primary shrink-0" />
+                            ))}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColumnSort("area")}
+                          className={`inline-flex items-center gap-0.5 text-[10px] transition-colors cursor-pointer hover:text-primary shrink-0 ${sortBy === "area"
+                              ? "text-primary font-bold"
+                              : "text-muted-foreground font-normal"
+                            }`}
+                          title="Ordenar por Tamanho do Talhão (ha)"
+                        >
+                          <span>Área (ha)</span>
+                          {sortBy === "area" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp className="size-2.5 text-primary shrink-0" />
+                            ) : (
+                              <ArrowDown className="size-2.5 text-primary shrink-0" />
+                            ))}
+                        </button>
+                      </div>
+
+                      {/* Meses do Horizonte */}
+                      <div className="flex-1 flex relative">
+                        {monthColumns.map((col, idx) => {
+                          const isMonthActive = Boolean(
+                            effectiveRefDate &&
+                            effectiveRefDate.startsWith(`${col.year}-${String(col.month + 1).padStart(2, "0")}`)
+                          );
+                          const isDenseHorizon = monthColumns.length > 12;
+
+                          return (
+                            <div
+                              key={idx}
+                              onClick={() => handleMonthClick(col)}
+                              className={`flex-1 min-w-0 px-0.5 flex items-center justify-center text-center whitespace-nowrap font-bold ${isDenseHorizon ? "text-[10px] tracking-tight" : "text-[11px]"
+                                } border-r border-border/60 last:border-r-0 cursor-pointer select-none transition-all duration-200 group relative ${isMonthActive
+                                  ? isFutureDate
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-b-2 border-b-amber-500 font-extrabold shadow-2xs"
+                                    : "bg-primary/15 text-primary border-b-2 border-b-primary font-extrabold shadow-2xs"
+                                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
                                 }`}
-                                title={unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão (Subdivisão)"}
-                              />
-                              <span className="truncate" title={unit.nome || unit.codigo}>
-                                {unit.nome || unit.codigo}
-                              </span>
-                              <span className="text-[10px] text-muted-foreground font-normal ml-auto shrink-0">
-                                {unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão"}
-                              </span>
+                              title={`Clique para ir para ${col.label} e ver o status no Mapa e Gantt`}
+                            >
+                              <div className={`flex items-center justify-center ${isDenseHorizon ? "gap-0.5" : "gap-1"} whitespace-nowrap`}>
+                                <span className="whitespace-nowrap">{col.label}</span>
+                                {isMonthActive && (
+                                  <span
+                                    className={`size-1.5 shrink-0 rounded-full ${isFutureDate ? "bg-amber-500" : "bg-primary"
+                                      }`}
+                                    title={
+                                      isFutureDate
+                                        ? "Mês Simulado Ativo"
+                                        : isTimeTravelActive
+                                          ? "Mês Histórico Selecionado"
+                                          : "Mês Atual"
+                                    }
+                                  />
+                                )}
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5 gap-2">
-                              {unit.tipo === "TALHAO" &&
-                              unit.pivo_fisico_codigo &&
-                              unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase() ? (
-                                <span
-                                  className="truncate text-[10px] text-muted-foreground"
-                                  title={`Divisão do Talhão Físico ${unit.pivo_fisico_codigo}`}
-                                >
-                                  ↳ Divisão <strong className="font-semibold text-foreground/80">{unit.pivo_fisico_codigo}</strong>
-                                </span>
-                              ) : unit.codigo &&
-                                unit.nome &&
-                                unit.codigo.trim().toLowerCase() !== unit.nome.trim().toLowerCase() ? (
-                                <span className="truncate max-w-[130px] text-[10px] font-mono text-muted-foreground" title={unit.codigo}>
-                                  Cód: {unit.codigo}
-                                </span>
-                              ) : (
-                                <span />
-                              )}
-                              <span className="font-semibold text-foreground shrink-0 ml-auto" title={areaTitle}>
-                                {areaLabel}
+                          );
+                        })}
+
+                        {/* Marcador de topo da Data de Referência / Viagem no Tempo */}
+                        {referenceLineLeftPercent !== null && (
+                          <div
+                            style={{ left: `${referenceLineLeftPercent}%` }}
+                            className="pointer-events-none absolute top-0 bottom-0 z-30 -translate-x-1/2 flex flex-col items-center"
+                          >
+                            <span
+                              className={`px-1.5 py-0.5 rounded-b text-[9px] font-extrabold shadow-sm whitespace-nowrap ${isFutureDate
+                                  ? "bg-amber-500 text-amber-950"
+                                  : "bg-primary text-primary-foreground"
+                                }`}
+                            >
+                              {isFutureDate
+                                ? `Simulado: ${effectiveRefDate.split("-").reverse().slice(0, 2).join("/")}`
+                                : isTimeTravelActive
+                                  ? effectiveRefDate.split("-").reverse().slice(0, 2).join("/")
+                                  : "Hoje"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Linhas Agrupadas por Fazenda */}
+                    <div className="divide-y divide-border">
+                      {unitsByFarm.map((group, gIdx) => (
+                        <div key={gIdx} className="space-y-0 relative">
+                          {/* Header da Fazenda (fixo no topo durante a rolagem do grupo) */}
+                          <div className="sticky top-10 z-[35] bg-card/95 backdrop-blur-xs px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border shadow-2xs">
+                            <Building2 className="size-3.5 text-primary" />
+                            <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
+                            {group.farm?.filial && (
+                              <span className="text-[10px] text-muted-foreground font-normal">
+                                (Filial {group.farm.filial})
                               </span>
-                            </div>
+                            )}
+                            <span className="text-[10px] text-muted-foreground ml-auto font-normal">
+                              {group.units.length} {group.units.length === 1 ? "talhão" : "talhões"}
+                            </span>
                           </div>
 
-                          {/* Pista do Gantt (Linha do Tempo) */}
-                          <div
-                            style={{ minHeight: `${rowMinHeight}px` }}
-                            className="flex-1 relative flex items-center"
-                          >
-                            {/* Grid de fundo por mês */}
-                            <div className="absolute inset-0 flex pointer-events-none">
-                              {monthColumns.map((_, idx) => (
-                                <div
-                                  key={idx}
-                                  className="flex-1 border-r border-border/40 last:border-r-0"
-                                />
-                              ))}
-                            </div>
+                          {/* Linhas de cada Unidade / Talhão Consolidado */}
+                          {group.units.map((unit) => {
+                            const unitEvents = timelineByUnit.eventsMap.get(unit.id) || [];
+                            const unitFreePeriods = timelineByUnit.freeMap.get(unit.id) || [];
+                            const unitConflicts = timelineByUnit.conflictMap.get(unit.id) || [];
+                            const unitSemFuturo = timelineByUnit.semFuturoMap.get(unit.id);
 
-                            {/* Linha vertical da Data de Referência / Viagem no Tempo */}
-                            {referenceLineLeftPercent !== null && (
+                            const areaLabel = `${Number(unit.area_ha || 0).toFixed(1)} ha`;
+                            const areaTitle =
+                              unit.areas_por_ciclo.length > 1
+                                ? `Área de referência: ${Number(unit.area_ha || 0).toFixed(1)} ha (variações nos ciclos: ${unit.areas_por_ciclo.map((a) => a.toFixed(1)).join(" / ")} ha)`
+                                : "Área do talhão / pivô";
+
+                            const totalLanes = timelineByUnit.unitTotalLanesMap?.get(unit.id) ?? 1;
+                            const rowMinHeight = totalLanes * 32 + 8;
+
+                            return (
                               <div
-                                style={{ left: `${referenceLineLeftPercent}%` }}
-                                className={`pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 -translate-x-1/2 ${
-                                  isFutureDate
-                                    ? "bg-amber-500/80 shadow-[0_0_6px_rgba(245,158,11,0.6)]"
-                                    : "bg-primary/70"
-                                }`}
-                              />
-                            )}
-
-                            {/* BARRAS DE CULTIVO PLANEJADO / REALIZADO (INCLUINDO HERANÇA DE CICLO DO PIVÔ PAI) */}
-                            {unitEvents.map((evt) => {
-                              const pos = calculateBarPosition(evt.data_plantio, evt.data_colheita_prevista, 0.8);
-                              if (!pos) return null;
-
-                              const isInherited = Boolean(evt.is_inherited_from_pivo);
-                              const cropObj = crops.find(
-                                (c) =>
-                                  c.id === evt.cultura_id ||
-                                  c.descricao?.toUpperCase() === evt.cultura_nome?.toUpperCase()
-                              );
-                              const hasPartner = Boolean((evt as any).parceiro_nome || evt.parceiro_id);
-                              const partnerLogo =
-                                (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
-                                (evt as any).parceiro_logo;
-                              const partnerHex = hasPartner
-                                ? (evt as any).parceiro_cor || "#3B82F6"
-                                : "#10B981";
-                              const customHex =
-                                colorMode === "parceiro"
-                                  ? partnerHex
-                                  : evt.cultura_cor || cropObj?.cor;
-                              const colors = getCropColors(
-                                colorMode === "parceiro"
-                                  ? (evt as any).parceiro_nome || "PRODUCAO PROPRIA"
-                                  : evt.cultura_nome,
-                                customHex
-                              );
-                              const cropImg =
-                                colorMode === "parceiro"
-                                  ? partnerLogo || undefined
-                                  : cropObj?.imagem || evt.cultura_imagem;
-                              const barPrimaryLabel =
-                                colorMode === "parceiro" && (evt as any).parceiro_nome
-                                  ? `${(evt as any).parceiro_nome} · ${evt.cultura_nome}`
-                                  : evt.cultura_nome;
-                              const hasRealPlantio = Boolean(evt.data_plantio_real);
-                              const hasRealColheita = Boolean(evt.data_colheita_real);
-
-                              const startEffective = evt.data_plantio_real || evt.data_plantio;
-                              const endEffective = evt.data_colheita_real || evt.data_colheita_prevista;
-                              const isActiveOnRefDate =
-                                !isInherited &&
-                                startEffective <= effectiveRefDate &&
-                                effectiveRefDate <= endEffective;
-
-                              const lane = timelineByUnit.eventLanesMap?.get(evt.id) ?? 0;
-                              const isMultiLane = true;
-
-                              const laneStyle: React.CSSProperties = {
-                                top: `${lane * 32 + 4}px`,
-                                height: "28px",
-                              };
-
-                              return (
-                                <Tooltip key={evt.id}>
-                                  <TooltipTrigger asChild>
-                                    <div
-                                      onClick={() => handleOpenPlanDetail(evt.id)}
-                                      style={{
-                                        left: pos.left,
-                                        width: pos.width,
-                                        ...laneStyle,
-                                        ...(isInherited
-                                          ? {
-                                              backgroundImage:
-                                                "repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(148, 163, 184, 0.14) 6px, rgba(148, 163, 184, 0.14) 12px)",
-                                            }
-                                          : colors.style),
-                                      }}
-                                      className={`absolute z-20 hover:z-30 rounded-md px-2 py-0.5 flex flex-col justify-center transition-all overflow-hidden ${
-                                        isInherited
-                                          ? "border border-dashed border-slate-400/70 bg-slate-100/60 dark:bg-slate-800/35 text-slate-500 dark:text-slate-400 cursor-default"
-                                          : evt.status === "RASCUNHO"
-                                            ? `border-2 border-dashed ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
-                                            : `border ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
-                                      } ${
-                                        isActiveOnRefDate
-                                          ? "ring-2 ring-primary/70 shadow-md"
-                                          : ""
-                                      }`}
-                                    >
-                                  {isMultiLane ? (
-                                    /* Layout compacto para faixas paralelas de culturas simultâneas no pivô */
-                                    <div className="flex items-center justify-between gap-1 leading-none w-full">
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        {!isInherited && cropImg ? (
-                                          <img
-                                            src={cropImg}
-                                            alt=""
-                                            className={
-                                              colorMode === "parceiro"
-                                                ? "h-4 max-w-[36px] rounded bg-white/95 px-0.5 object-contain shrink-0 border border-black/10"
-                                                : "size-3.5 rounded object-cover shrink-0"
-                                            }
-                                          />
-                                        ) : (
-                                          <span
-                                            className={`size-1.5 rounded-full ${
-                                              isInherited ? "bg-slate-400" : colors.dot
-                                            } shrink-0`}
-                                            style={isInherited ? undefined : colors.dotStyle}
-                                          />
-                                        )}
-                                        <span
-                                          className={`font-bold text-[10.5px] truncate ${
-                                            isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
-                                          }`}
-                                          style={isInherited ? undefined : colors.textStyle}
-                                        >
-                                          {barPrimaryLabel}
-                                        </span>
-                                        {(() => {
-                                          const divLabel = viewMode === "fisico" ? getLogicalDivisionLabel(evt) : "";
-                                          return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
-                                            <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
-                                              {divLabel}
-                                            </span>
-                                          ) : null;
-                                        })()}
-                                        {evt.ciclo_descricao && (
-                                          <span className="hidden xl:inline-flex items-center px-1 py-0.2 rounded text-[7.5px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
-                                            {evt.ciclo_descricao}
-                                          </span>
-                                        )}
-                                        {evt.area_planejada_ha && (
-                                          <span className="text-[9px] font-medium text-muted-foreground shrink-0 hidden sm:inline">
-                                            · {Number(evt.area_planejada_ha).toFixed(0)} ha
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        {!isInherited &&
-                                          colorMode !== "parceiro" &&
-                                          partnerLogo &&
-                                          pos.widthPercent >= 14 && (
-                                            <span
-                                              className="inline-flex items-center justify-center rounded bg-white/95 px-1 py-0.5 border border-black/10 shadow-xs shrink-0"
-                                              title={`Parceiro: ${(evt as any).parceiro_nome || "Parceiro"}`}
-                                            >
-                                              <img
-                                                src={partnerLogo}
-                                                alt={(evt as any).parceiro_nome || "Parceiro"}
-                                                className="h-3.5 max-w-[48px] object-contain"
-                                              />
-                                            </span>
-                                          )}
-                                        <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
-                                          {pos.actualDays}d
-                                        </span>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      {/* Rótulo da Cultura, Ciclo e Duração */}
-                                      <div className="flex items-center justify-between gap-1 leading-none">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          {!isInherited && cropImg ? (
-                                            <img
-                                              src={cropImg}
-                                              alt=""
-                                              className="size-3.5 rounded object-cover shrink-0"
-                                            />
-                                          ) : (
-                                            <span
-                                              className={`size-1.5 rounded-full ${
-                                                isInherited ? "bg-slate-400" : colors.dot
-                                              } shrink-0`}
-                                              style={isInherited ? undefined : colors.dotStyle}
-                                            />
-                                          )}
-                                          <span
-                                            className={`font-bold text-[11px] truncate ${
-                                              isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
-                                            }`}
-                                            style={isInherited ? undefined : colors.textStyle}
-                                          >
-                                            {evt.cultura_nome}
-                                          </span>
-                                          {(() => {
-                                            const divLabel =
-                                              viewMode === "fisico" && !isInherited
-                                                ? getLogicalDivisionLabel(evt)
-                                                : "";
-                                            return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
-                                              <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
-                                                {divLabel}
-                                              </span>
-                                            ) : null;
-                                          })()}
-                                          {!isInherited && evt.ciclo_descricao && (
-                                            <span className="hidden sm:inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
-                                              {evt.ciclo_descricao}
-                                            </span>
-                                          )}
-                                          {(evt as any).parceiro_nome && !isInherited && (
-                                            <span
-                                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 shrink-0"
-                                              title={`Parceiro: ${(evt as any).parceiro_nome}`}
-                                            >
-                                              {((evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo) ? (
-                                                <img
-                                                  src={(evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo}
-                                                  alt=""
-                                                  className="size-2 rounded object-contain shrink-0"
-                                                />
-                                              ) : (
-                                                <Handshake className="size-2" />
-                                              )}
-                                              {(evt as any).parceiro_nome}
-                                            </span>
-                                          )}
-                                        </div>
-                                        {!isInherited && (
-                                          <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
-                                            {pos.actualDays}d
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {/* Intervalo de Datas, Área e Marco Realizado */}
-                                      <div className="flex items-center justify-between text-[9px] text-muted-foreground mt-0.5 leading-none gap-1">
-                                        <span className="truncate">
-                                          {isInherited
-                                            ? `Área integrada ao ${unit.pivo_fisico_codigo || "pivô"} no ${
-                                                evt.ciclo_descricao || "ciclo anterior"
-                                              } (até ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""})`
-                                            : `${evt.data_plantio ? isoToBR(evt.data_plantio) : ""} → ${
-                                                evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""
-                                              }${
-                                                evt.area_planejada_ha
-                                                  ? ` · ${Number(evt.area_planejada_ha).toFixed(0)} ha`
-                                                  : ""
-                                              }`}
-                                        </span>
-                                        {!isInherited && hasRealPlantio && (
-                                          <span
-                                            className="rounded bg-emerald-600/20 px-1 py-0.2 text-[9px] font-bold text-emerald-700 dark:text-emerald-300"
-                                            title={`Plantio Real: ${evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : ""}`}
-                                          >
-                                            ✓ Real
-                                          </span>
-                                        )}
-                                      </div>
-                                    </>
-                                  )}
-                                    </div>
-                                  </TooltipTrigger>
-                                  <TooltipContent
-                                    side="top"
-                                    sideOffset={6}
-                                    className="p-0 bg-popover text-popover-foreground border border-border shadow-xl rounded-xl overflow-hidden min-w-[240px] max-w-[300px]"
-                                  >
-                                    {isInherited ? (
-                                      <div className="p-3 space-y-1.5 text-xs">
-                                        <div className="font-bold text-foreground">
-                                          {unit.codigo} · {evt.cultura_nome}
-                                        </div>
-                                        <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                          Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(evt.data_plantio)} a {isoToBR(evt.data_colheita_prevista)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
-                                        </p>
-                                      </div>
-                                    ) : (
-                                      <div className="p-3 space-y-2">
-                                        <div className="flex items-start justify-between gap-2">
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            {cropImg ? (
-                                              <img
-                                                src={cropImg}
-                                                alt=""
-                                                className="size-6 rounded-md object-cover border border-border shrink-0"
-                                              />
-                                            ) : (
-                                              <span
-                                                className={`size-3 rounded-full shrink-0 ${colors.dot}`}
-                                                style={colors.dotStyle}
-                                              />
-                                            )}
-                                            <div className="min-w-0">
-                                              <div className="font-bold text-xs text-foreground truncate">
-                                                {evt.cultura_nome}
-                                              </div>
-                                              <div className="text-[10px] text-muted-foreground truncate">
-                                                {unit.nome || unit.codigo}
-                                                {evt.safra_nome ? ` · Safra ${evt.safra_nome}` : ""}
-                                                {evt.ciclo_descricao ? ` · ${evt.ciclo_descricao}` : ""}
-                                              </div>
-                                            </div>
-                                          </div>
-                                          <span className="px-1.5 py-0.5 rounded-md bg-muted text-[9.5px] font-semibold text-foreground shrink-0 border border-border/60">
-                                            {evt.status_display}
-                                          </span>
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-border/60 text-[11px]">
-                                          <div className="rounded-md bg-muted/40 px-2 py-1">
-                                            <span className="text-[9.5px] text-muted-foreground block">Área</span>
-                                            <span className="font-bold text-foreground">
-                                              {Number(evt.area_planejada_ha || 0).toFixed(2)} ha
-                                            </span>
-                                          </div>
-                                          <div className="rounded-md bg-muted/40 px-2 py-1">
-                                            <span className="text-[9.5px] text-muted-foreground block">Duração</span>
-                                            <span className="font-bold text-foreground">
-                                              {pos.actualDays} dias
-                                            </span>
-                                          </div>
-                                        </div>
-
-                                        <div className="space-y-1 text-[10.5px]">
-                                          <div className="flex items-center justify-between text-muted-foreground">
-                                            <span>Previsto:</span>
-                                            <span className="font-semibold text-foreground">
-                                              {isoToBR(evt.data_plantio)} → {isoToBR(evt.data_colheita_prevista)}
-                                            </span>
-                                          </div>
-                                          {(hasRealPlantio || hasRealColheita) && (
-                                            <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-                                              <span>Realizado:</span>
-                                              <span className="font-semibold">
-                                                {hasRealPlantio && evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : "—"} → {hasRealColheita && evt.data_colheita_real ? isoToBR(evt.data_colheita_real) : "—"}
-                                              </span>
-                                            </div>
-                                          )}
-                                          {(evt as any).parceiro_nome && (() => {
-                                            const pLogo =
-                                              (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
-                                              (evt as any).parceiro_logo;
-                                            return (
-                                              <div className="flex items-center justify-between gap-2 text-muted-foreground pt-1 border-t border-border/50">
-                                                <span>Parceiro:</span>
-                                                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                                                  {pLogo ? (
-                                                    <img
-                                                      src={pLogo}
-                                                      alt={(evt as any).parceiro_nome}
-                                                      className="size-4 rounded-sm object-contain bg-white border border-border/50 shrink-0"
-                                                    />
-                                                  ) : (
-                                                    <Handshake className="size-3.5 text-blue-500 shrink-0" />
-                                                  )}
-                                                  <span>{(evt as any).parceiro_nome}</span>
-                                                </span>
-                                              </div>
-                                            );
-                                          })()}
-                                        </div>
-
-                                        {(timelineByUnit.groupedEventIdsMap?.get(evt.id)?.length ?? 1) > 1 && (
-                                          <div className="text-[10px] font-medium text-primary pt-1 border-t border-border/50">
-                                            {timelineByUnit.groupedEventIdsMap.get(evt.id)!.length} variedades agrupadas · clique para detalhar
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-                                  </TooltipContent>
-                                </Tooltip>
-                              );
-                            })}
-
-                            {/* FAIXAS DE PERÍODO LIVRE (JANELAS LIVRES ENTRE CICLOS) */}
-                            {unitFreePeriods.map((fp) => {
-                              const pos = calculateBarPosition(fp.start, fp.end, 0);
-                              if (!pos) return null;
-
-                              const wp = pos.widthPercent ?? 0;
-                              const isWide = wp >= 5.5;
-                              const isMedium = wp >= 1.8 && !isWide;
-                              const laneStart = (fp as any)._laneStart as number | undefined;
-                              const laneCount = ((fp as any)._laneCount as number | undefined) || 1;
-                              const fpStyle: React.CSSProperties =
-                                laneStart !== undefined
-                                  ? {
-                                      left: pos.left,
-                                      width: pos.width,
-                                      top: `${laneStart * 32 + 4}px`,
-                                      height: `${laneCount * 32 - 4}px`,
-                                    }
-                                  : { left: pos.left, width: pos.width };
-
-                              return (
-                                <Tooltip key={fp.id}>
-                                  <TooltipTrigger asChild>
-                                    <div
-                                      style={fpStyle}
-                                      className={`absolute ${
-                                        laneStart !== undefined ? "" : "top-2 bottom-2"
-                                      } z-10 hover:z-30 group/fp cursor-default flex items-center justify-center`}
-                                    >
-                                      {/* Faixa visual da janela livre (cinza neutro discreto) */}
-                                      <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
-                                        {fp.dias_livres >= 5 && isWide ? (
-                                          <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
-                                            <span>Livre ({fp.dias_livres}d)</span>
-                                          </span>
-                                        ) : fp.dias_livres >= 5 && isMedium ? (
-                                          <span className="text-[9.5px] font-semibold whitespace-nowrap">
-                                            {fp.dias_livres}d
-                                          </span>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  </TooltipTrigger>
-                                  <TooltipContent
-                                    side="top"
-                                    sideOffset={6}
-                                    className="z-[100] flex items-center gap-1.5 rounded-md bg-zinc-900/95 dark:bg-zinc-100/95 text-zinc-100 dark:text-zinc-900 text-[10px] font-bold px-2.5 py-1 shadow-lg border border-zinc-700/50 whitespace-nowrap"
-                                  >
-                                    <Clock className="size-3 shrink-0 text-emerald-400 dark:text-emerald-600" />
-                                    <span>
-                                      JANELA LIVRE{(fp as any)._divisionLabel ? ` (${(fp as any)._divisionLabel})` : ""} · {fp.dias_livres} dias ({fp.start ? isoToBR(fp.start) : ""} a{" "}
-                                      {fp.end ? isoToBR(fp.end) : ""})
-                                    </span>
-                                    {fp.cultura_anterior && fp.cultura_proxima && (
-                                      <span className="text-zinc-400 dark:text-zinc-500 font-normal ml-0.5">
-                                        ({fp.cultura_anterior} → {fp.cultura_proxima})
-                                      </span>
-                                    )}
-                                  </TooltipContent>
-                                </Tooltip>
-                              );
-                            })}
-
-                            {/* FAIXAS DE CONFLITO / SOBREPOSIÇÃO */}
-                            {unitConflicts.map((conf) => {
-                              const pos = calculateBarPosition(conf.start, conf.end, 0.4);
-                              if (!pos) return null;
-
-                              const wp = pos.widthPercent ?? 0;
-                              const isWide = wp >= 6;
-
-                              return (
+                                key={unit.id}
+                                style={{ minHeight: `${rowMinHeight}px` }}
+                                className="flex hover:bg-primary/[0.04] transition-colors group relative before:content-[''] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-primary/35 before:opacity-0 hover:before:opacity-100 before:z-20 before:transition-opacity after:content-[''] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-primary/35 after:opacity-0 hover:after:opacity-100 after:z-20 after:transition-opacity"
+                              >
+                                {/* Coluna Esquerda da Unidade */}
                                 <div
-                                  key={conf.id}
-                                  style={{ left: pos.left, width: pos.width }}
-                                  className="absolute top-1 bottom-1 z-30 group/conf cursor-default"
+                                  className={`w-60 shrink-0 p-3 border-r border-border border-l-2 border-l-transparent group-hover:border-l-primary/60 flex flex-col justify-center bg-card group-hover:bg-primary/[0.06] transition-colors ${unit.tipo === "TALHAO" &&
+                                      unit.pivo_fisico_codigo &&
+                                      unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase()
+                                      ? "pl-5"
+                                      : ""
+                                    }`}
                                 >
-                                  <div className="w-full h-full rounded border-2 border-rose-500 bg-rose-500/30 px-1 flex items-center justify-center text-[10px] font-bold text-rose-700 dark:text-rose-300 animate-pulse shadow-sm overflow-hidden whitespace-nowrap">
-                                    <span className="flex items-center gap-1 shrink-0">
-                                      <AlertTriangle className="size-3 text-rose-600 shrink-0" />
-                                      {isWide ? (
-                                        <span>CONFLITO ({conf.dias_sobreposicao}d)</span>
-                                      ) : (
-                                        <span>{conf.dias_sobreposicao}d</span>
-                                      )}
+                                  <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
+                                    <span
+                                      className={`size-2 rounded-full shrink-0 ${unit.tipo === "PIVO" ? "bg-emerald-500" : "bg-sky-500"
+                                        }`}
+                                      title={unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão (Subdivisão)"}
+                                    />
+                                    <span className="truncate" title={unit.nome || unit.codigo}>
+                                      {unit.nome || unit.codigo}
+                                    </span>
+                                    <span className="text-[10px] text-muted-foreground font-normal ml-auto shrink-0">
+                                      {unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão"}
                                     </span>
                                   </div>
-
-                                  {/* Tooltip flutuante de conflito no hover */}
-                                  <div className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover/conf:flex items-center gap-1.5 rounded-md bg-rose-950/95 text-rose-100 text-[10px] font-bold px-2 py-1 shadow-lg border border-rose-700 z-50 whitespace-nowrap">
-                                    <AlertTriangle className="size-3 shrink-0 text-rose-400" />
-                                    <span>
-                                      CONFLITO ({conf.dias_sobreposicao} dias) ·{" "}
-                                      {conf.mensagem || `${conf.cultura_anterior} e ${conf.cultura_proxima}`}
+                                  <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5 gap-2">
+                                    {unit.tipo === "TALHAO" &&
+                                      unit.pivo_fisico_codigo &&
+                                      unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase() ? (
+                                      <span
+                                        className="truncate text-[10px] text-muted-foreground"
+                                        title={`Divisão do Talhão Físico ${unit.pivo_fisico_codigo}`}
+                                      >
+                                        ↳ Divisão <strong className="font-semibold text-foreground/80">{unit.pivo_fisico_codigo}</strong>
+                                      </span>
+                                    ) : unit.codigo &&
+                                      unit.nome &&
+                                      unit.codigo.trim().toLowerCase() !== unit.nome.trim().toLowerCase() ? (
+                                      <span className="truncate max-w-[130px] text-[10px] font-mono text-muted-foreground" title={unit.codigo}>
+                                        Cód: {unit.codigo}
+                                      </span>
+                                    ) : (
+                                      <span />
+                                    )}
+                                    <span className="font-semibold text-foreground shrink-0 ml-auto" title={areaTitle}>
+                                      {areaLabel}
                                     </span>
                                   </div>
                                 </div>
-                              );
-                            })}
 
-                            {/* MARCADOR DE SEM PLANEJAMENTO FUTURO */}
-                            {unitSemFuturo &&
-                              (() => {
-                                const pos = calculateBarPosition(unitSemFuturo.apos_data, unitSemFuturo.apos_data);
-                                if (!pos) return null;
-
-                                return (
-                                  <div
-                                    style={{ left: pos.left }}
-                                    className="absolute top-3 bottom-3 z-0 flex items-center pl-1.5 text-[9px] text-muted-foreground/60 italic pointer-events-none whitespace-nowrap"
-                                  >
-                                    <span>• Sem planejamento futuro</span>
+                                {/* Pista do Gantt (Linha do Tempo) */}
+                                <div
+                                  style={{ minHeight: `${rowMinHeight}px` }}
+                                  className="flex-1 relative flex items-center"
+                                >
+                                  {/* Grid de fundo por mês */}
+                                  <div className="absolute inset-0 flex pointer-events-none">
+                                    {monthColumns.map((_, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="flex-1 border-r border-border/40 last:border-r-0"
+                                      />
+                                    ))}
                                   </div>
-                                );
-                              })()}
-                          </div>
+
+                                  {/* Linha vertical da Data de Referência / Viagem no Tempo */}
+                                  {referenceLineLeftPercent !== null && (
+                                    <div
+                                      style={{ left: `${referenceLineLeftPercent}%` }}
+                                      className={`pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 -translate-x-1/2 ${isFutureDate
+                                          ? "bg-amber-500/80 shadow-[0_0_6px_rgba(245,158,11,0.6)]"
+                                          : "bg-primary/70"
+                                        }`}
+                                    />
+                                  )}
+
+                                  {/* BARRAS DE CULTIVO PLANEJADO / REALIZADO (INCLUINDO HERANÇA DE CICLO DO PIVÔ PAI) */}
+                                  {unitEvents.map((evt) => {
+                                    const pos = calculateBarPosition(evt.data_plantio, evt.data_colheita_prevista, 0.8);
+                                    if (!pos) return null;
+
+                                    const isInherited = Boolean(evt.is_inherited_from_pivo);
+                                    const cropObj = crops.find(
+                                      (c) =>
+                                        c.id === evt.cultura_id ||
+                                        c.descricao?.toUpperCase() === evt.cultura_nome?.toUpperCase()
+                                    );
+                                    const hasPartner = Boolean((evt as any).parceiro_nome || evt.parceiro_id);
+                                    const partnerLogo =
+                                      (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
+                                      (evt as any).parceiro_logo;
+                                    const partnerHex = hasPartner
+                                      ? (evt as any).parceiro_cor || "#3B82F6"
+                                      : "#10B981";
+                                    const customHex =
+                                      colorMode === "parceiro"
+                                        ? partnerHex
+                                        : evt.cultura_cor || cropObj?.cor;
+                                    const colors = getCropColors(
+                                      colorMode === "parceiro"
+                                        ? (evt as any).parceiro_nome || "PRODUCAO PROPRIA"
+                                        : evt.cultura_nome,
+                                      customHex
+                                    );
+                                    const cropImg =
+                                      colorMode === "parceiro"
+                                        ? partnerLogo || undefined
+                                        : cropObj?.imagem || evt.cultura_imagem;
+                                    const barPrimaryLabel =
+                                      colorMode === "parceiro" && (evt as any).parceiro_nome
+                                        ? `${(evt as any).parceiro_nome} · ${evt.cultura_nome}`
+                                        : evt.cultura_nome;
+                                    const hasRealPlantio = Boolean(evt.data_plantio_real);
+                                    const hasRealColheita = Boolean(evt.data_colheita_real);
+
+                                    const startEffective = evt.data_plantio_real || evt.data_plantio;
+                                    const endEffective = evt.data_colheita_real || evt.data_colheita_prevista;
+                                    const isActiveOnRefDate =
+                                      !isInherited &&
+                                      startEffective <= effectiveRefDate &&
+                                      effectiveRefDate <= endEffective;
+
+                                    const lane = timelineByUnit.eventLanesMap?.get(evt.id) ?? 0;
+                                    const isMultiLane = true;
+
+                                    const laneStyle: React.CSSProperties = {
+                                      top: `${lane * 32 + 4}px`,
+                                      height: "28px",
+                                    };
+
+                                    return (
+                                      <Tooltip key={evt.id}>
+                                        <TooltipTrigger asChild>
+                                          <div
+                                            onClick={() => handleOpenPlanDetail(evt.id)}
+                                            style={{
+                                              left: pos.left,
+                                              width: pos.width,
+                                              ...laneStyle,
+                                              ...(isInherited
+                                                ? {
+                                                  backgroundImage:
+                                                    "repeating-linear-gradient(135deg, transparent, transparent 6px, rgba(148, 163, 184, 0.14) 6px, rgba(148, 163, 184, 0.14) 12px)",
+                                                }
+                                                : colors.style),
+                                            }}
+                                            className={`absolute z-20 hover:z-30 rounded-md px-2 py-0.5 flex flex-col justify-center transition-all overflow-hidden ${isInherited
+                                                ? "border border-dashed border-slate-400/70 bg-slate-100/60 dark:bg-slate-800/35 text-slate-500 dark:text-slate-400 cursor-default"
+                                                : evt.status === "RASCUNHO"
+                                                  ? `border-2 border-dashed ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
+                                                  : `border ${colors.border} ${colors.bg} cursor-pointer shadow-sm hover:ring-2 hover:ring-primary/40`
+                                              } ${isActiveOnRefDate
+                                                ? "ring-2 ring-primary/70 shadow-md"
+                                                : ""
+                                              }`}
+                                          >
+                                            {isMultiLane ? (
+                                              /* Layout compacto para faixas paralelas de culturas simultâneas no pivô */
+                                              <div className="flex items-center justify-between gap-1 leading-none w-full">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                  {!isInherited && cropImg ? (
+                                                    <img
+                                                      src={cropImg}
+                                                      alt=""
+                                                      className={
+                                                        colorMode === "parceiro"
+                                                          ? "h-4 max-w-[36px] rounded bg-white/95 px-0.5 object-contain shrink-0 border border-black/10"
+                                                          : "size-3.5 rounded object-cover shrink-0"
+                                                      }
+                                                    />
+                                                  ) : (
+                                                    <span
+                                                      className={`size-1.5 rounded-full ${isInherited ? "bg-slate-400" : colors.dot
+                                                        } shrink-0`}
+                                                      style={isInherited ? undefined : colors.dotStyle}
+                                                    />
+                                                  )}
+                                                  <span
+                                                    className={`font-bold text-[10.5px] truncate ${isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
+                                                      }`}
+                                                    style={isInherited ? undefined : colors.textStyle}
+                                                  >
+                                                    {barPrimaryLabel}
+                                                  </span>
+                                                  {(() => {
+                                                    const divLabel = viewMode === "fisico" ? getLogicalDivisionLabel(evt) : "";
+                                                    return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
+                                                      <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
+                                                        {divLabel}
+                                                      </span>
+                                                    ) : null;
+                                                  })()}
+                                                  {evt.ciclo_descricao && (
+                                                    <span className="hidden xl:inline-flex items-center px-1 py-0.2 rounded text-[7.5px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
+                                                      {evt.ciclo_descricao}
+                                                    </span>
+                                                  )}
+                                                  {evt.area_planejada_ha && (
+                                                    <span className="text-[9px] font-medium text-muted-foreground shrink-0 hidden sm:inline">
+                                                      · {Number(evt.area_planejada_ha).toFixed(0)} ha
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                  {!isInherited &&
+                                                    colorMode !== "parceiro" &&
+                                                    partnerLogo &&
+                                                    pos.widthPercent >= 14 && (
+                                                      <span
+                                                        className="inline-flex items-center justify-center rounded bg-white/95 px-1 py-0.5 border border-black/10 shadow-xs shrink-0"
+                                                        title={`Parceiro: ${(evt as any).parceiro_nome || "Parceiro"}`}
+                                                      >
+                                                        <img
+                                                          src={partnerLogo}
+                                                          alt={(evt as any).parceiro_nome || "Parceiro"}
+                                                          className="h-3.5 max-w-[48px] object-contain"
+                                                        />
+                                                      </span>
+                                                    )}
+                                                  <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
+                                                    {pos.actualDays}d
+                                                  </span>
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <>
+                                                {/* Rótulo da Cultura, Ciclo e Duração */}
+                                                <div className="flex items-center justify-between gap-1 leading-none">
+                                                  <div className="flex items-center gap-1.5 min-w-0">
+                                                    {!isInherited && cropImg ? (
+                                                      <img
+                                                        src={cropImg}
+                                                        alt=""
+                                                        className="size-3.5 rounded object-cover shrink-0"
+                                                      />
+                                                    ) : (
+                                                      <span
+                                                        className={`size-1.5 rounded-full ${isInherited ? "bg-slate-400" : colors.dot
+                                                          } shrink-0`}
+                                                        style={isInherited ? undefined : colors.dotStyle}
+                                                      />
+                                                    )}
+                                                    <span
+                                                      className={`font-bold text-[11px] truncate ${isInherited ? "italic text-slate-500 dark:text-slate-400" : colors.text
+                                                        }`}
+                                                      style={isInherited ? undefined : colors.textStyle}
+                                                    >
+                                                      {evt.cultura_nome}
+                                                    </span>
+                                                    {(() => {
+                                                      const divLabel =
+                                                        viewMode === "fisico" && !isInherited
+                                                          ? getLogicalDivisionLabel(evt)
+                                                          : "";
+                                                      return divLabel && divLabel.trim().toUpperCase() !== unit.codigo ? (
+                                                        <span className="inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30 shrink-0">
+                                                          {divLabel}
+                                                        </span>
+                                                      ) : null;
+                                                    })()}
+                                                    {!isInherited && evt.ciclo_descricao && (
+                                                      <span className="hidden sm:inline-flex items-center px-1 py-0.2 rounded text-[8px] font-bold bg-background/80 text-foreground/80 border border-border/60 shrink-0">
+                                                        {evt.ciclo_descricao}
+                                                      </span>
+                                                    )}
+                                                    {(evt as any).parceiro_nome && !isInherited && (
+                                                      <span
+                                                        className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 shrink-0"
+                                                        title={`Parceiro: ${(evt as any).parceiro_nome}`}
+                                                      >
+                                                        {((evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo) ? (
+                                                          <img
+                                                            src={(evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) || (evt as any).parceiro_logo}
+                                                            alt=""
+                                                            className="size-2 rounded object-contain shrink-0"
+                                                          />
+                                                        ) : (
+                                                          <Handshake className="size-2" />
+                                                        )}
+                                                        {(evt as any).parceiro_nome}
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                  {!isInherited && (
+                                                    <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
+                                                      {pos.actualDays}d
+                                                    </span>
+                                                  )}
+                                                </div>
+
+                                                {/* Intervalo de Datas, Área e Marco Realizado */}
+                                                <div className="flex items-center justify-between text-[9px] text-muted-foreground mt-0.5 leading-none gap-1">
+                                                  <span className="truncate">
+                                                    {isInherited
+                                                      ? `Área integrada ao ${unit.pivo_fisico_codigo || "pivô"} no ${evt.ciclo_descricao || "ciclo anterior"
+                                                      } (até ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""})`
+                                                      : `${evt.data_plantio ? isoToBR(evt.data_plantio) : ""} → ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""
+                                                      }${evt.area_planejada_ha
+                                                        ? ` · ${Number(evt.area_planejada_ha).toFixed(0)} ha`
+                                                        : ""
+                                                      }`}
+                                                  </span>
+                                                  {!isInherited && hasRealPlantio && (
+                                                    <span
+                                                      className="rounded bg-emerald-600/20 px-1 py-0.2 text-[9px] font-bold text-emerald-700 dark:text-emerald-300"
+                                                      title={`Plantio Real: ${evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : ""}`}
+                                                    >
+                                                      ✓ Real
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </>
+                                            )}
+                                          </div>
+                                        </TooltipTrigger>
+                                        <TooltipContent
+                                          side="top"
+                                          sideOffset={6}
+                                          className="p-0 bg-popover text-popover-foreground border border-border shadow-xl rounded-xl overflow-hidden min-w-[240px] max-w-[300px]"
+                                        >
+                                          {isInherited ? (
+                                            <div className="p-3 space-y-1.5 text-xs">
+                                              <div className="font-bold text-foreground">
+                                                {unit.codigo} · {evt.cultura_nome}
+                                              </div>
+                                              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                                Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(evt.data_plantio)} a {isoToBR(evt.data_colheita_prevista)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
+                                              </p>
+                                            </div>
+                                          ) : (
+                                            <div className="p-3 space-y-2">
+                                              <div className="flex items-start justify-between gap-2">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                  {cropImg ? (
+                                                    <img
+                                                      src={cropImg}
+                                                      alt=""
+                                                      className="size-6 rounded-md object-cover border border-border shrink-0"
+                                                    />
+                                                  ) : (
+                                                    <span
+                                                      className={`size-3 rounded-full shrink-0 ${colors.dot}`}
+                                                      style={colors.dotStyle}
+                                                    />
+                                                  )}
+                                                  <div className="min-w-0">
+                                                    <div className="font-bold text-xs text-foreground truncate">
+                                                      {evt.cultura_nome}
+                                                    </div>
+                                                    <div className="text-[10px] text-muted-foreground truncate">
+                                                      {unit.nome || unit.codigo}
+                                                      {evt.safra_nome ? ` · Safra ${evt.safra_nome}` : ""}
+                                                      {evt.ciclo_descricao ? ` · ${evt.ciclo_descricao}` : ""}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded-md bg-muted text-[9.5px] font-semibold text-foreground shrink-0 border border-border/60">
+                                                  {evt.status_display}
+                                                </span>
+                                              </div>
+
+                                              <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-border/60 text-[11px]">
+                                                <div className="rounded-md bg-muted/40 px-2 py-1">
+                                                  <span className="text-[9.5px] text-muted-foreground block">Área</span>
+                                                  <span className="font-bold text-foreground">
+                                                    {Number(evt.area_planejada_ha || 0).toFixed(2)} ha
+                                                  </span>
+                                                </div>
+                                                <div className="rounded-md bg-muted/40 px-2 py-1">
+                                                  <span className="text-[9.5px] text-muted-foreground block">Duração</span>
+                                                  <span className="font-bold text-foreground">
+                                                    {pos.actualDays} dias
+                                                  </span>
+                                                </div>
+                                              </div>
+
+                                              <div className="space-y-1 text-[10.5px]">
+                                                <div className="flex items-center justify-between text-muted-foreground">
+                                                  <span>Previsto:</span>
+                                                  <span className="font-semibold text-foreground">
+                                                    {isoToBR(evt.data_plantio)} → {isoToBR(evt.data_colheita_prevista)}
+                                                  </span>
+                                                </div>
+                                                {(hasRealPlantio || hasRealColheita) && (
+                                                  <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
+                                                    <span>Realizado:</span>
+                                                    <span className="font-semibold">
+                                                      {hasRealPlantio && evt.data_plantio_real ? isoToBR(evt.data_plantio_real) : "—"} → {hasRealColheita && evt.data_colheita_real ? isoToBR(evt.data_colheita_real) : "—"}
+                                                    </span>
+                                                  </div>
+                                                )}
+                                                {(evt as any).parceiro_nome && (() => {
+                                                  const pLogo =
+                                                    (evt.parceiro_id && calendarData.parceiro_logos?.[evt.parceiro_id]) ||
+                                                    (evt as any).parceiro_logo;
+                                                  return (
+                                                    <div className="flex items-center justify-between gap-2 text-muted-foreground pt-1 border-t border-border/50">
+                                                      <span>Parceiro:</span>
+                                                      <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                                        {pLogo ? (
+                                                          <img
+                                                            src={pLogo}
+                                                            alt={(evt as any).parceiro_nome}
+                                                            className="size-4 rounded-sm object-contain bg-white border border-border/50 shrink-0"
+                                                          />
+                                                        ) : (
+                                                          <Handshake className="size-3.5 text-blue-500 shrink-0" />
+                                                        )}
+                                                        <span>{(evt as any).parceiro_nome}</span>
+                                                      </span>
+                                                    </div>
+                                                  );
+                                                })()}
+                                              </div>
+
+                                              {(timelineByUnit.groupedEventIdsMap?.get(evt.id)?.length ?? 1) > 1 && (
+                                                <div className="text-[10px] font-medium text-primary pt-1 border-t border-border/50">
+                                                  {timelineByUnit.groupedEventIdsMap.get(evt.id)!.length} variedades agrupadas · clique para detalhar
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    );
+                                  })}
+
+                                  {/* FAIXAS DE PERÍODO LIVRE (JANELAS LIVRES ENTRE CICLOS) */}
+                                  {unitFreePeriods.map((fp) => {
+                                    const pos = calculateBarPosition(fp.start, fp.end, 0);
+                                    if (!pos) return null;
+
+                                    const wp = pos.widthPercent ?? 0;
+                                    const isWide = wp >= 5.5;
+                                    const isMedium = wp >= 1.8 && !isWide;
+                                    const laneStart = (fp as any)._laneStart as number | undefined;
+                                    const laneCount = ((fp as any)._laneCount as number | undefined) || 1;
+                                    const fpStyle: React.CSSProperties =
+                                      laneStart !== undefined
+                                        ? {
+                                          left: pos.left,
+                                          width: pos.width,
+                                          top: `${laneStart * 32 + 4}px`,
+                                          height: `${laneCount * 32 - 4}px`,
+                                        }
+                                        : { left: pos.left, width: pos.width };
+
+                                    return (
+                                      <Tooltip key={fp.id}>
+                                        <TooltipTrigger asChild>
+                                          <div
+                                            style={fpStyle}
+                                            className={`absolute ${laneStart !== undefined ? "" : "top-2 bottom-2"
+                                              } z-10 hover:z-30 group/fp cursor-default flex items-center justify-center`}
+                                          >
+                                            {/* Faixa visual da janela livre (cinza neutro discreto) */}
+                                            <div className="w-full h-full min-w-[6px] rounded border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/40 hover:bg-slate-200/70 dark:hover:bg-slate-700/50 transition-colors flex items-center justify-center overflow-hidden px-1 text-slate-500 dark:text-slate-400">
+                                              {fp.dias_livres >= 5 && isWide ? (
+                                                <span className="flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap">
+                                                  <span>Livre ({fp.dias_livres}d)</span>
+                                                </span>
+                                              ) : fp.dias_livres >= 5 && isMedium ? (
+                                                <span className="text-[9.5px] font-semibold whitespace-nowrap">
+                                                  {fp.dias_livres}d
+                                                </span>
+                                              ) : null}
+                                            </div>
+                                          </div>
+                                        </TooltipTrigger>
+                                        <TooltipContent
+                                          side="top"
+                                          sideOffset={6}
+                                          className="z-[100] flex items-center gap-1.5 rounded-md bg-zinc-900/95 dark:bg-zinc-100/95 text-zinc-100 dark:text-zinc-900 text-[10px] font-bold px-2.5 py-1 shadow-lg border border-zinc-700/50 whitespace-nowrap"
+                                        >
+                                          <Clock className="size-3 shrink-0 text-emerald-400 dark:text-emerald-600" />
+                                          <span>
+                                            JANELA LIVRE{(fp as any)._divisionLabel ? ` (${(fp as any)._divisionLabel})` : ""} · {fp.dias_livres} dias ({fp.start ? isoToBR(fp.start) : ""} a{" "}
+                                            {fp.end ? isoToBR(fp.end) : ""})
+                                          </span>
+                                          {fp.cultura_anterior && fp.cultura_proxima && (
+                                            <span className="text-zinc-400 dark:text-zinc-500 font-normal ml-0.5">
+                                              ({fp.cultura_anterior} → {fp.cultura_proxima})
+                                            </span>
+                                          )}
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    );
+                                  })}
+
+                                  {/* FAIXAS DE CONFLITO / SOBREPOSIÇÃO */}
+                                  {unitConflicts.map((conf) => {
+                                    const pos = calculateBarPosition(conf.start, conf.end, 0.4);
+                                    if (!pos) return null;
+
+                                    const wp = pos.widthPercent ?? 0;
+                                    const isWide = wp >= 6;
+
+                                    return (
+                                      <div
+                                        key={conf.id}
+                                        style={{ left: pos.left, width: pos.width }}
+                                        className="absolute top-1 bottom-1 z-30 group/conf cursor-default"
+                                      >
+                                        <div className="w-full h-full rounded border-2 border-rose-500 bg-rose-500/30 px-1 flex items-center justify-center text-[10px] font-bold text-rose-700 dark:text-rose-300 animate-pulse shadow-sm overflow-hidden whitespace-nowrap">
+                                          <span className="flex items-center gap-1 shrink-0">
+                                            <AlertTriangle className="size-3 text-rose-600 shrink-0" />
+                                            {isWide ? (
+                                              <span>CONFLITO ({conf.dias_sobreposicao}d)</span>
+                                            ) : (
+                                              <span>{conf.dias_sobreposicao}d</span>
+                                            )}
+                                          </span>
+                                        </div>
+
+                                        {/* Tooltip flutuante de conflito no hover */}
+                                        <div className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 hidden group-hover/conf:flex items-center gap-1.5 rounded-md bg-rose-950/95 text-rose-100 text-[10px] font-bold px-2 py-1 shadow-lg border border-rose-700 z-50 whitespace-nowrap">
+                                          <AlertTriangle className="size-3 shrink-0 text-rose-400" />
+                                          <span>
+                                            CONFLITO ({conf.dias_sobreposicao} dias) ·{" "}
+                                            {conf.mensagem || `${conf.cultura_anterior} e ${conf.cultura_proxima}`}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+
+                                  {/* MARCADOR DE SEM PLANEJAMENTO FUTURO */}
+                                  {unitSemFuturo &&
+                                    (() => {
+                                      const pos = calculateBarPosition(unitSemFuturo.apos_data, unitSemFuturo.apos_data);
+                                      if (!pos) return null;
+
+                                      return (
+                                        <div
+                                          style={{ left: pos.left }}
+                                          className="absolute top-3 bottom-3 z-0 flex items-center pl-1.5 text-[9px] text-muted-foreground/60 italic pointer-events-none whitespace-nowrap"
+                                        >
+                                          <span>• Sem planejamento futuro</span>
+                                        </div>
+                                      );
+                                    })()}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
+                </div>
+              </>
+            )}
           </div>
-          </>
-        )}
-      </div>
-      </TooltipProvider>
+        </TooltipProvider>
       </div>
 
       {/* Conteúdo adicional compartilhando a mesma barra sticky (ex.: Mapa no Cockpit) */}
