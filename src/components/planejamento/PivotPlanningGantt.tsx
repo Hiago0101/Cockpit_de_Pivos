@@ -23,6 +23,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -46,6 +53,9 @@ import {
   EyeOff,
   Maximize2,
   Minimize2,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
 
@@ -332,7 +342,18 @@ export function PivotPlanningGantt({
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<"logico" | "fisico">("fisico");
   const [colorMode, setColorMode] = useState<"cultura" | "parceiro">("cultura");
+  const [sortBy, setSortBy] = useState<"nome" | "area" | "plantio_efetivo" | "colheita_efetiva">("nome");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  const handleToggleColumnSort = (target: "nome" | "area") => {
+    if (sortBy === target) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(target);
+      setSortDir(target === "area" ? "desc" : "asc");
+    }
+  };
 
   // Tecla Esc fecha a tela cheia do Gantt e bloqueia scroll da página enquanto aberto
   useEffect(() => {
@@ -1168,22 +1189,6 @@ export function PivotPlanningGantt({
     return allPlanningUnits.filter((u) => sel.has(u.id));
   }, [allPlanningUnits, selectedUnits]);
 
-  // Agrupamento das unidades por fazenda
-  const unitsByFarm = useMemo(() => {
-    const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
-
-    for (const unit of planningUnits) {
-      const farmId = unit.fazenda || "sem_fazenda";
-      if (!map.has(farmId)) {
-        const farmObj = farms.find((f) => f.id === farmId) || null;
-        map.set(farmId, { farm: farmObj, units: [] });
-      }
-      map.get(farmId)!.units.push(unit);
-    }
-
-    return Array.from(map.values());
-  }, [planningUnits, farms]);
-
   // Consolida eventos, janelas livres (incluindo transição entre ciclos do mesmo pivô físico),
   // conflitos e marcador de "Sem planejamento futuro" por unidade canônica
   const timelineByUnit = useMemo(() => {
@@ -1548,6 +1553,134 @@ export function PivotPlanningGantt({
 
     return { eventsMap, freeMap, conflictMap, semFuturoMap, eventLanesMap, unitTotalLanesMap, groupedEventIdsMap };
   }, [calendarData.events, (calendarData as any)?.dias_tolerancia_sobreposicao, planningUnits, pivotsTalhao, viewMode]);
+
+  // Agrupamento das unidades por filial/fazenda com ordenação interna configurável (ASC/DESC)
+  const unitsByFarm = useMemo(() => {
+    const windowStartIso = formatDateIsoLocal(windowStart);
+    const windowEndIso = formatDateIsoLocal(windowEnd);
+
+    const getEffectiveStart = (evt: PlanCalendarEvent): string =>
+      (evt.data_plantio_real || evt.data_plantio || "").slice(0, 10);
+    const getEffectiveEnd = (evt: PlanCalendarEvent): string =>
+      (evt.data_colheita_real || evt.data_colheita_prevista || "").slice(0, 10);
+
+    const resolveUnitSortDate = (
+      unitId: string,
+      field: "plantio_efetivo" | "colheita_efetiva",
+      dir: "asc" | "desc"
+    ): string | null => {
+      const allEvts = timelineByUnit.eventsMap.get(unitId) || [];
+      if (allEvts.length === 0) return null;
+
+      // Prioriza eventos que intersectam o horizonte visível do Gantt
+      const visibleEvts = allEvts.filter((evt) => {
+        const s = getEffectiveStart(evt);
+        const e = getEffectiveEnd(evt) || s;
+        return Boolean(s) && e >= windowStartIso && s <= windowEndIso;
+      });
+      const pool = visibleEvts.length > 0 ? visibleEvts : allEvts;
+
+      // 1. Eventos ativos na Data de Referência (Hoje ou data simulada)
+      const activeAtRef = pool.filter((evt) => {
+        const s = getEffectiveStart(evt);
+        const e = getEffectiveEnd(evt) || s;
+        return Boolean(s) && s <= effectiveRefDate && effectiveRefDate <= e;
+      });
+
+      let candidates: PlanCalendarEvent[] = activeAtRef;
+
+      // 2. Se livre na Data de Referência, escolhe o próximo evento futuro na janela
+      if (candidates.length === 0) {
+        const upcoming = pool
+          .filter((evt) => getEffectiveStart(evt) > effectiveRefDate)
+          .sort((a, b) => getEffectiveStart(a).localeCompare(getEffectiveStart(b)));
+        if (upcoming.length > 0) {
+          const earliestStart = getEffectiveStart(upcoming[0]!);
+          candidates = upcoming.filter((e) => getEffectiveStart(e) === earliestStart);
+        }
+      }
+
+      // 3. Se só houver eventos anteriores na janela, escolhe o mais recente
+      if (candidates.length === 0) {
+        const past = [...pool].sort((a, b) =>
+          (getEffectiveEnd(b) || getEffectiveStart(b)).localeCompare(
+            getEffectiveEnd(a) || getEffectiveStart(a)
+          )
+        );
+        if (past.length > 0) {
+          const latestEnd = getEffectiveEnd(past[0]!) || getEffectiveStart(past[0]!);
+          candidates = past.filter(
+            (e) => (getEffectiveEnd(e) || getEffectiveStart(e)) === latestEnd
+          );
+        }
+      }
+
+      const dates = candidates
+        .map((evt) => (field === "plantio_efetivo" ? getEffectiveStart(evt) : getEffectiveEnd(evt)))
+        .filter((d) => Boolean(d));
+
+      if (dates.length === 0) return null;
+      dates.sort((a, b) => a.localeCompare(b));
+      return dir === "asc" ? dates[0]! : dates[dates.length - 1]!;
+    };
+
+    const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
+
+    for (const unit of planningUnits) {
+      const farmId = unit.fazenda || "sem_fazenda";
+      if (!map.has(farmId)) {
+        const farmObj = farms.find((f) => f.id === farmId) || null;
+        map.set(farmId, { farm: farmObj, units: [] });
+      }
+      map.get(farmId)!.units.push(unit);
+    }
+
+    const dirFactor = sortDir === "asc" ? 1 : -1;
+    const groups = Array.from(map.values()).sort((a, b) => {
+      const nameA = a.farm?.nome || "ZZZ";
+      const nameB = b.farm?.nome || "ZZZ";
+      return nameA.localeCompare(nameB, "pt-BR", { numeric: true, sensitivity: "base" });
+    });
+
+    for (const group of groups) {
+      const dateCache = new Map<string, string | null>();
+      if (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva") {
+        for (const u of group.units) {
+          dateCache.set(u.id, resolveUnitSortDate(u.id, sortBy, sortDir));
+        }
+      }
+
+      group.units.sort((a, b) => {
+        const tieBreak = () =>
+          a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true, sensitivity: "base" });
+
+        if (sortBy === "nome") {
+          return tieBreak() * dirFactor;
+        }
+
+        if (sortBy === "area") {
+          const areaA = Number(a.area_ha || 0);
+          const areaB = Number(b.area_ha || 0);
+          if (areaA === 0 && areaB === 0) return tieBreak();
+          if (areaA === 0) return 1;
+          if (areaB === 0) return -1;
+          if (areaA !== areaB) return (areaA - areaB) * dirFactor;
+          return tieBreak();
+        }
+
+        const dateA = dateCache.get(a.id) ?? null;
+        const dateB = dateCache.get(b.id) ?? null;
+        if (!dateA && !dateB) return tieBreak();
+        if (!dateA) return 1;
+        if (!dateB) return -1;
+        const cmp = dateA.localeCompare(dateB);
+        if (cmp !== 0) return cmp * dirFactor;
+        return tieBreak();
+      });
+    }
+
+    return groups;
+  }, [planningUnits, farms, timelineByUnit.eventsMap, sortBy, sortDir, effectiveRefDate, windowStart, windowEnd]);
 
   // Mapa rápido para resolver o nome real do talhão lógico (ex: P1A, P6B) a partir do evento
   const logicalDivisionNameLookup = useMemo(() => {
@@ -1984,7 +2117,66 @@ export function PivotPlanningGantt({
                 <span className="font-medium text-foreground/85">Talhão (Subdivisão)</span>
               </span>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Controle de Ordenação (mantém agrupamento por filial) */}
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                  <ArrowUpDown className="size-3" />
+                  <span className="hidden sm:inline">Ordenar:</span>
+                </span>
+                <Select
+                  value={sortBy}
+                  onValueChange={(val) =>
+                    setSortBy(val as "nome" | "area" | "plantio_efetivo" | "colheita_efetiva")
+                  }
+                >
+                  <SelectTrigger
+                    className="h-7 w-auto min-w-[160px] bg-background text-[11px] font-semibold text-foreground px-2.5 py-0 gap-1.5 shadow-2xs cursor-pointer"
+                    title="Ordenar talhões dentro de cada filial"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" className="text-xs">
+                    <SelectItem value="nome" className="text-xs cursor-pointer">
+                      Nome do Talhão
+                    </SelectItem>
+                    <SelectItem value="area" className="text-xs cursor-pointer">
+                      Tamanho do Talhão (ha)
+                    </SelectItem>
+                    <SelectItem value="plantio_efetivo" className="text-xs cursor-pointer">
+                      Data Plantio
+                    </SelectItem>
+                    <SelectItem value="colheita_efetiva" className="text-xs cursor-pointer">
+                      Data Colheita
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <button
+                  type="button"
+                  onClick={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/35 bg-primary/10 px-2 text-[11px] font-bold text-primary hover:bg-primary/15 transition-colors cursor-pointer shrink-0"
+                  title={
+                    sortDir === "asc"
+                      ? "Ordem Crescente (ASC) — clique para inverter para Decrescente"
+                      : "Ordem Decrescente (DESC) — clique para inverter para Crescente"
+                  }
+                >
+                  {sortDir === "asc" ? (
+                    <>
+                      <ArrowUp className="size-3" />
+                      <span>ASC</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowDown className="size-3" />
+                      <span>DESC</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <span className="hidden md:inline text-border">|</span>
+
               <span className="font-semibold text-foreground">
                 {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
               </span>
@@ -2024,9 +2216,41 @@ export function PivotPlanningGantt({
               {/* Cabeçalho do Eixo de Tempo (Meses e Anos) */}
               <div className="flex h-10 border-b border-border bg-muted sticky top-0 z-40 text-xs shadow-xs">
                 {/* Coluna de Identificação da Unidade */}
-                <div className="w-60 shrink-0 px-3 font-bold text-foreground border-r border-border flex items-center justify-between">
-                  <span>Unidade / Talhão</span>
-                  <span className="text-[10px] text-muted-foreground font-normal">Área (ha)</span>
+                <div className="w-60 shrink-0 px-3 font-bold text-foreground border-r border-border flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleColumnSort("nome")}
+                    className={`inline-flex items-center gap-1 text-left transition-colors cursor-pointer hover:text-primary ${
+                      sortBy === "nome" ? "text-primary font-bold" : "text-foreground font-bold"
+                    }`}
+                    title="Ordenar por Nome do Talhão"
+                  >
+                    <span>Unidade / Talhão</span>
+                    {sortBy === "nome" &&
+                      (sortDir === "asc" ? (
+                        <ArrowUp className="size-3 text-primary shrink-0" />
+                      ) : (
+                        <ArrowDown className="size-3 text-primary shrink-0" />
+                      ))}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleColumnSort("area")}
+                    className={`inline-flex items-center gap-0.5 text-[10px] transition-colors cursor-pointer hover:text-primary shrink-0 ${
+                      sortBy === "area"
+                        ? "text-primary font-bold"
+                        : "text-muted-foreground font-normal"
+                    }`}
+                    title="Ordenar por Tamanho do Talhão (ha)"
+                  >
+                    <span>Área (ha)</span>
+                    {sortBy === "area" &&
+                      (sortDir === "asc" ? (
+                        <ArrowUp className="size-2.5 text-primary shrink-0" />
+                      ) : (
+                        <ArrowDown className="size-2.5 text-primary shrink-0" />
+                      ))}
+                  </button>
                 </div>
 
                 {/* Meses do Horizonte */}
