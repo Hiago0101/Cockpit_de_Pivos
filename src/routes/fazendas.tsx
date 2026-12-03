@@ -54,9 +54,9 @@ export const Route = createFileRoute("/fazendas")({
   head: () => ({
     meta: [
       { title: "Cadastro de Fazendas — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e manutenção de fazendas e filiais operacionais." },
+      { name: "description", content: "Cadastro, edição e manutenção de fazendas." },
       { property: "og:title", content: "Cadastro de Fazendas — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e manutenção de fazendas e filiais operacionais." },
+      { property: "og:description", content: "Cadastro, edição e manutenção de fazendas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -215,21 +215,21 @@ function FazendasPage() {
 
     // 2. Validação de Filial (exatamente 6 dígitos numéricos)
     if (!cleanFilial) {
-      setModalError("O campo Filial é obrigatório.");
+      setModalError("O campo Código da Fazenda é obrigatório.");
       return;
     }
 
     if (cleanFilial.length !== 6 || !/^\d{6}$/.test(cleanFilial)) {
-      setModalError("A Filial deve conter exatamente 6 dígitos numéricos.");
+      setModalError("O Código da Fazenda deve conter exatamente 6 dígitos numéricos.");
       return;
     }
 
-    // 3. Validação de duplicidade da Filial
+    // 3. Validação de duplicidade do Código da Fazenda
     const filialDuplicada = farms.find(
       (f) => f.filial === cleanFilial && (!editingFarm || f.id !== editingFarm.id)
     );
     if (filialDuplicada) {
-      setModalError(`A Filial "${cleanFilial}" já está cadastrada na fazenda "${filialDuplicada.nome}".`);
+      setModalError(`O Código "${cleanFilial}" já está cadastrado na fazenda "${filialDuplicada.nome}".`);
       return;
     }
 
@@ -309,7 +309,7 @@ function FazendasPage() {
   const farmOptions = farms.map((f) => ({
     id: f.id,
     label: f.nome,
-    sublabel: f.filial || f.codigo ? `Filial: ${f.filial || f.codigo}` : undefined,
+    sublabel: f.filial || f.codigo ? `Código: ${f.filial || f.codigo}` : undefined,
   }));
 
   const filteredFarms = farms.filter((f) => {
@@ -378,7 +378,7 @@ function FazendasPage() {
               Cadastro de Fazendas
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Gerencie as unidades agrícolas, filiais operacionais e identificadores integrados ao sistema.
+              Gerencie as fazendas e identificadores integrados ao sistema.
             </p>
           </div>
         </div>
@@ -429,7 +429,7 @@ function FazendasPage() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Buscar por nome da fazenda, filial ou ID..."
+              placeholder="Buscar por nome da fazenda, código ou ID..."
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -480,7 +480,7 @@ function FazendasPage() {
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
                 {searchTerm
                   ? "Nenhum resultado corresponde aos termos de busca aplicados."
-                  : "Nenhuma fazenda cadastrada no sistema. Cadastre a primeira unidade agrícola."}
+                  : "Nenhuma fazenda cadastrada no sistema. Cadastre a primeira fazenda."}
               </p>
               <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">
                 <Plus className="size-3.5" />
@@ -504,7 +504,7 @@ function FazendasPage() {
                   <thead className="bg-muted/40 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
                     <tr>
                       <SortableTh columnKey="filial" sortKey={farmSortKey} sortDir={farmSortDir} onSort={(k) => { toggleFarmSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
-                        Filial
+                        Código
                       </SortableTh>
                       <SortableTh columnKey="nome" sortKey={farmSortKey} sortDir={farmSortDir} onSort={(k) => { toggleFarmSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                         Nome Fazenda
@@ -593,7 +593,7 @@ function FazendasPage() {
               {editingFarm ? `Editar Fazenda: ${editingFarm.nome}` : "Cadastrar Nova Fazenda"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Preencha os dados da unidade agrícola e gerencie os usuários autorizados nesta filial.
+              Preencha os dados da fazenda e gerencie os usuários autorizados.
             </DialogDescription>
           </DialogHeader>
 
@@ -624,7 +624,7 @@ function FazendasPage() {
               {/* Filial */}
               <div className="space-y-1.5">
                 <Label htmlFor="form-filial" className="text-xs font-semibold">
-                  Filial <span className="text-destructive">*</span>
+                  Código da Fazenda <span className="text-destructive">*</span>
                 </Label>
                 <Input
                   id="form-filial"
@@ -662,7 +662,7 @@ function FazendasPage() {
                   <div className="flex items-center gap-2">
                     <Label className="text-xs font-semibold flex items-center gap-1.5">
                       <Users className="size-4 text-primary" />
-                      Usuários com Acesso a esta Filial
+                      Usuários com Acesso a esta Fazenda
                     </Label>
                     <Badge variant="secondary" className="text-[11px] font-semibold">
                       {formUsuariosIds.length} selecionado(s)
@@ -691,7 +691,7 @@ function FazendasPage() {
 
                 {nonAdminUsers.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
-                    Todos os usuários cadastrados são Administradores (já possuem acesso total a todas as filiais).
+                    Todos os usuários cadastrados são Administradores (já possuem acesso total a todas as fazendas).
                   </div>
                 ) : (
                   <>
@@ -757,7 +757,7 @@ function FazendasPage() {
                 )}
 
                 <p className="text-[11px] text-muted-foreground">
-                  Alterações aqui atualizam automaticamente a permissão em <strong>Administração</strong>. Administradores já possuem acesso total a todas as filiais.
+                  Alterações aqui atualizam automaticamente a permissão em <strong>Administração</strong>. Administradores já possuem acesso total a todas as fazendas.
                 </p>
               </div>
             )}
@@ -800,7 +800,7 @@ function FazendasPage() {
                   Detalhes da Fazenda
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Informações cadastrais completas da unidade em modo de visualização.
+                  Informações cadastrais completas da fazenda em modo de visualização.
                 </DialogDescription>
               </div>
             </div>
@@ -821,7 +821,7 @@ function FazendasPage() {
 
                 <div className="space-y-1 border-t border-border/40 pt-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                    Código Filial
+                    Código da Fazenda
                   </span>
                   <div>
                     <Badge variant="outline" className="font-mono font-bold text-xs bg-primary/5 text-primary border-primary/20 px-2.5 py-0.5">
@@ -859,7 +859,7 @@ function FazendasPage() {
                 <div className="col-span-2 space-y-1.5 border-t border-border/40 pt-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                     <Users className="size-3.5 text-primary" />
-                    Usuários Vinculados à Filial
+                    Usuários Vinculados à Fazenda
                   </span>
                   {viewingFarm.usuarios_autorizados && viewingFarm.usuarios_autorizados.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
@@ -937,14 +937,14 @@ function FazendasPage() {
         onOpenChange={setIsSyncModalOpen}
         entidade="fazendas"
         titulo="Sincronização de Fazendas"
-        descricao="Consulte e selecione as unidades agrícolas e filiais retornadas pela API para importar no sistema."
+        descricao="Consulte e selecione as fazendas retornadas pela API para importar no sistema."
         colunas={[
           {
             header: "Nome da Fazenda",
             accessor: (it: any) => <span className="font-semibold text-foreground">{it["nome"]}</span>,
           },
           {
-            header: "Código da Filial",
+            header: "Código da Fazenda",
             accessor: (it: any) => <code className="font-mono text-xs">{it["filial"]}</code>,
             width: "140px",
           },
@@ -971,7 +971,7 @@ function FazendasPage() {
               Tem certeza que deseja excluir a fazenda{" "}
               <strong className="text-foreground">{farmToDelete?.nome}</strong>{" "}
               {farmToDelete?.filial && (
-                <>(Filial: <strong className="text-foreground">{farmToDelete.filial}</strong>)</>
+                <>(Código: <strong className="text-foreground">{farmToDelete.filial}</strong>)</>
               )}
               ?
             </AlertDialogDescription>

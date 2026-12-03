@@ -340,6 +340,7 @@ export function PivotPlanningGantt({
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
+  const [groupByUnit, setGroupByUnit] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"logico" | "fisico">("fisico");
   const [colorMode, setColorMode] = useState<"cultura" | "parceiro">("cultura");
   const [sortBy, setSortBy] = useState<"nome" | "area" | "plantio_efetivo" | "colheita_efetiva">("nome");
@@ -1723,28 +1724,47 @@ export function PivotPlanningGantt({
     windowEnd,
   ]);
 
-  // Agrupamento das unidades por filial/fazenda com ordenação interna configurável (ASC/DESC)
+  const farmNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of farms) {
+      m.set(String(f.id), f.nome);
+    }
+    return m;
+  }, [farms]);
+
+  const distinctFarmsCount = useMemo(() => {
+    const ids = new Set(planningUnits.map((u) => u.fazenda || "sem_fazenda"));
+    return ids.size;
+  }, [planningUnits]);
+
+  // Agrupamento das unidades por filial/fazenda (opcional) com ordenação configurável (ASC/DESC)
   const unitsByFarm = useMemo(() => {
     const windowStartIso = formatDateIsoLocal(windowStart);
     const windowEndIso = formatDateIsoLocal(windowEnd);
-
-    const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
-
-    for (const unit of planningUnits) {
-      const farmId = unit.fazenda || "sem_fazenda";
-      if (!map.has(farmId)) {
-        const farmObj = farms.find((f) => f.id === farmId) || null;
-        map.set(farmId, { farm: farmObj, units: [] });
-      }
-      map.get(farmId)!.units.push(unit);
-    }
-
     const dirFactor = sortDir === "asc" ? 1 : -1;
-    const groups = Array.from(map.values()).sort((a, b) => {
-      const nameA = a.farm?.nome || "ZZZ";
-      const nameB = b.farm?.nome || "ZZZ";
-      return nameA.localeCompare(nameB, "pt-BR", { numeric: true, sensitivity: "base" });
-    });
+
+    let groups: { farm: Farm | null; units: typeof planningUnits }[];
+
+    if (groupByUnit) {
+      const map = new Map<string, { farm: Farm | null; units: typeof planningUnits }>();
+
+      for (const unit of planningUnits) {
+        const farmId = unit.fazenda || "sem_fazenda";
+        if (!map.has(farmId)) {
+          const farmObj = farms.find((f) => f.id === farmId) || null;
+          map.set(farmId, { farm: farmObj, units: [] });
+        }
+        map.get(farmId)!.units.push(unit);
+      }
+
+      groups = Array.from(map.values()).sort((a, b) => {
+        const nameA = a.farm?.nome || "ZZZ";
+        const nameB = b.farm?.nome || "ZZZ";
+        return nameA.localeCompare(nameB, "pt-BR", { numeric: true, sensitivity: "base" });
+      });
+    } else {
+      groups = planningUnits.length > 0 ? [{ farm: null, units: [...planningUnits] }] : [];
+    }
 
     for (const group of groups) {
       const dateKeyCache = new Map<string, UnitDateSortKey>();
@@ -1759,8 +1779,13 @@ export function PivotPlanningGantt({
       }
 
       group.units.sort((a, b) => {
-        const tieBreak = () =>
-          a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true, sensitivity: "base" });
+        const tieBreak = () => {
+          const cmpCode = a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true, sensitivity: "base" });
+          if (cmpCode !== 0) return cmpCode;
+          const fA = a.fazenda_nome || farmNameById.get(String(a.fazenda || "")) || "";
+          const fB = b.fazenda_nome || farmNameById.get(String(b.fazenda || "")) || "";
+          return fA.localeCompare(fB, "pt-BR", { numeric: true, sensitivity: "base" });
+        };
 
         if (sortBy === "nome") {
           return tieBreak() * dirFactor;
@@ -1785,7 +1810,7 @@ export function PivotPlanningGantt({
     }
 
     return groups;
-  }, [planningUnits, farms, timelineByUnit.eventsMap, sortBy, sortDir, effectiveRefDate, windowStart, windowEnd]);
+  }, [planningUnits, farms, farmNameById, groupByUnit, timelineByUnit.eventsMap, sortBy, sortDir, effectiveRefDate, windowStart, windowEnd]);
 
   // Mapa rápido para resolver o nome real do talhão lógico (ex: P1A, P6B) a partir do evento
   const logicalDivisionNameLookup = useMemo(() => {
@@ -2115,11 +2140,11 @@ export function PivotPlanningGantt({
           </div>
 
           {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-1 border-t border-border/60 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 pt-1 border-t border-border/60 items-center">
             <SearchableFilterSelect
-              label="Filiais"
-              allLabel={showUnplanned ? "Todas as Filiais" : "Todas as Filiais com Planejamento"}
-              searchPlaceholder="Pesquisar filial por nome..."
+              label="Fazendas"
+              allLabel={showUnplanned ? "Todas as Fazendas" : "Todas as Fazendas com Planejamento"}
+              searchPlaceholder="Pesquisar fazenda por nome..."
               icon={<Building2 className="size-3.5 text-muted-foreground" />}
               options={farmOptions}
               selectedIds={selectedFarms}
@@ -2174,6 +2199,27 @@ export function PivotPlanningGantt({
                 <span className="size-3 rounded-full bg-white shadow-xs" />
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setGroupByUnit((prev) => !prev)}
+              className={`flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer ${groupByUnit
+                  ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
+                  : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+              title="Agrupar talhões por Fazenda (desmarque para listar todos os talhões sem agrupamento)"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Building2 className="size-3.5 shrink-0" />
+                <span className="truncate">Agrupar por Fazenda</span>
+              </span>
+              <span
+                className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${groupByUnit ? "bg-primary justify-end" : "bg-muted-foreground/30 justify-start"
+                  }`}
+              >
+                <span className="size-3 rounded-full bg-white shadow-xs" />
+              </span>
+            </button>
           </div>
         </div>
 
@@ -2193,7 +2239,7 @@ export function PivotPlanningGantt({
               </div>
             ) : planningUnits.length === 0 ? (
               <div className="py-24 text-center text-xs text-muted-foreground space-y-2">
-                <p className="font-semibold text-foreground text-sm">Nenhuma unidade ou talhão com planejamento encontrado.</p>
+                <p className="font-semibold text-foreground text-sm">Nenhuma fazenda ou talhão com planejamento encontrado.</p>
                 <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
               </div>
             ) : (
@@ -2227,7 +2273,7 @@ export function PivotPlanningGantt({
                       >
                         <SelectTrigger
                           className="h-7 w-auto min-w-[160px] bg-background text-[11px] font-semibold text-foreground px-2.5 py-0 gap-1.5 shadow-2xs cursor-pointer"
-                          title="Ordenar talhões dentro de cada filial"
+                          title={groupByUnit ? "Ordenar talhões dentro de cada fazenda" : "Ordenar todos os talhões"}
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -2273,7 +2319,7 @@ export function PivotPlanningGantt({
                     <span className="hidden md:inline text-border">|</span>
 
                     <span className="font-semibold text-foreground">
-                      {unitsByFarm.length} {unitsByFarm.length === 1 ? "fazenda" : "fazendas"}
+                      {distinctFarmsCount} {distinctFarmsCount === 1 ? "fazenda" : "fazendas"}
                     </span>
                     <span>·</span>
                     <span className="font-semibold text-foreground">
@@ -2318,7 +2364,7 @@ export function PivotPlanningGantt({
                             }`}
                           title="Ordenar por Nome do Talhão"
                         >
-                          <span>Unidade / Talhão</span>
+                          <span>Fazenda / Talhão</span>
                           {sortBy === "nome" &&
                             (sortDir === "asc" ? (
                               <ArrowUp className="size-3 text-primary shrink-0" />
@@ -2410,23 +2456,25 @@ export function PivotPlanningGantt({
                       </div>
                     </div>
 
-                    {/* Linhas Agrupadas por Fazenda */}
+                    {/* Linhas Agrupadas por Fazenda (ou lista única quando desagrupado) */}
                     <div className="divide-y divide-border">
                       {unitsByFarm.map((group, gIdx) => (
                         <div key={gIdx} className="space-y-0 relative">
                           {/* Header da Fazenda (fixo no topo durante a rolagem do grupo) */}
-                          <div className="sticky top-10 z-[35] bg-card/95 backdrop-blur-xs px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border shadow-2xs">
-                            <Building2 className="size-3.5 text-primary" />
-                            <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
-                            {group.farm?.filial && (
-                              <span className="text-[10px] text-muted-foreground font-normal">
-                                (Filial {group.farm.filial})
+                          {groupByUnit && (
+                            <div className="sticky top-10 z-[35] bg-card/95 backdrop-blur-xs px-3.5 py-1.5 text-xs font-bold text-foreground flex items-center gap-2 border-b border-border shadow-2xs">
+                              <Building2 className="size-3.5 text-primary" />
+                              <span>{group.farm ? group.farm.nome : "Fazenda Não Atribuída"}</span>
+                              {group.farm?.filial && (
+                                <span className="text-[10px] text-muted-foreground font-normal">
+                                  (Cód. {group.farm.filial})
+                                </span>
+                              )}
+                              <span className="text-[10px] text-muted-foreground ml-auto font-normal">
+                                {group.units.length} {group.units.length === 1 ? "talhão" : "talhões"}
                               </span>
-                            )}
-                            <span className="text-[10px] text-muted-foreground ml-auto font-normal">
-                              {group.units.length} {group.units.length === 1 ? "talhão" : "talhões"}
-                            </span>
-                          </div>
+                            </div>
+                          )}
 
                           {/* Linhas de cada Unidade / Talhão Consolidado */}
                           {group.units.map((unit) => {
@@ -2434,6 +2482,10 @@ export function PivotPlanningGantt({
                             const unitFreePeriods = timelineByUnit.freeMap.get(unit.id) || [];
                             const unitConflicts = timelineByUnit.conflictMap.get(unit.id) || [];
                             const unitSemFuturo = timelineByUnit.semFuturoMap.get(unit.id);
+                            const unitFarmName =
+                              unit.fazenda_nome ||
+                              farmNameById.get(String(unit.fazenda || "")) ||
+                              "";
 
                             const areaLabel = `${Number(unit.area_ha || 0).toFixed(1)} ha`;
                             const areaTitle =
@@ -2452,7 +2504,7 @@ export function PivotPlanningGantt({
                               >
                                 {/* Coluna Esquerda da Unidade */}
                                 <div
-                                  className={`w-60 shrink-0 p-3 border-r border-border border-l-2 border-l-transparent group-hover:border-l-primary/60 flex flex-col justify-center bg-card group-hover:bg-primary/[0.06] transition-colors ${unit.tipo === "TALHAO" &&
+                                  className={`w-60 shrink-0 ${groupByUnit ? "p-3" : "px-3 py-2"} border-r border-border border-l-2 border-l-transparent group-hover:border-l-primary/60 flex flex-col justify-center bg-card group-hover:bg-primary/[0.06] transition-colors ${unit.tipo === "TALHAO" &&
                                       unit.pivo_fisico_codigo &&
                                       unit.pivo_fisico_codigo.trim().toUpperCase() !== unit.codigo.trim().toUpperCase()
                                       ? "pl-5"
@@ -2472,6 +2524,15 @@ export function PivotPlanningGantt({
                                       {unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão"}
                                     </span>
                                   </div>
+                                  {!groupByUnit && unitFarmName && (
+                                    <div
+                                      className="flex items-center gap-1 text-[10px] text-muted-foreground mt-0.5 pl-3.5 truncate"
+                                      title={unitFarmName}
+                                    >
+                                      <Building2 className="size-2.5 shrink-0 text-primary/70" />
+                                      <span className="truncate font-medium">{unitFarmName}</span>
+                                    </div>
+                                  )}
                                   <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5 gap-2">
                                     {unit.tipo === "TALHAO" &&
                                       unit.pivo_fisico_codigo &&
