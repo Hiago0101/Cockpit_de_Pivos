@@ -11,7 +11,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
     "fazendas": {
         "entidade": "fazendas",
         "nome": "Fazendas",
-        "descricao": "Integração de unidades produtivas, fazendas e filiais.",
+        "descricao": "Integração de fazendas.",
         "campos_sistema": [
             {
                 "campo": "id_externo",
@@ -22,9 +22,9 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             },
             {
                 "campo": "filial",
-                "rotulo": "Código da Filial (6 dígitos)",
+                "rotulo": "Código da Fazenda (6 dígitos)",
                 "obrigatorio": True,
-                "descricao": "Código da filial corporativa (ex: 010101)",
+                "descricao": "Código identificador da fazenda (ex: 010101)",
                 "exemplo": "010101",
             },
             {
@@ -86,7 +86,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             },
             {
                 "campo": "fazenda_id_externo",
-                "rotulo": "Filial ou ID Externo da Fazenda",
+                "rotulo": "Código ou ID Externo da Fazenda",
                 "obrigatorio": True,
                 "descricao": "Código da filial ou ID externo da fazenda proprietária",
                 "exemplo": "010101",
@@ -155,7 +155,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             },
             {
                 "campo": "fazenda_id_externo",
-                "rotulo": "Filial ou ID Externo da Fazenda",
+                "rotulo": "Código ou ID Externo da Fazenda",
                 "obrigatorio": True,
                 "descricao": "Código da filial ou ID externo da fazenda",
                 "exemplo": "010101",
@@ -369,7 +369,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             },
             {
                 "campo": "fazenda_id_externo",
-                "rotulo": "Filial ou ID Externo da Fazenda",
+                "rotulo": "Código ou ID Externo da Fazenda",
                 "obrigatorio": True,
                 "descricao": "Código da filial (ex: 010101) ou ID externo da fazenda onde ocorre o plantio",
                 "exemplo": "010101",
@@ -1092,7 +1092,7 @@ def executar_importacao_itens(
                         if fazenda_id_ext:
                             erros.append({
                                 "item": label_identificador,
-                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                                "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
                             })
                             continue
                         fazenda = fazenda_padrao
@@ -1513,7 +1513,7 @@ def executar_importacao_itens(
                         if fazenda_id_ext:
                             erros.append({
                                 "item": label_identificador,
-                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                                "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
                             })
                             continue
                         fazenda = fazenda_padrao
@@ -1900,7 +1900,7 @@ def executar_importacao_itens(
                     if fazenda_id_ext:
                         erros.append({
                             "item": cod_final,
-                            "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
+                            "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
                         })
                         continue
                     fazenda = fazenda_padrao
@@ -1976,7 +1976,7 @@ def executar_importacao_itens(
                     if fazenda_id_ext:
                         erros.append({
                             "item": cod_final,
-                            "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
+                            "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o talhão.",
                         })
                         continue
                     fazenda = fazenda_padrao
@@ -2210,7 +2210,7 @@ def executar_importacao_itens(
                         if fazenda_id_ext:
                             erros.append({
                                 "item": label_identificador,
-                                "erro": f"Fazenda/Filial '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
+                                "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
                             })
                             continue
                         fazenda = fazenda_padrao

@@ -959,7 +959,7 @@ function PivosTalhaoPage() {
                   ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
                   : farms.length === 0
                   ? "Cadastre uma fazenda primeiro para poder registrar seus talhões."
-                  : "Nenhum talhão cadastrado. Cadastre o primeiro talhão para a unidade."}
+                  : "Nenhum talhão cadastrado. Cadastre o primeiro talhão para a fazenda."}
               </p>
               {farms.length === 0 ? (
                 <Button asChild size="sm" className="gap-1.5 text-xs font-semibold cursor-pointer">
@@ -1040,7 +1040,7 @@ function PivosTalhaoPage() {
                             <span className="font-semibold text-foreground text-sm">{farmNome}</span>
                             {farmFilial && (
                               <Badge variant="outline" className="font-mono text-[11px] bg-primary/5 text-primary border-primary/20">
-                                Filial: {farmFilial}
+                                Cód: {farmFilial}
                               </Badge>
                             )}
                           </div>
@@ -1427,7 +1427,7 @@ function PivosTalhaoPage() {
                   </p>
                   {(viewingItem.fazenda_filial || farms.find((f) => f.id === viewingItem.fazenda)?.filial) && (
                     <Badge variant="outline" className="font-mono text-[10px] bg-primary/5 text-primary border-primary/20">
-                      Filial: {viewingItem.fazenda_filial || farms.find((f) => f.id === viewingItem.fazenda)?.filial}
+                      Cód: {viewingItem.fazenda_filial || farms.find((f) => f.id === viewingItem.fazenda)?.filial}
                     </Badge>
                   )}
                 </div>

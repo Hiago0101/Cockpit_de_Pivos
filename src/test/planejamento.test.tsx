@@ -74,7 +74,7 @@ describe("Planejamento Agrícola — Componentes e Regras", () => {
     });
 
     // Seleciona a fazenda
-    const farmSelect = screen.getByLabelText(/Fazenda \/ Filial/i);
+    const farmSelect = screen.getByLabelText(/Fazenda/i);
     fireEvent.change(farmSelect, { target: { value: "faz-1" } });
 
     // Verifica que as opções do Pivô Talhão estão presentes no seletor

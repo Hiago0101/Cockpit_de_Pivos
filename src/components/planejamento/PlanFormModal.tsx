@@ -539,7 +539,7 @@ export function PlanFormModal({
               <div className="flex items-center gap-2 pb-1 border-b border-border">
                 <Layers className="size-4 text-primary" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  1. Identificação da Unidade e Cultura
+                  1. Identificação da Fazenda e Cultura
                 </h3>
               </div>
 
@@ -732,7 +732,7 @@ export function PlanFormModal({
                 {/* Fazenda */}
                 <div className="space-y-1">
                   <Label htmlFor="form-fazenda" className="text-xs font-semibold">
-                    Fazenda / Filial *
+                    Fazenda *
                   </Label>
                   <SearchableFilterSelect
                     id="form-fazenda"

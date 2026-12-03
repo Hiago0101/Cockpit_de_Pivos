@@ -408,9 +408,9 @@ export function PlanningIndicators() {
         {/* Grade de Filtros com Busca e Seleção Específica + Status + Período */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-3 border-t border-border/60">
           <SearchableFilterSelect
-            label="Filiais"
-            allLabel="Todas as Filiais com Planejamento"
-            searchPlaceholder="Pesquisar filial por nome..."
+            label="Fazendas"
+            allLabel="Todas as Fazendas com Planejamento"
+            searchPlaceholder="Pesquisar fazenda por nome..."
             icon={<Building2 className="size-3.5 text-muted-foreground" />}
             options={farmOptions}
             selectedIds={selectedFarms}
@@ -667,7 +667,7 @@ export function PlanningIndicators() {
         {/* Distribuição por Fazenda */}
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
-            Área por Unidade Agrícola / Fazenda
+            Área por Fazenda
           </h4>
           {ind?.planos_por_fazenda.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">

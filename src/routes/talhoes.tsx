@@ -761,7 +761,7 @@ function TalhoesPage() {
                   ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
                   : farms.length === 0
                   ? "Cadastre uma fazenda primeiro para poder registrar seus talhões físicos."
-                  : "Nenhum talhão físico cadastrado. Cadastre o primeiro talhão físico para a unidade."}
+                  : "Nenhum talhão físico cadastrado. Cadastre o primeiro talhão físico para a fazenda."}
               </p>
               {farms.length === 0 ? (
                 <Button asChild size="sm" className="gap-1.5 text-xs font-semibold cursor-pointer">
@@ -843,7 +843,7 @@ function TalhoesPage() {
                             <span className="font-semibold text-foreground text-sm">{farmNome}</span>
                             {farmFilial && (
                               <Badge variant="outline" className="font-mono text-[11px] bg-primary/5 text-primary border-primary/20">
-                                Filial: {farmFilial}
+                                Cód: {farmFilial}
                               </Badge>
                             )}
                           </div>
@@ -1170,7 +1170,7 @@ function TalhoesPage() {
                   </p>
                   {(viewingField.fazenda_filial || farms.find((f) => f.id === viewingField.fazenda)?.filial) && (
                     <Badge variant="outline" className="font-mono text-[10px] bg-primary/5 text-primary border-primary/20">
-                      Filial: {viewingField.fazenda_filial || farms.find((f) => f.id === viewingField.fazenda)?.filial}
+                      Cód: {viewingField.fazenda_filial || farms.find((f) => f.id === viewingField.fazenda)?.filial}
                     </Badge>
                   )}
                 </div>
@@ -1324,7 +1324,7 @@ function TalhoesPage() {
             width: "120px",
           },
           {
-            header: "Fazenda / Filial",
+            header: "Fazenda",
             accessor: (it: any) => <span className="text-muted-foreground">{it["fazenda_id_externo"] || "—"}</span>,
             width: "140px",
           },

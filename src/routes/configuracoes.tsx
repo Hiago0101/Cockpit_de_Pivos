@@ -136,7 +136,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Fazendas",
     rota: "/fazendas",
     isCadastro: true,
-    subtitulo: "Cadastro de fazendas/filiais e sincronização via API externa",
+    subtitulo: "Cadastro de fazendas e sincronização via API externa",
   },
   {
     codigo: "talhoes",
@@ -1149,7 +1149,7 @@ function ConfiguracoesPage() {
   const defaultSchemasEntidade: Record<string, Array<{ campo: string; label: string; obrigatorio?: boolean }>> = {
     fazendas: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
-      { campo: "filial", label: "Código da Filial (6 dígitos)", obrigatorio: true },
+      { campo: "filial", label: "Código da Fazenda (6 dígitos)", obrigatorio: true },
       { campo: "nome", label: "Nome da Fazenda", obrigatorio: true },
     ],
     talhoes_fisicos: [
@@ -1157,7 +1157,7 @@ function ConfiguracoesPage() {
       { campo: "codigo", label: "Código do Talhão Físico", obrigatorio: true },
       { campo: "descricao", label: "Descrição / Nome", obrigatorio: true },
       { campo: "area_ha", label: "Área Produtiva (ha)", obrigatorio: false },
-      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+      { campo: "fazenda_id_externo", label: "Código ou ID Externo da Fazenda", obrigatorio: true },
     ],
     talhoes: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
@@ -1165,7 +1165,7 @@ function ConfiguracoesPage() {
       { campo: "descricao", label: "Descrição", obrigatorio: true },
       { campo: "area_ha", label: "Área (ha)", obrigatorio: false },
       { campo: "id_externo_fisico", label: "ID Externo do Talhão Físico Pai", obrigatorio: false },
-      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+      { campo: "fazenda_id_externo", label: "Código ou ID Externo da Fazenda", obrigatorio: true },
     ],
     safras: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
@@ -1194,7 +1194,7 @@ function ConfiguracoesPage() {
     ],
     planejamento: [
       { campo: "id_externo", label: "ID Externo (Ordem / Plano)", obrigatorio: false },
-      { campo: "fazenda_id_externo", label: "Filial ou ID Externo da Fazenda", obrigatorio: true },
+      { campo: "fazenda_id_externo", label: "Código ou ID Externo da Fazenda", obrigatorio: true },
       { campo: "safra_id_externo", label: "Safra Agrícola (AA/AA)", obrigatorio: true },
       { campo: "ciclo_numero", label: "Ciclo de Produção", obrigatorio: false },
       { campo: "cultura_id_externo", label: "Cultura (ID ou Nome)", obrigatorio: true },
@@ -1280,7 +1280,7 @@ function ConfiguracoesPage() {
     descricao: "Descrição",
     descricao_abreviada: "Descrição Abreviada",
     codigo: "Código",
-    filial: "Filial",
+    filial: "Código da Fazenda",
     id_externo: "ID Externo",
     id_externo_fisico: "ID Externo Físico",
     cpf_cnpj: "CPF / CNPJ",
@@ -3687,7 +3687,7 @@ function ConfiguracoesPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="form-empresa" className="text-xs font-semibold">
-                  Unidade / Empresa
+                  Empresa
                 </Label>
                 <Input
                   id="form-empresa"
@@ -3770,7 +3770,7 @@ function ConfiguracoesPage() {
                           <div className="truncate font-medium text-foreground">{farm.nome}</div>
                           {farm.filial || farm.codigo ? (
                             <div className="text-[10px] text-muted-foreground truncate">
-                              {farm.codigo ? `Cód: ${farm.codigo}` : ""} {farm.filial ? `• Filial: ${farm.filial}` : ""}
+                              {farm.codigo ? `Cód: ${farm.codigo}` : ""} {farm.filial ? `${farm.codigo ? "• " : ""}Cód. Fazenda: ${farm.filial}` : ""}
                             </div>
                           ) : null}
                         </div>

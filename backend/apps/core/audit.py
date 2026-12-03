@@ -85,7 +85,7 @@ FIELD_LABELS: Dict[str, str] = {
     "descricao": "Descrição",
     "descricao_abreviada": "Descrição Abreviada",
     "codigo": "Código",
-    "filial": "Filial",
+    "filial": "Código da Fazenda",
     "id_externo": "ID Externo",
     "id_externo_fisico": "ID Externo Físico",
     "cpf_cnpj": "CPF / CNPJ",
@@ -260,7 +260,7 @@ JUSTIFICATIVA_MODULOS_CATALOGO: List[Dict[str, Any]] = [
         "nome": "Fazendas",
         "campos": [
             {"campo": "nome", "rotulo": "Nome"},
-            {"campo": "filial", "rotulo": "Filial"},
+            {"campo": "filial", "rotulo": "Código da Fazenda"},
             {"campo": "codigo", "rotulo": "Código"},
             {"campo": "municipio", "rotulo": "Município"},
             {"campo": "uf", "rotulo": "UF"},
