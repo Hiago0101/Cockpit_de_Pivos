@@ -558,6 +558,86 @@ export interface PlanDateAlertsResponse {
   itens: PlanDateAlertItem[];
 }
 
+// --- PERMISSÕES ESPECÍFICAS DA TELA DE PLANEJAMENTO (POR STATUS E CAMPO) ---
+export interface PlanningStatusCatalogItem {
+  codigo: string;
+  rotulo: string;
+}
+
+export interface PlanningFieldCatalogItem {
+  campo: string;
+  rotulo: string;
+}
+
+export interface PlanningTargetGroupOption {
+  id: string;
+  nome: string;
+  cor: string;
+  pode_incluir: boolean;
+  pode_alterar: boolean;
+  pode_excluir: boolean;
+}
+
+export interface PlanningTargetUserOption {
+  id: string;
+  nome: string;
+  email: string;
+  username: string;
+  grupo_id: string;
+  grupo_nome: string;
+  pode_incluir: boolean;
+  pode_alterar: boolean;
+  pode_excluir: boolean;
+}
+
+export interface PlanningStatusTargetBinding {
+  grupos: string[];
+  usuarios: string[];
+}
+
+export interface PlanningEditRule {
+  id: string;
+  status: string;
+  alvo_tipo: "grupo" | "usuario";
+  alvo_id: string;
+  todos_campos: boolean;
+  campos: string[];
+  status_destino: string[];
+}
+
+export interface PlanningStatusPermissionsConfig {
+  ativo: boolean;
+  inclusao_por_status: Record<string, PlanningStatusTargetBinding>;
+  regras_alteracao: PlanningEditRule[];
+  exclusao_por_status: Record<string, PlanningStatusTargetBinding>;
+}
+
+export interface PlanningPermissionsConfigResponse {
+  config: PlanningStatusPermissionsConfig;
+  catalogo_status: PlanningStatusCatalogItem[];
+  catalogo_campos: PlanningFieldCatalogItem[];
+  grupos: PlanningTargetGroupOption[];
+  usuarios: PlanningTargetUserOption[];
+}
+
+export interface EffectivePlanningStatusEditPermission {
+  pode_alterar: boolean;
+  todos_campos: boolean;
+  campos: string[];
+  status_destino: string[];
+}
+
+export interface EffectivePlanningPermissions {
+  ativo: boolean;
+  is_admin: boolean;
+  base_incluir: boolean;
+  base_alterar: boolean;
+  base_excluir: boolean;
+  pode_incluir_status: string[];
+  pode_excluir_status: string[];
+  alteracao_por_status: Record<string, EffectivePlanningStatusEditPermission>;
+}
+
 // --- JANELAS DE OPORTUNIDADE AGRÍCOLA ---
 export type OpportunityType =
   | "TARIFA_NOTURNA"
@@ -1737,6 +1817,18 @@ export const api = {
     request<CropPlan>(`/operations/planos/${id}/transicionar-status/`, {
       method: "POST",
       body: JSON.stringify({ status, motivo }),
+    }),
+
+  getMyPlanningPermissions: () =>
+    request<EffectivePlanningPermissions>("/operations/planos/minhas-permissoes/"),
+
+  getPlanningPermissionsConfig: () =>
+    request<PlanningPermissionsConfigResponse>("/operations/planos/permissoes-config/"),
+
+  updatePlanningPermissionsConfig: (config: PlanningStatusPermissionsConfig) =>
+    request<PlanningPermissionsConfigResponse>("/operations/planos/permissoes-config/", {
+      method: "PUT",
+      body: JSON.stringify({ config }),
     }),
 
   getPlanCalendar: (
