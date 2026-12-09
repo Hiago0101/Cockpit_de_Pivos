@@ -31,6 +31,7 @@ import {
   type CropPlanStatus,
   type Variedade,
   type Partner,
+  type EffectivePlanningPermissions,
 } from "@/services/api";
 import {
   Calendar,
@@ -46,6 +47,7 @@ import {
   CircleDot,
   CheckCircle2,
   Loader2,
+  Lock,
 } from "lucide-react";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 
@@ -75,6 +77,7 @@ export function PlanFormModal({
   const [defaultCicloColheitaDias, setDefaultCicloColheitaDias] = useState<number>(120);
   const [diasColheita, setDiasColheita] = useState<string>("");
   const [diasOrigem, setDiasOrigem] = useState<string>("");
+  const [myPlanningPerms, setMyPlanningPerms] = useState<EffectivePlanningPermissions | null>(null);
 
   const [formData, setFormData] = useState({
     ciclo: "",
@@ -161,8 +164,9 @@ export function PlanFormModal({
       api.getVariedades({ ativo: true }).catch(() => []),
       api.getPartners({ ativo: true }).catch(() => []),
       api.getParametros().catch(() => []),
+      api.getMyPlanningPermissions().catch(() => null),
     ])
-      .then(([cData, sData, cicData, fData, ptData, pData, vData, partData, paramData]) => {
+      .then(([cData, sData, cicData, fData, ptData, pData, vData, partData, paramData, permsData]) => {
         if (cancelled) return;
         setCrops(cData);
         setSeasons(sData);
@@ -172,6 +176,17 @@ export function PlanFormModal({
         setPivots(pData);
         setVariedades(vData);
         setPartners(partData);
+        setMyPlanningPerms(permsData);
+        if (!planToEdit && permsData && permsData.ativo && !permsData.is_admin) {
+          const allowedCreate = permsData.pode_incluir_status || [];
+          if (allowedCreate.length > 0) {
+            setFormData((prev) =>
+              allowedCreate.includes(prev.status)
+                ? prev
+                : { ...prev, status: allowedCreate[0] as CropPlanStatus }
+            );
+          }
+        }
         const paramCiclo = paramData.find((p) => p.chave === "dias_ciclo_colheita_padrao");
         const defDias = paramCiclo && Number(paramCiclo.valor) > 0 ? Number(paramCiclo.valor) : 120;
         setDefaultCicloColheitaDias(defDias);
@@ -205,6 +220,51 @@ export function PlanFormModal({
       cancelled = true;
     };
   }, [isOpen]);
+
+  const MODAL_STATUS_OPTIONS: { id: CropPlanStatus; label: string }[] = [
+    { id: "RASCUNHO", label: "Rascunho" },
+    { id: "PLANEJADO", label: "Planejado" },
+    { id: "FINALIZADO", label: "Plantado" },
+    { id: "COLHIDO", label: "Colhido" },
+    { id: "CANCELADO", label: "Cancelado" },
+  ];
+
+  const canEditModalField = (campo: string): boolean => {
+    if (!planToEdit) return true;
+    if (!myPlanningPerms || !myPlanningPerms.ativo || myPlanningPerms.is_admin) return true;
+    const rule = myPlanningPerms.alteracao_por_status?.[planToEdit.status];
+    if (!rule || !rule.pode_alterar) return false;
+    return rule.todos_campos || rule.campos.includes(campo);
+  };
+
+  const modalStatusOptions = (() => {
+    if (!myPlanningPerms || !myPlanningPerms.ativo || myPlanningPerms.is_admin) {
+      return MODAL_STATUS_OPTIONS.filter(
+        (s) => s.id !== "CANCELADO" || (planToEdit && s.id === planToEdit.status)
+      );
+    }
+    if (!planToEdit) {
+      const allowedCreate = new Set(myPlanningPerms.pode_incluir_status || []);
+      return MODAL_STATUS_OPTIONS.filter((s) => allowedCreate.has(s.id));
+    }
+    const rule = myPlanningPerms.alteracao_por_status?.[planToEdit.status];
+    if (!rule || !rule.pode_alterar || (!rule.todos_campos && !rule.campos.includes("status"))) {
+      return MODAL_STATUS_OPTIONS.filter((s) => s.id === planToEdit.status);
+    }
+    if (rule.status_destino && rule.status_destino.length > 0) {
+      const allowedSet = new Set([planToEdit.status, ...rule.status_destino]);
+      return MODAL_STATUS_OPTIONS.filter((s) => allowedSet.has(s.id));
+    }
+    return MODAL_STATUS_OPTIONS;
+  })();
+
+  const isEditingLockedCompletely = Boolean(
+    planToEdit &&
+      myPlanningPerms &&
+      myPlanningPerms.ativo &&
+      !myPlanningPerms.is_admin &&
+      !myPlanningPerms.alteracao_por_status?.[planToEdit.status]?.pode_alterar
+  );
 
   // Inicializa dados para criação ou edição
   useEffect(() => {
@@ -571,6 +631,7 @@ export function PlanFormModal({
                     options={cicloOptions}
                     selectedIds={formData.ciclo ? [formData.ciclo] : []}
                     onChange={(ids) => handleCicloChange(ids[0] || "")}
+                    disabled={!canEditModalField("ciclo")}
                     className="h-9 w-full"
                   />
                 </div>
@@ -601,6 +662,7 @@ export function PlanFormModal({
                     options={seasonOptions}
                     selectedIds={formData.safra ? [formData.safra] : []}
                     onChange={(ids) => setFormData({ ...formData, safra: ids[0] || "" })}
+                    disabled={!canEditModalField("safra")}
                     className="h-9 w-full"
                   />
                   {seasons.length === 0 && (
@@ -624,25 +686,37 @@ export function PlanFormModal({
                     hideAllOption={true}
                     options={cropOptions}
                     selectedIds={formData.cultura ? [formData.cultura] : []}
+                    disabled={!canEditModalField("cultura")}
                     onChange={(ids) => {
                       const newCropId = ids[0] || "";
+                      const allowColheita = canEditModalField("data_colheita_prevista");
+                      const allowVar = canEditModalField("variedade");
                       if (newCropId) {
                         const info = resolveDiasColheitaInfo(newCropId, "");
-                        setDiasColheita(String(info.dias));
-                        setDiasOrigem(info.origem);
-                        const nextColheita = formData.data_plantio
-                          ? addDaysToIsoDate(formData.data_plantio, info.dias)
-                          : formData.data_colheita_prevista;
+                        if (allowColheita) {
+                          setDiasColheita(String(info.dias));
+                          setDiasOrigem(info.origem);
+                        }
+                        const nextColheita =
+                          allowColheita && formData.data_plantio
+                            ? addDaysToIsoDate(formData.data_plantio, info.dias)
+                            : formData.data_colheita_prevista;
                         setFormData({
                           ...formData,
                           cultura: newCropId,
-                          variedade: "",
+                          variedade: allowVar ? "" : formData.variedade,
                           data_colheita_prevista: nextColheita,
                         });
                       } else {
-                        setDiasColheita("");
-                        setDiasOrigem("");
-                        setFormData({ ...formData, cultura: "", variedade: "" });
+                        if (allowColheita) {
+                          setDiasColheita("");
+                          setDiasOrigem("");
+                        }
+                        setFormData({
+                          ...formData,
+                          cultura: "",
+                          variedade: allowVar ? "" : formData.variedade,
+                        });
                       }
                     }}
                     className="h-9 w-full"
@@ -678,12 +752,16 @@ export function PlanFormModal({
                     selectedIds={formData.variedade ? [formData.variedade] : []}
                     onChange={(ids) => {
                       const newVarId = ids[0] || "";
+                      const allowColheita = canEditModalField("data_colheita_prevista");
                       const info = resolveDiasColheitaInfo(formData.cultura, newVarId);
-                      setDiasColheita(String(info.dias));
-                      setDiasOrigem(info.origem);
-                      const nextColheita = formData.data_plantio
-                        ? addDaysToIsoDate(formData.data_plantio, info.dias)
-                        : formData.data_colheita_prevista;
+                      if (allowColheita) {
+                        setDiasColheita(String(info.dias));
+                        setDiasOrigem(info.origem);
+                      }
+                      const nextColheita =
+                        allowColheita && formData.data_plantio
+                          ? addDaysToIsoDate(formData.data_plantio, info.dias)
+                          : formData.data_colheita_prevista;
                       setFormData({
                         ...formData,
                         variedade: newVarId,
@@ -691,7 +769,7 @@ export function PlanFormModal({
                       });
                     }}
                     className="h-9 w-full"
-                    disabled={!formData.cultura}
+                    disabled={!formData.cultura || !canEditModalField("variedade")}
                   />
                 </div>
 
@@ -725,6 +803,7 @@ export function PlanFormModal({
                     }))}
                     selectedIds={formData.parceiro ? [formData.parceiro] : []}
                     onChange={(ids) => setFormData({ ...formData, parceiro: ids[0] || "" })}
+                    disabled={!canEditModalField("parceiro")}
                     className="h-9 w-full"
                   />
                 </div>
@@ -745,6 +824,7 @@ export function PlanFormModal({
                     options={farmOptions}
                     selectedIds={formData.fazenda ? [formData.fazenda] : []}
                     onChange={(ids) => setFormData({ ...formData, fazenda: ids[0] || "", talhao: "", pivo: "" })}
+                    disabled={!canEditModalField("pivo_talhao")}
                     className="h-9 w-full"
                   />
                 </div>
@@ -776,6 +856,7 @@ export function PlanFormModal({
                     options={pivotTalhaoOptions}
                     selectedIds={formData.talhao ? [formData.talhao] : []}
                     onChange={(ids) => handlePivotTalhaoChange(ids[0] || "")}
+                    disabled={!canEditModalField("pivo_talhao")}
                     className="h-9 w-full"
                   />
                   {filteredPivotsTalhao.length === 0 && (
@@ -815,8 +896,9 @@ export function PlanFormModal({
                     min="0.01"
                     placeholder="Ex: 85.50"
                     value={formData.area_planejada_ha}
+                    disabled={!canEditModalField("area_planejada_ha")}
                     onChange={(e) => setFormData({ ...formData, area_planejada_ha: e.target.value })}
-                    className="text-xs h-9"
+                    className="text-xs h-9 disabled:opacity-60"
                     required
                   />
                 </div>
@@ -842,9 +924,11 @@ export function PlanFormModal({
                     id="data_plantio"
                     type="date"
                     value={formData.data_plantio}
+                    disabled={!canEditModalField("data_plantio")}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (val) {
+                      const allowColheita = canEditModalField("data_colheita_prevista");
+                      if (val && allowColheita) {
                         let currentDias = parseInt(diasColheita, 10);
                         if (isNaN(currentDias) || currentDias <= 0) {
                           const info = resolveDiasColheitaInfo(formData.cultura, formData.variedade);
@@ -857,11 +941,13 @@ export function PlanFormModal({
                           data_plantio: val,
                           data_colheita_prevista: addDaysToIsoDate(val, currentDias),
                         });
-                      } else {
+                      } else if (allowColheita) {
                         setFormData({ ...formData, data_plantio: "", data_colheita_prevista: "" });
+                      } else {
+                        setFormData({ ...formData, data_plantio: val });
                       }
                     }}
-                    className="text-xs h-9"
+                    className="text-xs h-9 disabled:opacity-60"
                     required
                   />
                 </div>
@@ -883,6 +969,7 @@ export function PlanFormModal({
                     max={1000}
                     placeholder="Ex: 120"
                     value={diasColheita}
+                    disabled={!canEditModalField("data_colheita_prevista")}
                     onChange={(e) => {
                       const val = e.target.value;
                       setDiasColheita(val);
@@ -895,7 +982,7 @@ export function PlanFormModal({
                         });
                       }
                     }}
-                    className="text-xs h-9 font-mono font-semibold"
+                    className="text-xs h-9 font-mono font-semibold disabled:opacity-60"
                   />
                 </div>
 
@@ -908,6 +995,7 @@ export function PlanFormModal({
                     id="data_colheita_prevista"
                     type="date"
                     value={formData.data_colheita_prevista}
+                    disabled={!canEditModalField("data_colheita_prevista")}
                     onChange={(e) => {
                       const val = e.target.value;
                       setFormData({ ...formData, data_colheita_prevista: val });
@@ -919,7 +1007,7 @@ export function PlanFormModal({
                         }
                       }
                     }}
-                    className="text-xs h-9"
+                    className="text-xs h-9 disabled:opacity-60"
                     required
                   />
                 </div>
@@ -936,8 +1024,9 @@ export function PlanFormModal({
                     id="data_plantio_real"
                     type="date"
                     value={formData.data_plantio_real}
+                    disabled={!canEditModalField("data_plantio_real")}
                     onChange={(e) => setFormData({ ...formData, data_plantio_real: e.target.value })}
-                    className="text-xs h-9"
+                    className="text-xs h-9 disabled:opacity-60"
                   />
                 </div>
 
@@ -951,8 +1040,9 @@ export function PlanFormModal({
                     id="data_colheita_real"
                     type="date"
                     value={formData.data_colheita_real}
+                    disabled={!canEditModalField("data_colheita_real")}
                     onChange={(e) => setFormData({ ...formData, data_colheita_real: e.target.value })}
-                    className="text-xs h-9"
+                    className="text-xs h-9 disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -969,39 +1059,44 @@ export function PlanFormModal({
 
               {/* Status do Planejamento */}
               <div className="space-y-1">
-                <Label htmlFor="status_plano" className="text-xs font-semibold">
-                  Status do Planejamento
+                <Label htmlFor="status_plano" className="text-xs font-semibold flex items-center gap-1">
+                  <span>Status do Planejamento</span>
+                  {!canEditModalField("status") && <Lock className="size-3 text-amber-500" />}
                 </Label>
                 <Select
                   value={formData.status}
                   onValueChange={(val) =>
                     setFormData({ ...formData, status: val as CropPlanStatus })
                   }
+                  disabled={!canEditModalField("status")}
                 >
-                  <SelectTrigger id="status_plano" className="h-9 text-xs">
+                  <SelectTrigger id="status_plano" className="h-9 text-xs disabled:opacity-60">
                     <SelectValue placeholder="Selecione o status..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="RASCUNHO">Rascunho</SelectItem>
-                    <SelectItem value="PLANEJADO">Planejado</SelectItem>
-                    <SelectItem value="FINALIZADO">Plantado</SelectItem>
-                    <SelectItem value="COLHIDO">Colhido</SelectItem>
+                    {modalStatusOptions.map((opt) => (
+                      <SelectItem key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
 
               {/* Observações */}
               <div className="space-y-1">
-                <Label htmlFor="observacoes" className="text-xs font-semibold">
-                  Observações Operacionais
+                <Label htmlFor="observacoes" className="text-xs font-semibold flex items-center gap-1">
+                  <span>Observações Operacionais</span>
+                  {!canEditModalField("observacoes") && <Lock className="size-3 text-amber-500" />}
                 </Label>
                 <Textarea
                   id="observacoes"
                   placeholder="Observações agronômicas, variedade de semente, manejo de solo..."
                   value={formData.observacoes}
+                  disabled={!canEditModalField("observacoes")}
                   onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
                   rows={2}
-                  className="resize-none text-xs"
+                  className="resize-none text-xs disabled:opacity-60"
                 />
               </div>
             </div>
@@ -1016,13 +1111,19 @@ export function PlanFormModal({
                   size="sm"
                   type="button"
                   onClick={() => executeSave(true)}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || modalStatusOptions.length === 0}
                   className="text-xs"
                 >
                   Salvar e cadastrar outro
                 </Button>
               )}
-              <Button variant="default" size="sm" type="submit" disabled={isSubmitting} className="text-xs">
+              <Button
+                variant="default"
+                size="sm"
+                type="submit"
+                disabled={isSubmitting || isEditingLockedCompletely || (!isEditing && modalStatusOptions.length === 0)}
+                className="text-xs"
+              >
                 {isSubmitting ? "Gravando..." : "Salvar"}
               </Button>
             </DialogFooter>

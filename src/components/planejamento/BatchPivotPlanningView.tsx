@@ -11,6 +11,7 @@ import {
   type Crop,
   type Variedade,
   type Partner,
+  type EffectivePlanningPermissions,
 } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,7 @@ import {
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { CultureShapeModal } from "./CultureShapeModal";
 import { PlanHistoryModal } from "./PlanHistoryModal";
+import { PlanningPermissionsModal } from "./PlanningPermissionsModal";
 import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
 import { toast } from "sonner";
@@ -73,11 +75,15 @@ import {
   Loader2,
   AlertTriangle,
   History,
+  ShieldCheck,
+  Lock,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 
 export function BatchPivotPlanningView() {
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { isAdmin, canCreate, canEdit, canDelete } = usePermissions();
+  const [myPlanningPerms, setMyPlanningPerms] = useState<EffectivePlanningPermissions | null>(null);
+  const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
 
   // Catálogos principais
   const [farms, setFarms] = useState<Farm[]>([]);
@@ -93,6 +99,7 @@ export function BatchPivotPlanningView() {
   const [fazendaFilters, setFazendaFilters] = useState<string[]>([]);
   const [cicloFilters, setCicloFilters] = useState<string[]>([]);
   const [culturaFilters, setCulturaFilters] = useState<string[]>([]);
+  const [statusFilters, setStatusFilters] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState<string>("");
 
   // Dados carregados
@@ -238,7 +245,17 @@ export function BatchPivotPlanningView() {
       }
     }
     loadCatalogs();
+    loadMyPlanningPermissions();
   }, []);
+
+  const loadMyPlanningPermissions = async () => {
+    try {
+      const perms = await api.getMyPlanningPermissions();
+      setMyPlanningPerms(perms);
+    } catch {
+      setMyPlanningPerms(null);
+    }
+  };
 
   // Carrega todos os talhões físicos e planejamentos conforme filtros
   const loadPlanningData = async (silent = false) => {
@@ -330,6 +347,62 @@ export function BatchPivotPlanningView() {
         .map((c) => ({ id: c.id, label: c.descricao })),
     [crops, plannedFilterSets.cropIds]
   );
+  const statusOptions = useMemo(
+    () => [
+      { id: "RASCUNHO", label: "Rascunho" },
+      { id: "PLANEJADO", label: "Planejado" },
+      { id: "FINALIZADO", label: "Plantado" },
+      { id: "COLHIDO", label: "Colhido" },
+      { id: "CANCELADO", label: "Cancelado" },
+    ],
+    []
+  );
+
+  // Helpers de permissão granular da tela de Planejamento (soma/interseção com o grupo padrão)
+  const allowedCreateStatuses = useMemo<CropPlanStatus[]>(() => {
+    const defaultCreate: CropPlanStatus[] = ["RASCUNHO", "PLANEJADO", "FINALIZADO", "COLHIDO"];
+    if (isAdmin || !myPlanningPerms || !myPlanningPerms.ativo) {
+      return defaultCreate;
+    }
+    return myPlanningPerms.pode_incluir_status as CropPlanStatus[];
+  }, [isAdmin, myPlanningPerms]);
+
+  const canCreateAnyPlan = canCreate("planejamento") && allowedCreateStatuses.length > 0;
+
+  const canEditPlanInStatus = (st: string): boolean => {
+    if (!canEdit("planejamento")) return false;
+    if (isAdmin || !myPlanningPerms || !myPlanningPerms.ativo) return true;
+    return Boolean(myPlanningPerms.alteracao_por_status?.[st]?.pode_alterar);
+  };
+
+  const canEditPlanField = (st: string | undefined, campo: string): boolean => {
+    if (!st) return true;
+    if (isAdmin || !myPlanningPerms || !myPlanningPerms.ativo) return true;
+    const rule = myPlanningPerms.alteracao_por_status?.[st];
+    if (!rule || !rule.pode_alterar) return false;
+    return rule.todos_campos || rule.campos.includes(campo);
+  };
+
+  const getEditableTargetStatuses = (currentStatus: string) => {
+    if (isAdmin || !myPlanningPerms || !myPlanningPerms.ativo) {
+      return statusOptions.filter((s) => s.id !== "CANCELADO" || s.id === currentStatus);
+    }
+    const rule = myPlanningPerms.alteracao_por_status?.[currentStatus];
+    if (!rule || !rule.pode_alterar || (!rule.todos_campos && !rule.campos.includes("status"))) {
+      return statusOptions.filter((s) => s.id === currentStatus);
+    }
+    if (rule.status_destino && rule.status_destino.length > 0) {
+      const allowedSet = new Set([currentStatus, ...rule.status_destino]);
+      return statusOptions.filter((s) => allowedSet.has(s.id));
+    }
+    return statusOptions;
+  };
+
+  const canDeletePlanInStatus = (st: string): boolean => {
+    if (!canDelete("planejamento")) return false;
+    if (isAdmin || !myPlanningPerms || !myPlanningPerms.ativo) return true;
+    return myPlanningPerms.pode_excluir_status.includes(st);
+  };
 
   // Opções completas para os formulários de adição/edição de cultura
   const allCicloOptions = useMemo(
@@ -360,9 +433,12 @@ export function BatchPivotPlanningView() {
       if (culturaFilters.length > 0 && p.cultura && !culturaFilters.includes(p.cultura)) {
         return false;
       }
+      if (statusFilters.length > 0 && !statusFilters.includes(p.status)) {
+        return false;
+      }
       return true;
     });
-  }, [plans, safraFilters, fazendaFilters, cicloFilters, culturaFilters]);
+  }, [plans, safraFilters, fazendaFilters, cicloFilters, culturaFilters, statusFilters]);
 
   // Agrupa planos filtrados por talhão físico
   const plansByField = useMemo(() => {
@@ -493,6 +569,9 @@ export function BatchPivotPlanningView() {
         const matchName = f.nome && f.nome.toLowerCase().includes(term);
         if (!matchCode && !matchName) return false;
       }
+      if (statusFilters.length > 0 && !plansByField.has(f.id)) {
+        return false;
+      }
       return true;
     });
 
@@ -503,7 +582,7 @@ export function BatchPivotPlanningView() {
       if (farmComp !== 0) return farmComp;
       return a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: "base" });
     });
-  }, [fields, fazendaFilters, searchTerm, farms]);
+  }, [fields, fazendaFilters, searchTerm, farms, statusFilters, plansByField]);
 
   // KPIs
   const totalPhysicalAreaHa = filteredFields.reduce(
@@ -522,12 +601,14 @@ export function BatchPivotPlanningView() {
     fazendaFilters.length > 0 ||
     cicloFilters.length > 0 ||
     culturaFilters.length > 0 ||
+    statusFilters.length > 0 ||
     searchTerm.trim().length > 0;
 
   const handleClearFilters = () => {
     setFazendaFilters([]);
     setCicloFilters([]);
     setCulturaFilters([]);
+    setStatusFilters([]);
     setSearchTerm("");
   };
 
@@ -666,6 +747,13 @@ export function BatchPivotPlanningView() {
 
   // Adiciona nova linha de cultura em rascunho (permite clicar várias vezes para adicionar N linhas)
   const handleAddDraftRow = (field: Field, preferredCicloId?: string) => {
+    if (!canCreateAnyPlan) {
+      toast.error("Seu perfil não possui permissão para incluir planejamentos em nenhum status.");
+      return;
+    }
+    const defaultStatus: CropPlanStatus = allowedCreateStatuses.includes("PLANEJADO")
+      ? "PLANEJADO"
+      : allowedCreateStatuses[0] || "PLANEJADO";
     const newDraft = {
       tempId: `draft-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       cicloId: preferredCicloId || "",
@@ -678,7 +766,7 @@ export function BatchPivotPlanningView() {
       diasColheita: "",
       diasOrigem: "",
       dataColheita: "",
-      status: "PLANEJADO" as CropPlanStatus,
+      status: defaultStatus,
     };
 
     setDraftRowsByField((prev) => ({
@@ -959,7 +1047,22 @@ export function BatchPivotPlanningView() {
         </div>
 
         <div className="flex items-center gap-2">
-          {canCreate && (
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setPermissionsModalOpen(true)}
+              className="h-9 gap-1.5 text-xs font-semibold cursor-pointer border-border text-foreground hover:bg-muted shadow-xs"
+              title="Configurar permissões por status e por campo na tela de Planejamento"
+            >
+              <ShieldCheck className={`size-3.5 ${myPlanningPerms?.ativo ? "text-emerald-600 dark:text-emerald-400" : "text-primary"}`} />
+              <span className="hidden sm:inline">Permissões</span>
+              {myPlanningPerms?.ativo && (
+                <span className="size-1.5 rounded-full bg-emerald-500" title="Controle por status ativo" />
+              )}
+            </Button>
+          )}
+          {canCreate("planejamento") && (
             <Button
               variant="outline"
               size="sm"
@@ -1050,6 +1153,19 @@ export function BatchPivotPlanningView() {
               options={cropOptions}
               selectedIds={culturaFilters}
               onChange={(ids) => setCulturaFilters(ids)}
+            />
+          </div>
+
+          {/* Filtro Status (Múltipla Seleção) */}
+          <div className="w-full sm:w-48 shrink-0">
+            <SearchableFilterSelect
+              label="Status"
+              allLabel="Todos os Status"
+              searchPlaceholder="Pesquisar status..."
+              icon={<CheckCircle2 className="size-3.5 text-muted-foreground" />}
+              options={statusOptions}
+              selectedIds={statusFilters}
+              onChange={(ids) => setStatusFilters(ids)}
             />
           </div>
 
@@ -1193,7 +1309,7 @@ export function BatchPivotPlanningView() {
               Nenhum pivô físico encontrado
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-              Nenhum pivô corresponde aos filtros selecionados. Altere os filtros de fazenda ou pesquisa para visualizar os pivôs.
+              Nenhum pivô corresponde aos filtros selecionados. Altere ou limpe os filtros selecionados para visualizar os pivôs.
             </p>
           </div>
         ) : (
@@ -1258,7 +1374,7 @@ export function BatchPivotPlanningView() {
                   </div>
 
                   {/* Ações Rápidas de Cadastro no Pivô */}
-                  {canCreate("planejamento") && (
+                  {canCreateAnyPlan && (
                     <div className="flex items-center gap-2 self-end sm:self-center">
                       <Button
                         type="button"
@@ -1629,10 +1745,15 @@ export function BatchPivotPlanningView() {
                                         <SelectValue />
                                       </SelectTrigger>
                                       <SelectContent>
-                                        <SelectItem value="RASCUNHO">Rascunho</SelectItem>
-                                        <SelectItem value="PLANEJADO">Planejado</SelectItem>
-                                        <SelectItem value="FINALIZADO">Plantado</SelectItem>
-                                        <SelectItem value="COLHIDO">Colhido</SelectItem>
+                                        {statusOptions
+                                          .filter((opt) =>
+                                            allowedCreateStatuses.includes(opt.id as CropPlanStatus)
+                                          )
+                                          .map((opt) => (
+                                            <SelectItem key={opt.id} value={opt.id}>
+                                              {opt.label}
+                                            </SelectItem>
+                                          ))}
                                       </SelectContent>
                                     </Select>
                                   </div>
@@ -1714,6 +1835,26 @@ export function BatchPivotPlanningView() {
                       </div>
 
                       {/* Grid de Inputs em Linha com SearchableFilterSelect e Larguras Ajustadas */}
+                      {(() => {
+                        const allowField = (campo: string) =>
+                          !editingPlan || canEditPlanField(editingPlan.status, campo);
+                        const lockHint = "Campo bloqueado pela permissão do status atual";
+                        const canTalhao = allowField("pivo_talhao");
+                        const canCiclo = allowField("ciclo");
+                        const canCultura = allowField("cultura");
+                        const canVariedade = allowField("variedade");
+                        const canParceiro = allowField("parceiro");
+                        const canPlantio = allowField("data_plantio");
+                        const canColheita = allowField("data_colheita_prevista");
+                        const canArea = allowField("area_planejada_ha");
+                        const canStatus = allowField("status");
+                        const inlineStatusList = editingPlan
+                          ? getEditableTargetStatuses(editingPlan.status)
+                          : statusOptions.filter((opt) =>
+                              allowedCreateStatuses.includes(opt.id as CropPlanStatus)
+                            );
+
+                        return (
                       <div className="flex flex-wrap items-end gap-3 w-full">
                         {/* Talhão Vinculado: apenas o próprio pivô físico (inteiro) e suas divisões */}
                         {(() => {
@@ -1743,11 +1884,12 @@ export function BatchPivotPlanningView() {
                           ];
 
                           return (
-                            <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0">
+                            <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0" title={!canTalhao ? lockHint : undefined}>
                               <div className="flex items-center justify-between gap-2">
                                 <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                                   <Grid3x3 className="size-3 text-primary" />
                                   Talhão Vinculado
+                                  {!canTalhao && <Lock className="size-2.5 text-amber-500" />}
                                 </Label>
                                 <a
                                   href="/pivos-talhao"
@@ -1768,17 +1910,18 @@ export function BatchPivotPlanningView() {
                                 hideAllOption={true}
                                 options={talhaoOptions}
                                 selectedIds={[formPivoTalhaoId || "__FISICO__"]}
+                                disabled={!canTalhao}
                                 onChange={(ids) => {
                                   const val = ids[0] || "__FISICO__";
                                   setFormPivoTalhaoId(val);
                                   if (val === "__FISICO__") {
-                                    if (field.area_ha) setFormAreaHa(String(field.area_ha));
+                                    if (field.area_ha && canArea) setFormAreaHa(String(field.area_ha));
                                   } else {
                                     const pt = pivotsTalhao.find((item) => item.id === val);
-                                    if (pt?.area_ha) {
+                                    if (pt?.area_ha && canArea) {
                                       setFormAreaHa(String(pt.area_ha));
                                     }
-                                    if (pt?.ciclo && !formCicloId) {
+                                    if (pt?.ciclo && !formCicloId && canCiclo) {
                                       setFormCicloId(pt.ciclo);
                                     }
                                   }
@@ -1790,10 +1933,11 @@ export function BatchPivotPlanningView() {
                         })()}
 
                         {/* Ciclo */}
-                        <div className="space-y-1 w-full sm:w-44 md:w-48 lg:w-52 shrink-0">
+                        <div className="space-y-1 w-full sm:w-44 md:w-48 lg:w-52 shrink-0" title={!canCiclo ? lockHint : undefined}>
                           <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                             <Clock className="size-3 text-primary" />
                             Ciclo *
+                            {!canCiclo && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <SearchableFilterSelect
                             label="Ciclo"
@@ -1805,15 +1949,17 @@ export function BatchPivotPlanningView() {
                             options={allCicloOptions}
                             selectedIds={formCicloId ? [formCicloId] : []}
                             onChange={(ids) => setFormCicloId(ids[0] || "")}
+                            disabled={!canCiclo}
                             className="h-9 w-full text-xs shadow-xs"
                           />
                         </div>
 
                         {/* Cultura */}
-                        <div className="space-y-1 w-full sm:w-60 md:w-64 lg:w-72 shrink-0">
+                        <div className="space-y-1 w-full sm:w-60 md:w-64 lg:w-72 shrink-0" title={!canCultura ? lockHint : undefined}>
                           <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                             <Sprout className="size-3 text-emerald-500" />
                             Cultura *
+                            {!canCultura && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <div className="flex items-center gap-2">
                             {(() => {
@@ -1845,20 +1991,23 @@ export function BatchPivotPlanningView() {
                               hideAllOption={true}
                               options={allCropOptions}
                               selectedIds={formCulturaId ? [formCulturaId] : []}
+                              disabled={!canCultura}
                               onChange={(ids) => {
                                 const newCropId = ids[0] || "";
                                 setFormCulturaId(newCropId);
-                                setFormVariedadeId("");
-                                if (newCropId) {
-                                  const info = resolveDiasColheitaInfo(newCropId, "");
-                                  setFormDiasColheita(String(info.dias));
-                                  setFormDiasOrigem(info.origem);
-                                  if (formDataPlantio) {
-                                    setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                                if (canVariedade) setFormVariedadeId("");
+                                if (canColheita) {
+                                  if (newCropId) {
+                                    const info = resolveDiasColheitaInfo(newCropId, "");
+                                    setFormDiasColheita(String(info.dias));
+                                    setFormDiasOrigem(info.origem);
+                                    if (formDataPlantio) {
+                                      setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                                    }
+                                  } else {
+                                    setFormDiasColheita("");
+                                    setFormDiasOrigem("");
                                   }
-                                } else {
-                                  setFormDiasColheita("");
-                                  setFormDiasOrigem("");
                                 }
                               }}
                               className="h-9 w-full text-xs shadow-xs"
@@ -1867,11 +2016,12 @@ export function BatchPivotPlanningView() {
                         </div>
 
                         {/* Variedade */}
-                        <div className="space-y-1 w-full sm:w-56 md:w-64 lg:w-72 shrink-0">
+                        <div className="space-y-1 w-full sm:w-56 md:w-64 lg:w-72 shrink-0" title={!canVariedade ? lockHint : undefined}>
                           <div className="flex items-center justify-between">
                             <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                               <Dna className="size-3 text-primary" />
                               Variedade
+                              {!canVariedade && <Lock className="size-2.5 text-amber-500" />}
                             </Label>
                             <a
                               href="/variedades"
@@ -1896,23 +2046,26 @@ export function BatchPivotPlanningView() {
                             onChange={(ids) => {
                               const newVarId = ids[0] || "";
                               setFormVariedadeId(newVarId);
-                              const info = resolveDiasColheitaInfo(formCulturaId, newVarId);
-                              setFormDiasColheita(String(info.dias));
-                              setFormDiasOrigem(info.origem);
-                              if (formDataPlantio) {
-                                setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                              if (canColheita) {
+                                const info = resolveDiasColheitaInfo(formCulturaId, newVarId);
+                                setFormDiasColheita(String(info.dias));
+                                setFormDiasOrigem(info.origem);
+                                if (formDataPlantio) {
+                                  setFormDataColheita(addDaysToIsoDate(formDataPlantio, info.dias));
+                                }
                               }
                             }}
                             className="h-9 w-full text-xs shadow-xs"
-                            disabled={!formCulturaId}
+                            disabled={!formCulturaId || !canVariedade}
                           />
                         </div>
 
                         {/* Parceiro */}
-                        <div className="space-y-1 w-full sm:w-52 md:w-60 shrink-0">
+                        <div className="space-y-1 w-full sm:w-52 md:w-60 shrink-0" title={!canParceiro ? lockHint : undefined}>
                           <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                             <Handshake className="size-3 text-primary" />
                             Parceiro (Opcional)
+                            {!canParceiro && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <div className="flex items-center gap-2">
                             {(() => {
@@ -1942,44 +2095,50 @@ export function BatchPivotPlanningView() {
                               options={allPartnerOptions}
                               selectedIds={formParceiroId ? [formParceiroId] : []}
                               onChange={(ids) => setFormParceiroId(ids[0] || "")}
+                              disabled={!canParceiro}
                               className="h-9 w-full text-xs shadow-xs"
                             />
                           </div>
                         </div>
 
                         {/* Data Plantio */}
-                        <div className="space-y-1 w-full sm:w-36 lg:w-40 shrink-0">
-                          <Label className="text-[11px] font-semibold text-muted-foreground">
-                            Data Plantio *
+                        <div className="space-y-1 w-full sm:w-36 lg:w-40 shrink-0" title={!canPlantio ? lockHint : undefined}>
+                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                            <span>Data Plantio *</span>
+                            {!canPlantio && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <Input
                             type="date"
                             value={formDataPlantio}
+                            disabled={!canPlantio}
                             onChange={(e) => {
                               const val = e.target.value;
                               setFormDataPlantio(val);
-                              if (val) {
-                                let currentDias = parseInt(formDiasColheita, 10);
-                                if (isNaN(currentDias) || currentDias <= 0) {
-                                  const info = resolveDiasColheitaInfo(formCulturaId, formVariedadeId);
-                                  currentDias = info.dias;
-                                  setFormDiasColheita(String(info.dias));
-                                  setFormDiasOrigem(info.origem);
+                              if (canColheita) {
+                                if (val) {
+                                  let currentDias = parseInt(formDiasColheita, 10);
+                                  if (isNaN(currentDias) || currentDias <= 0) {
+                                    const info = resolveDiasColheitaInfo(formCulturaId, formVariedadeId);
+                                    currentDias = info.dias;
+                                    setFormDiasColheita(String(info.dias));
+                                    setFormDiasOrigem(info.origem);
+                                  }
+                                  setFormDataColheita(addDaysToIsoDate(val, currentDias));
+                                } else {
+                                  setFormDataColheita("");
                                 }
-                                setFormDataColheita(addDaysToIsoDate(val, currentDias));
-                              } else {
-                                setFormDataColheita("");
                               }
                             }}
-                            className="h-9 text-xs bg-background shadow-xs font-medium"
+                            className="h-9 text-xs bg-background shadow-xs font-medium disabled:opacity-60"
                           />
                         </div>
 
                         {/* Dias para Colheita (Bidirecional) */}
-                        <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0">
+                        <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0" title={!canColheita ? lockHint : undefined}>
                           <div className="flex items-center justify-between gap-1">
-                            <Label className="text-[11px] font-semibold text-muted-foreground">
-                              Dias Colheita
+                            <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                              <span>Dias Colheita</span>
+                              {!canColheita && <Lock className="size-2.5 text-amber-500" />}
                             </Label>
                             {formDiasOrigem && (
                               <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-primary/10 text-primary">
@@ -1993,6 +2152,7 @@ export function BatchPivotPlanningView() {
                             max={1000}
                             placeholder="Ex: 120"
                             value={formDiasColheita}
+                            disabled={!canColheita}
                             onChange={(e) => {
                               const val = e.target.value;
                               setFormDiasColheita(val);
@@ -2002,19 +2162,21 @@ export function BatchPivotPlanningView() {
                                 setFormDataColheita(addDaysToIsoDate(formDataPlantio, parsed));
                               }
                             }}
-                            title="Dias entre Data de Plantio e Previsão de Colheita (Variedade → Cultura → Parâmetro)"
-                            className="h-9 text-xs font-mono font-semibold bg-background shadow-xs"
+                            title={!canColheita ? lockHint : "Dias entre Data de Plantio e Previsão de Colheita (Variedade → Cultura → Parâmetro)"}
+                            className="h-9 text-xs font-mono font-semibold bg-background shadow-xs disabled:opacity-60"
                           />
                         </div>
 
                         {/* Previsão Colheita */}
-                        <div className="space-y-1 w-full sm:w-36 lg:w-40 shrink-0">
-                          <Label className="text-[11px] font-semibold text-muted-foreground">
-                            Previsão Colheita *
+                        <div className="space-y-1 w-full sm:w-36 lg:w-40 shrink-0" title={!canColheita ? lockHint : undefined}>
+                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                            <span>Previsão Colheita *</span>
+                            {!canColheita && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <Input
                             type="date"
                             value={formDataColheita}
+                            disabled={!canColheita}
                             onChange={(e) => {
                               const val = e.target.value;
                               setFormDataColheita(val);
@@ -2026,41 +2188,46 @@ export function BatchPivotPlanningView() {
                                 }
                               }
                             }}
-                            className="h-9 text-xs bg-background shadow-xs font-medium"
+                            className="h-9 text-xs bg-background shadow-xs font-medium disabled:opacity-60"
                           />
                         </div>
 
                         {/* Área (ha) */}
-                        <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0">
-                          <Label className="text-[11px] font-semibold text-muted-foreground">
-                            Área (ha) *
+                        <div className="space-y-1 w-full sm:w-28 lg:w-32 shrink-0" title={!canArea ? lockHint : undefined}>
+                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                            <span>Área (ha) *</span>
+                            {!canArea && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <Input
                             type="number"
                             step="0.01"
                             value={formAreaHa}
+                            disabled={!canArea}
                             onChange={(e) => setFormAreaHa(e.target.value)}
-                            className="h-9 text-xs font-mono font-semibold bg-background shadow-xs"
+                            className="h-9 text-xs font-mono font-semibold bg-background shadow-xs disabled:opacity-60"
                           />
                         </div>
 
                         {/* Status */}
-                        <div className="space-y-1 w-full sm:w-36 shrink-0">
-                          <Label className="text-[11px] font-semibold text-muted-foreground">
-                            Status *
+                        <div className="space-y-1 w-full sm:w-36 shrink-0" title={!canStatus ? lockHint : undefined}>
+                          <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                            <span>Status *</span>
+                            {!canStatus && <Lock className="size-2.5 text-amber-500" />}
                           </Label>
                           <Select
                             value={formStatus}
                             onValueChange={(val) => setFormStatus(val as CropPlanStatus)}
+                            disabled={!canStatus}
                           >
-                            <SelectTrigger className="h-9 text-xs bg-background shadow-xs">
+                            <SelectTrigger className="h-9 text-xs bg-background shadow-xs disabled:opacity-60">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="RASCUNHO">Rascunho</SelectItem>
-                              <SelectItem value="PLANEJADO">Planejado</SelectItem>
-                              <SelectItem value="FINALIZADO">Plantado</SelectItem>
-                              <SelectItem value="COLHIDO">Colhido</SelectItem>
+                              {inlineStatusList.map((opt) => (
+                                <SelectItem key={opt.id} value={opt.id}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         </div>
@@ -2094,6 +2261,8 @@ export function BatchPivotPlanningView() {
                           </Button>
                         </div>
                       </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -2308,7 +2477,7 @@ export function BatchPivotPlanningView() {
                                   )}
                                 </div>
 
-                                {canCreate("planejamento") && group.cicloId !== "sem-ciclo" && (
+                                {canCreateAnyPlan && group.cicloId !== "sem-ciclo" && (
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -2465,11 +2634,20 @@ export function BatchPivotPlanningView() {
                                             type="button"
                                             size="sm"
                                             variant="ghost"
+                                            disabled={!canEditPlanInStatus(plan.status)}
                                             onClick={() => handleOpenInlineAdd(field, plan)}
-                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-                                            title="Editar dados desta linha"
+                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+                                            title={
+                                              canEditPlanInStatus(plan.status)
+                                                ? "Editar dados desta linha"
+                                                : `Sem permissão para alterar planejamentos com status "${statusOptions.find((s) => s.id === plan.status)?.label || plan.status}"`
+                                            }
                                           >
-                                            <Edit2 className="size-3 mr-1" />
+                                            {canEditPlanInStatus(plan.status) ? (
+                                              <Edit2 className="size-3 mr-1" />
+                                            ) : (
+                                              <Lock className="size-3 mr-1" />
+                                            )}
                                             Editar
                                           </Button>
                                         )}
@@ -2479,9 +2657,14 @@ export function BatchPivotPlanningView() {
                                             type="button"
                                             size="sm"
                                             variant="ghost"
+                                            disabled={!canDeletePlanInStatus(plan.status)}
                                             onClick={() => handleRequestDeletePlan(plan)}
-                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
-                                            title="Remover cultura do pivô"
+                                            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                            title={
+                                              canDeletePlanInStatus(plan.status)
+                                                ? "Remover cultura do pivô"
+                                                : `Sem permissão para excluir planejamentos com status "${statusOptions.find((s) => s.id === plan.status)?.label || plan.status}"`
+                                            }
                                           >
                                             <Trash2 className="size-3" />
                                           </Button>
@@ -2664,6 +2847,15 @@ export function BatchPivotPlanningView() {
         ]}
         onSuccess={() => {
           loadPlanningData(true);
+        }}
+      />
+
+      {/* Modal de Permissões Específicas da Tela de Planejamento (Admin) */}
+      <PlanningPermissionsModal
+        open={permissionsModalOpen}
+        onOpenChange={setPermissionsModalOpen}
+        onSaved={() => {
+          loadMyPlanningPermissions();
         }}
       />
     </div>

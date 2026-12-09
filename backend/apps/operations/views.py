@@ -52,6 +52,17 @@ from apps.core.audit import (
     registrar_log,
     validar_justificativa_alteracao,
 )
+from .planning_permissions import (
+    PLANEJAMENTO_CAMPOS_CATALOGO,
+    PLANEJAMENTO_STATUS_CATALOGO,
+    get_planejamento_permissoes_config,
+    listar_alvos_elegiveis_planejamento,
+    resolver_permissoes_planejamento_usuario,
+    save_planejamento_permissoes_config,
+    validar_permissao_alteracao_plano,
+    validar_permissao_criacao_plano,
+    validar_permissao_exclusao_plano,
+)
 
 class CulturaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Cadastro, consulta e manutenção de culturas agrícolas."""
@@ -443,7 +454,16 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
     permission_module = "planejamento"
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve", "calendario", "indicadores", "alertas_datas", "historico_auditoria"]:
+        if self.action in [
+            "list",
+            "retrieve",
+            "calendario",
+            "indicadores",
+            "alertas_datas",
+            "historico_auditoria",
+            "minhas_permissoes",
+            "permissoes_config",
+        ]:
             return [IsAuthenticated()]
         return [IsAdminOrManager()]
 
@@ -518,6 +538,10 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        validar_permissao_criacao_plano(
+            self.request.user,
+            serializer.validated_data.get("status", "PLANEJADO"),
+        )
         instance = serializer.save()
         estado_novo = capturar_estado_instancia(instance)
         entidade_nome = obter_identificador_entidade(instance)
@@ -560,6 +584,11 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         with transaction.atomic():
             instance_before = self.get_object()
+            validar_permissao_alteracao_plano(
+                self.request.user,
+                instance_before,
+                serializer.validated_data,
+            )
             old_status = instance_before.status
             estado_anterior = capturar_estado_instancia(instance_before)
             instance = serializer.save()
@@ -600,6 +629,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             )
 
     def perform_destroy(self, instance):
+        validar_permissao_exclusao_plano(self.request.user, instance)
         # Exclusão segura: se houver histórico de irrigação ou estiver em andamento/concluído, cancela em vez de apagar
         tem_historico = instance.irrigações.exists() if hasattr(instance, "irrigações") else False
         estado_anterior = capturar_estado_instancia(instance)
@@ -645,6 +675,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             return Response({"status": "O novo status é obrigatório."}, status=status.HTTP_400_BAD_REQUEST)
 
         if plano.status != novo_status:
+            validar_permissao_alteracao_plano(request.user, plano, {"status": novo_status})
             justificativa, _ = validar_justificativa_alteracao(
                 request,
                 "PlanoOperacional",
@@ -669,6 +700,63 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             return Response({"detail": str(msg)}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(PlanoOperacionalSerializer(plano, context={"request": request}).data)
+
+    @action(detail=False, methods=["get"], url_path="minhas-permissoes", permission_classes=[IsAuthenticated])
+    def minhas_permissoes(self, request):
+        """Retorna as permissões efetivas do usuário autenticado na tela de Planejamento."""
+        return Response(resolver_permissoes_planejamento_usuario(request.user))
+
+    @action(detail=False, methods=["get", "put"], url_path="permissoes-config", permission_classes=[IsAuthenticated])
+    def permissoes_config(self, request):
+        """Consulta ou atualiza a configuração granular de permissões por status/campo do Planejamento (somente Admins)."""
+        if not is_user_admin(request.user):
+            return Response(
+                {"detail": "Apenas administradores podem gerenciar as permissões específicas do Planejamento."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if request.method == "GET":
+            cfg = get_planejamento_permissoes_config()
+            alvos = listar_alvos_elegiveis_planejamento()
+            return Response({
+                "config": cfg,
+                "catalogo_status": PLANEJAMENTO_STATUS_CATALOGO,
+                "catalogo_campos": PLANEJAMENTO_CAMPOS_CATALOGO,
+                "grupos": alvos["grupos"],
+                "usuarios": alvos["usuarios"],
+            })
+
+        anterior = get_planejamento_permissoes_config()
+        payload = request.data.get("config") if isinstance(request.data.get("config"), dict) else request.data
+        novo = save_planejamento_permissoes_config(payload, user=request.user)
+        alvos = listar_alvos_elegiveis_planejamento()
+
+        registrar_log(
+            tabela="ParametroSistema",
+            entidade_id="planejamento_permissoes_status_config",
+            acao="UPDATE",
+            request=request,
+            entidade_nome="Permissões Específicas do Planejamento",
+            dados_anteriores=anterior,
+            dados_novos=novo,
+            detalhes_extras={
+                "ativo": novo.get("ativo", False),
+                "total_regras_alteracao": len(novo.get("regras_alteracao") or []),
+                "resumo": (
+                    "Controle granular de permissões do Planejamento ativado/atualizado"
+                    if novo.get("ativo")
+                    else "Controle granular de permissões do Planejamento desativado/atualizado"
+                ),
+            },
+        )
+
+        return Response({
+            "config": novo,
+            "catalogo_status": PLANEJAMENTO_STATUS_CATALOGO,
+            "catalogo_campos": PLANEJAMENTO_CAMPOS_CATALOGO,
+            "grupos": alvos["grupos"],
+            "usuarios": alvos["usuarios"],
+        })
 
     @action(detail=False, methods=["get"], url_path="calendario", permission_classes=[IsAuthenticated])
     def calendario(self, request):
