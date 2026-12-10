@@ -4,6 +4,11 @@ from drf_spectacular.utils import extend_schema_field
 from django.contrib.auth.models import User
 from .models import UserProfile, AuditLog, GrupoPermissao, PermissaoModulo, ModuloSistema, ConfiguracaoIntegracaoAPI, ParametroSistema
 from .integracoes import ESQUEMAS_ENTIDADES_INTEGRACAO
+from .integracoes_merge import (
+    get_catalogo_merge_entidade,
+    get_merge_config_entidade,
+    save_merge_config_entidade,
+)
 
 class PermissaoModuloSerializer(serializers.ModelSerializer):
     modulo_display = serializers.CharField(source="get_modulo_display", read_only=True)
@@ -418,6 +423,9 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
     campos_gravacao_sistema = serializers.SerializerMethodField()
     exemplo_payload_recebimento = serializers.SerializerMethodField()
     exemplo_payload_gravacao = serializers.SerializerMethodField()
+    config_merge = serializers.JSONField(required=False)
+    catalogo_campos_correspondencia = serializers.SerializerMethodField()
+    catalogo_campos_alteracao = serializers.SerializerMethodField()
 
     class Meta:
         model = ConfiguracaoIntegracaoAPI
@@ -440,6 +448,9 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
             "campos_gravacao_sistema",
             "exemplo_payload_recebimento",
             "exemplo_payload_gravacao",
+            "config_merge",
+            "catalogo_campos_correspondencia",
+            "catalogo_campos_alteracao",
             "criado_em",
             "atualizado_em",
         ]
@@ -454,7 +465,23 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
                 ret["headers_requisicao"] = [{"chave": h_nome or "client_id", "valor": t_val}]
             else:
                 ret["headers_requisicao"] = []
+        ret["config_merge"] = get_merge_config_entidade(instance.entidade)
         return ret
+
+    def update(self, instance, validated_data):
+        config_merge_payload = validated_data.pop("config_merge", None)
+        instance = super().update(instance, validated_data)
+        if isinstance(config_merge_payload, dict):
+            req = self.context.get("request")
+            user = getattr(req, "user", None) if req else None
+            save_merge_config_entidade(instance.entidade, config_merge_payload, user=user)
+        return instance
+
+    def get_catalogo_campos_correspondencia(self, obj):
+        return get_catalogo_merge_entidade(obj.entidade)["catalogo_campos_correspondencia"]
+
+    def get_catalogo_campos_alteracao(self, obj):
+        return get_catalogo_merge_entidade(obj.entidade)["catalogo_campos_alteracao"]
 
     def get_esquema(self, obj):
         return ESQUEMAS_ENTIDADES_INTEGRACAO.get(obj.entidade, {})

@@ -14,6 +14,8 @@ from .views import (
     AzureConfigStatusView,
     BuscarCandidatosIntegracaoView,
     ImportarCandidatosIntegracaoView,
+    AnalisarMergeIntegracaoView,
+    AplicarMergeIntegracaoView,
 )
 
 router = DefaultRouter()
@@ -37,6 +39,8 @@ urlpatterns = [
     # Sincronização Seletiva e Candidatos de Integração Externa
     path("integracoes-api/<str:entidade>/buscar-candidatos/", BuscarCandidatosIntegracaoView.as_view(), name="buscar-candidatos-integracao"),
     path("integracoes-api/<str:entidade>/importar-selecionados/", ImportarCandidatosIntegracaoView.as_view(), name="importar-selecionados-integracao"),
+    path("integracoes-api/<str:entidade>/analisar-merge/", AnalisarMergeIntegracaoView.as_view(), name="analisar-merge-integracao"),
+    path("integracoes-api/<str:entidade>/aplicar-merge/", AplicarMergeIntegracaoView.as_view(), name="aplicar-merge-integracao"),
 
     # Recursos REST
     path("", include(router.urls)),

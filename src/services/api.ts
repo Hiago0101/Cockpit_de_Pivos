@@ -865,9 +865,79 @@ export interface HeaderParamItem {
   valor: string;
 }
 
+export type ModoSemEquivalenciaIntegracao = "INCLUIR_DIRETO" | "FLUXO_CONFIRMACAO";
+
+export interface IntegracaoMergeFieldOption {
+  campo: string;
+  rotulo: string;
+}
+
+export interface IntegracaoMergeConfig {
+  modo_sem_equivalencia: ModoSemEquivalenciaIntegracao;
+  campos_correspondencia: string[];
+  campos_alteracao_permitidos: string[];
+}
+
+export interface IntegracaoMergeLocalRecord {
+  id: string;
+  rotulo: string;
+  subtitulo: string;
+  id_externo: string;
+  origem_manual: boolean;
+  status_plano?: string;
+  valores: Record<string, string>;
+}
+
+export interface IntegracaoMergeItem {
+  item_key: string;
+  id_externo: string;
+  rotulo: string;
+  subtitulo: string;
+  dados_api: Record<string, any>;
+  valores_api: Record<string, string>;
+  tipo_match: "EXATO" | "SUGERIDO" | "SEM_MATCH";
+  score_match: number;
+  motivos_match: string[];
+  registro_sugerido_id: string | null;
+  candidatos_sugeridos: string[];
+}
+
+export interface IntegracaoMergeAnalysisResponse {
+  sucesso: boolean;
+  entidade: string;
+  config_merge: IntegracaoMergeConfig;
+  catalogo_campos_alteracao: IntegracaoMergeFieldOption[];
+  catalogo_campos_correspondencia: IntegracaoMergeFieldOption[];
+  total: number;
+  itens: IntegracaoMergeItem[];
+  registros_locais: IntegracaoMergeLocalRecord[];
+}
+
+export interface IntegracaoMergeApplyOperation {
+  acao: "INCLUIR" | "MERGE" | "DESCARTAR";
+  item_key?: string;
+  rotulo?: string;
+  registro_local_id?: string | null;
+  vincular_id_externo?: boolean;
+  id_externo?: string;
+  campos_selecionados?: string[];
+  dados_api?: Record<string, any>;
+}
+
+export interface IntegracaoMergeApplyResponse {
+  sucesso: boolean;
+  entidade: string;
+  total_incluidos: number;
+  total_atualizados: number;
+  total_descartados: number;
+  total_vinculados_id_externo: number;
+  justificativa_registrada?: boolean;
+  erros: any[];
+}
+
 export interface ConfiguracaoIntegracaoAPI {
   id: string;
-  entidade: "fazendas" | "talhoes_fisicos" | "talhoes" | "safras" | "culturas" | "variedades" | "parceiros";
+  entidade: "fazendas" | "talhoes_fisicos" | "talhoes" | "safras" | "culturas" | "variedades" | "parceiros" | "planejamento";
   entidade_display: string;
   nome_integracao: string;
   url_endpoint: string;
@@ -883,6 +953,9 @@ export interface ConfiguracaoIntegracaoAPI {
   campos_gravacao_sistema?: CampoGravacaoSistema[];
   exemplo_payload_recebimento?: Record<string, any>;
   exemplo_payload_gravacao?: Record<string, any>;
+  config_merge?: IntegracaoMergeConfig;
+  catalogo_campos_correspondencia?: IntegracaoMergeFieldOption[];
+  catalogo_campos_alteracao?: IntegracaoMergeFieldOption[];
   criado_em?: string;
   atualizado_em?: string;
 }
@@ -1312,7 +1385,7 @@ export const api = {
   },
 
   consultarCandidatosIntegracao: (entidade: string, filtro?: string) =>
-    request<{ sucesso: boolean; total: number; itens: any[] }>(
+    request<{ sucesso: boolean; total: number; itens: any[]; config_merge?: IntegracaoMergeConfig }>(
       `/core/integracoes-api/${entidade}/buscar-candidatos/`,
       {
         method: "POST",
@@ -1335,6 +1408,27 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  analisarMergeIntegracao: (entidade: string, filtro?: string, limit = 300) =>
+    request<IntegracaoMergeAnalysisResponse>(
+      `/core/integracoes-api/${entidade}/analisar-merge/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ filtro: filtro || "", limit }),
+      }
+    ),
+
+  aplicarMergeIntegracao: (
+    entidade: string,
+    operacoes: IntegracaoMergeApplyOperation[]
+  ) =>
+    request<IntegracaoMergeApplyResponse>(
+      `/core/integracoes-api/${entidade}/aplicar-merge/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ operacoes }),
+      }
+    ),
 
   toggleUserActive: async (id: number): Promise<{ message: string; is_active: boolean; profile_ativo: boolean }> => {
     return request<{ message: string; is_active: boolean; profile_ativo: boolean }>(`/core/users/${id}/toggle_ativo/`, {

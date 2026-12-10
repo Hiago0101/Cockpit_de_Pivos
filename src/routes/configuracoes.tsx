@@ -43,7 +43,9 @@ import {
   Sprout,
   Palette,
   MessageSquareText,
+  GitMerge,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { ColorPickerModal } from "@/components/common/ColorPickerModal";
 import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
@@ -635,6 +637,65 @@ function ConfiguracoesPage() {
     });
   };
 
+  const handleUpdateMergeMode = (modo: "INCLUIR_DIRETO" | "FLUXO_CONFIRMACAO") => {
+    if (!editIntegracao) return;
+    const prevMerge = editIntegracao.config_merge || {
+      modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
+      campos_correspondencia: [],
+      campos_alteracao_permitidos: [],
+    };
+    setEditIntegracao({
+      ...editIntegracao,
+      config_merge: {
+        ...prevMerge,
+        modo_sem_equivalencia: modo,
+      },
+    });
+  };
+
+  const handleToggleMergeField = (
+    listKey: "campos_correspondencia" | "campos_alteracao_permitidos",
+    campo: string
+  ) => {
+    if (!editIntegracao) return;
+    const prevMerge = editIntegracao.config_merge || {
+      modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
+      campos_correspondencia: [],
+      campos_alteracao_permitidos: [],
+    };
+    const currentList = prevMerge[listKey] || [];
+    const exists = currentList.includes(campo);
+    const nextList = exists
+      ? currentList.filter((c) => c !== campo)
+      : [...currentList, campo];
+    setEditIntegracao({
+      ...editIntegracao,
+      config_merge: {
+        ...prevMerge,
+        [listKey]: nextList,
+      },
+    });
+  };
+
+  const handleSetAllMergeFields = (
+    listKey: "campos_correspondencia" | "campos_alteracao_permitidos",
+    campos: string[]
+  ) => {
+    if (!editIntegracao) return;
+    const prevMerge = editIntegracao.config_merge || {
+      modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
+      campos_correspondencia: [],
+      campos_alteracao_permitidos: [],
+    };
+    setEditIntegracao({
+      ...editIntegracao,
+      config_merge: {
+        ...prevMerge,
+        [listKey]: campos,
+      },
+    });
+  };
+
   const handleTestarMapeamento = async () => {
     if (!editIntegracao) return;
     setPayloadTestError(null);
@@ -674,6 +735,7 @@ function ConfiguracoesPage() {
         headers_requisicao: editIntegracao.headers_requisicao || [],
         caminho_lista_json: editIntegracao.caminho_lista_json,
         mapeamento_payload: editIntegracao.mapeamento_payload,
+        config_merge: editIntegracao.config_merge,
         ativo: editIntegracao.ativo,
       });
       setIntegracoes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
@@ -2741,6 +2803,193 @@ function ConfiguracoesPage() {
                         </tbody>
                       </table>
                     </div>
+                  </div>
+
+                  {/* 3. Regras de Inclusão, Correspondência e Merge (Alteração) */}
+                  <div className="space-y-4 pt-3 border-t border-border/60">
+                    <div>
+                      <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                        <GitMerge className="size-4 text-primary" />
+                        Regras de Inclusão, Correspondência e Merge (Alteração)
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Defina o comportamento quando um registro da API não tiver equivalência por ID Externo, quais campos buscar para sugerir correspondência e quais campos podem ser atualizados no Merge.
+                      </p>
+                    </div>
+
+                    {/* Comportamento sem equivalência de id_externo */}
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold text-foreground">
+                        Quando não houver equivalência por ID Externo:
+                      </Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateMergeMode("INCLUIR_DIRETO")}
+                          className={`rounded-lg border p-3 text-left transition-all cursor-pointer ${
+                            (editIntegracao.config_merge?.modo_sem_equivalencia || "INCLUIR_DIRETO") === "INCLUIR_DIRETO"
+                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                              : "border-border bg-background hover:bg-muted/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-foreground">
+                              Inclusão Direta (Padrão)
+                            </span>
+                            {(editIntegracao.config_merge?.modo_sem_equivalencia || "INCLUIR_DIRETO") === "INCLUIR_DIRETO" && (
+                              <Badge variant="default" className="text-[10px] py-0">Ativo</Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                            Abre na aba de Inclusão direta (comportamento tradicional). A aba de Alteração / Merge continua disponível sob demanda.
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateMergeMode("FLUXO_CONFIRMACAO")}
+                          className={`rounded-lg border p-3 text-left transition-all cursor-pointer ${
+                            editIntegracao.config_merge?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO"
+                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                              : "border-border bg-background hover:bg-muted/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-foreground">
+                              Fluxo de Confirmação (Conciliação / Merge)
+                            </span>
+                            {editIntegracao.config_merge?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" && (
+                              <Badge variant="default" className="text-[10px] py-0">Ativo</Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                            Abre diretamente no fluxo assistido onde o usuário decide item a item entre <strong>Incluir</strong>, <strong>Fazer Merge / Atualizar</strong> ou <strong>Descartar</strong>.
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Campos usados para buscar correspondência */}
+                    {(editIntegracao.catalogo_campos_correspondencia?.length || 0) > 0 && (
+                      <div className="space-y-2 rounded-lg border border-border/80 bg-muted/15 p-3.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div>
+                            <span className="text-xs font-bold text-foreground block">
+                              Campos para Buscar Possível Correspondência
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Usados para encontrar equivalências e sugerir vínculo com cadastros manuais quando não houver match exato por ID Externo.
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetAllMergeFields(
+                                  "campos_correspondencia",
+                                  (editIntegracao.catalogo_campos_correspondencia || []).map((c) => c.campo)
+                                )
+                              }
+                              className="text-primary hover:underline font-medium cursor-pointer"
+                            >
+                              Marcar todos
+                            </button>
+                            <span className="text-muted-foreground">·</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllMergeFields("campos_correspondencia", [])}
+                              className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                            >
+                              Limpar
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+                          {(editIntegracao.catalogo_campos_correspondencia || []).map((c) => {
+                            const checked = (editIntegracao.config_merge?.campos_correspondencia || []).includes(c.campo);
+                            return (
+                              <label
+                                key={c.campo}
+                                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
+                                  checked
+                                    ? "border-primary/50 bg-primary/10 text-foreground font-medium"
+                                    : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
+                                }`}
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={() =>
+                                    handleToggleMergeField("campos_correspondencia", c.campo)
+                                  }
+                                />
+                                <span className="truncate">{c.rotulo}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Campos permitidos na alteração (Merge) */}
+                    {(editIntegracao.catalogo_campos_alteracao?.length || 0) > 0 && (
+                      <div className="space-y-2 rounded-lg border border-border/80 bg-muted/15 p-3.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div>
+                            <span className="text-xs font-bold text-foreground block">
+                              Campos Permitidos na Alteração (Merge)
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Apenas os campos marcados poderão ser atualizados durante a conciliação. Campos desmarcados ficam somente-leitura para conferência.
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSetAllMergeFields(
+                                  "campos_alteracao_permitidos",
+                                  (editIntegracao.catalogo_campos_alteracao || []).map((c) => c.campo)
+                                )
+                              }
+                              className="text-primary hover:underline font-medium cursor-pointer"
+                            >
+                              Marcar todos
+                            </button>
+                            <span className="text-muted-foreground">·</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllMergeFields("campos_alteracao_permitidos", [])}
+                              className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                            >
+                              Limpar
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+                          {(editIntegracao.catalogo_campos_alteracao || []).map((c) => {
+                            const checked = (editIntegracao.config_merge?.campos_alteracao_permitidos || []).includes(c.campo);
+                            return (
+                              <label
+                                key={c.campo}
+                                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
+                                  checked
+                                    ? "border-emerald-500/50 bg-emerald-500/10 text-foreground font-medium"
+                                    : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
+                                }`}
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={() =>
+                                    handleToggleMergeField("campos_alteracao_permitidos", c.campo)
+                                  }
+                                />
+                                <span className="truncate">{c.rotulo}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
