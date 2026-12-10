@@ -82,6 +82,7 @@ export interface PivotTalhao {
   pivo_fisico_nome?: string;
   ciclo?: string | null;
   ciclo_descricao?: string;
+  ciclo_cor?: string;
   codigo: string;
   nome?: string;
   descricao?: string;
@@ -157,6 +158,7 @@ export interface Season {
 export interface Ciclo {
   id: string;
   descricao: string;
+  cor?: string;
   ativo?: boolean;
   planos_count?: number;
   criado_em?: string;
@@ -186,6 +188,7 @@ export interface CropPlan {
   codigo_talhao_externo?: string;
   ciclo?: string | null;
   ciclo_descricao?: string;
+  ciclo_cor?: string;
   safra?: string | null;
   safra_nome?: string;
   safra_data_inicio?: string;

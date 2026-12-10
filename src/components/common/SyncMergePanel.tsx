@@ -304,8 +304,8 @@ export function SyncMergePanel({
   const [applying, setApplying] = useState(false);
   const [analysis, setAnalysis] = useState<IntegracaoMergeAnalysisResponse | null>(null);
   const [filterType, setFilterType] = useState<
-    "TODOS" | "DIVERGENTES" | "EXATO" | "SUGERIDO" | "SEM_MATCH"
-  >("TODOS");
+    "PENDENTES" | "NOVOS" | "ALTERADOS" | "SUGERIDO" | "IGUAIS" | "TODOS"
+  >("PENDENTES");
   const [decisionsByKey, setDecisionsByKey] = useState<Record<string, ItemDecision>>({});
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
 
@@ -409,14 +409,147 @@ export function SyncMergePanel({
     [analysis?.catalogo_campos_alteracao]
   );
 
+  const catalogLabelByCampo = useMemo(
+    () => new Map((analysis?.catalogo_campos_alteracao || []).map((c) => [c.campo, c.rotulo])),
+    [analysis?.catalogo_campos_alteracao]
+  );
+
+  // Classificação e resumo de alterações por item (usado nos filtros, contadores e badges)
+  const itemMetaByKey = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        linkedLocal: IntegracaoMergeLocalRecord | undefined;
+        liveRuleHits: Record<string, IntegracaoRegraAplicadaPreview>;
+        allowedChanges: {
+          campo: string;
+          rotulo: string;
+          de: string;
+          para: string;
+          isRule: boolean;
+        }[];
+        allDivFields: string[];
+        needsIdLink: boolean;
+        isNew: boolean;
+        isSuggested: boolean;
+        hasAllowedChanges: boolean;
+        isUnchanged: boolean;
+        isPending: boolean;
+        isManualLink: boolean;
+      }
+    >();
+
+    const regrasAtivas = analysis?.config_merge?.regras_automaticas || [];
+    const catalogo = analysis?.catalogo_campos_alteracao || [];
+
+    for (const item of analysis?.itens || []) {
+      const dec = decisionsByKey[item.item_key] || {
+        acao: "DESCARTAR" as const,
+        registroLocalId: item.registro_sugerido_id,
+        vincularIdExterno: false,
+        camposEscolhidosApi: [],
+      };
+      const linkedLocal = dec.registroLocalId ? localById.get(dec.registroLocalId) : undefined;
+
+      const liveRuleHits: Record<string, IntegracaoRegraAplicadaPreview> = (() => {
+        if (linkedLocal && dec.acao !== "INCLUIR") {
+          const ctxVals: Record<string, string> = { ...(linkedLocal.valores || {}) };
+          for (const campo of allowedFieldsSet) {
+            const v = (item.valores_api?.[campo] || "").trim();
+            if (v && (dec.acao !== "MERGE" || dec.camposEscolhidosApi.includes(campo))) {
+              ctxVals[campo] = v;
+            }
+          }
+          return evaluateAutomaticRulesPreview(regrasAtivas, catalogo, ctxVals, "MERGE");
+        }
+        if (dec.acao === "INCLUIR" || !linkedLocal) {
+          return evaluateAutomaticRulesPreview(
+            regrasAtivas,
+            catalogo,
+            item.valores_api || {},
+            "INCLUSAO"
+          );
+        }
+        return {};
+      })();
+
+      const allowedChanges: {
+        campo: string;
+        rotulo: string;
+        de: string;
+        para: string;
+        isRule: boolean;
+      }[] = [];
+
+      if (linkedLocal) {
+        for (const cDef of catalogo) {
+          const ruleHit = liveRuleHits[cDef.campo];
+          const isAllowed = allowedFieldsSet.has(cDef.campo) || Boolean(ruleHit);
+          if (!isAllowed) continue;
+          const locVal = (linkedLocal.valores?.[cDef.campo] || "").trim();
+          const apiVal = (ruleHit ? ruleHit.valor : item.valores_api?.[cDef.campo] || "").trim();
+          if (!apiVal) continue;
+          if (normCompareVal(apiVal) !== normCompareVal(locVal)) {
+            allowedChanges.push({
+              campo: cDef.campo,
+              rotulo: cDef.rotulo,
+              de: formatDisplayVal(cDef.campo, locVal),
+              para: formatDisplayVal(cDef.campo, apiVal),
+              isRule: Boolean(ruleHit),
+            });
+          }
+        }
+      }
+
+      const allDivFields = computeAllDivergentFields(
+        item,
+        linkedLocal,
+        allCatalogFieldCodes,
+        liveRuleHits
+      );
+      const needsIdLink = Boolean(item.id_externo && linkedLocal && !linkedLocal.id_externo);
+      const isNew = item.tipo_match === "SEM_MATCH" && !linkedLocal;
+      const isSuggested = item.tipo_match === "SUGERIDO";
+      const hasAllowedChanges = allowedChanges.length > 0;
+      const isUnchanged = item.tipo_match === "EXATO" && !hasAllowedChanges && !needsIdLink;
+      const isPending = isNew || isSuggested || hasAllowedChanges || needsIdLink;
+      const isManualLink = Boolean(
+        dec.registroLocalId && dec.registroLocalId !== item.registro_sugerido_id
+      );
+
+      map.set(item.item_key, {
+        linkedLocal,
+        liveRuleHits,
+        allowedChanges,
+        allDivFields,
+        needsIdLink,
+        isNew,
+        isSuggested,
+        hasAllowedChanges,
+        isUnchanged,
+        isPending,
+        isManualLink,
+      });
+    }
+    return map;
+  }, [
+    analysis?.itens,
+    analysis?.config_merge?.regras_automaticas,
+    analysis?.catalogo_campos_alteracao,
+    decisionsByKey,
+    localById,
+    allowedFieldsSet,
+    allCatalogFieldCodes,
+  ]);
+
   const visibleItems = useMemo(() => {
     const items = analysis?.itens || [];
     const q = queryInput.trim().toLowerCase();
 
     return items.filter((item) => {
+      const meta = itemMetaByKey.get(item.item_key);
       if (q) {
-        const dec = decisionsByKey[item.item_key];
-        const linked = dec?.registroLocalId ? localById.get(dec.registroLocalId) : undefined;
+        const linked = meta?.linkedLocal;
         const haystack = [
           item.rotulo,
           item.subtitulo,
@@ -424,24 +557,21 @@ export function SyncMergePanel({
           ...Object.values(item.valores_api || {}),
           linked?.rotulo || "",
           linked?.subtitulo || "",
+          ...(meta?.allowedChanges || []).map((c) => `${c.rotulo} ${c.de} ${c.para}`),
         ]
           .join(" ")
           .toLowerCase();
         if (!haystack.includes(q)) return false;
       }
 
-      if (filterType === "EXATO") return item.tipo_match === "EXATO";
-      if (filterType === "SUGERIDO") return item.tipo_match === "SUGERIDO";
-      if (filterType === "SEM_MATCH") return item.tipo_match === "SEM_MATCH";
-      if (filterType === "DIVERGENTES") {
-        const dec = decisionsByKey[item.item_key];
-        const linked = dec?.registroLocalId ? localById.get(dec.registroLocalId) : undefined;
-        if (!linked) return true;
-        return computeAllDivergentFields(item, linked, allCatalogFieldCodes).length > 0;
-      }
+      if (filterType === "PENDENTES") return Boolean(meta?.isPending);
+      if (filterType === "NOVOS") return Boolean(meta?.isNew);
+      if (filterType === "ALTERADOS") return Boolean(meta?.hasAllowedChanges);
+      if (filterType === "SUGERIDO") return Boolean(meta?.isSuggested);
+      if (filterType === "IGUAIS") return Boolean(meta?.isUnchanged);
       return true;
     });
-  }, [analysis?.itens, queryInput, filterType, decisionsByKey, localById, allCatalogFieldCodes]);
+  }, [analysis?.itens, queryInput, filterType, itemMetaByKey]);
 
   const updateDecision = (itemKey: string, patch: Partial<ItemDecision>) => {
     setDecisionsByKey((prev) => {
@@ -636,13 +766,29 @@ export function SyncMergePanel({
 
   const countByMatch = useMemo(() => {
     const items = analysis?.itens || [];
+    let pendentes = 0;
+    let novos = 0;
+    let alterados = 0;
+    let sugerido = 0;
+    let iguais = 0;
+    for (const item of items) {
+      const m = itemMetaByKey.get(item.item_key);
+      if (!m) continue;
+      if (m.isPending) pendentes += 1;
+      if (m.isNew) novos += 1;
+      if (m.hasAllowedChanges) alterados += 1;
+      if (m.isSuggested) sugerido += 1;
+      if (m.isUnchanged) iguais += 1;
+    }
     return {
       total: items.length,
-      exato: items.filter((i) => i.tipo_match === "EXATO").length,
-      sugerido: items.filter((i) => i.tipo_match === "SUGERIDO").length,
-      semMatch: items.filter((i) => i.tipo_match === "SEM_MATCH").length,
+      pendentes,
+      novos,
+      alterados,
+      sugerido,
+      iguais,
     };
-  }, [analysis?.itens]);
+  }, [analysis?.itens, itemMetaByKey]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -679,11 +825,12 @@ export function SyncMergePanel({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
+                { id: "PENDENTES", label: `Pendentes (${countByMatch.pendentes})` },
+                { id: "NOVOS", label: `Novos (${countByMatch.novos})` },
+                { id: "ALTERADOS", label: `Com alterações (${countByMatch.alterados})` },
+                { id: "SUGERIDO", label: `Possível vínculo (${countByMatch.sugerido})` },
+                { id: "IGUAIS", label: `Sem alterações (${countByMatch.iguais})` },
                 { id: "TODOS", label: `Todos (${countByMatch.total})` },
-                { id: "DIVERGENTES", label: "Com divergência" },
-                { id: "EXATO", label: `Exatos (${countByMatch.exato})` },
-                { id: "SUGERIDO", label: `Sugeridos (${countByMatch.sugerido})` },
-                { id: "SEM_MATCH", label: `Sem vínculo (${countByMatch.semMatch})` },
               ] as const
             ).map((f) => (
               <button
@@ -733,8 +880,29 @@ export function SyncMergePanel({
                 : "Preencha os parâmetros da consulta acima e clique em \"Consultar API\" para analisar os registros."}
             </div>
           ) : visibleItems.length === 0 ? (
-            <div className="py-16 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
-              Nenhum registro encontrado para os filtros aplicados.
+            <div className="py-14 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl px-4 space-y-2">
+              {filterType === "PENDENTES" && countByMatch.total > 0 && !queryInput.trim() ? (
+                <>
+                  <div className="flex items-center justify-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold text-sm">
+                    <CheckCircle2 className="size-4" />
+                    Tudo atualizado!
+                  </div>
+                  <p>
+                    Todos os <strong className="text-foreground">{countByMatch.total}</strong> registro(s) retornados pela API já existem no sistema e não possuem alterações nos campos permitidos.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFilterType("IGUAIS")}
+                    className="h-7 text-[11px] mt-1 cursor-pointer"
+                  >
+                    Ver registros sem alterações ({countByMatch.iguais})
+                  </Button>
+                </>
+              ) : (
+                <span>Nenhum registro encontrado para os filtros aplicados.</span>
+              )}
             </div>
           ) : (
             visibleItems.map((item) => {
@@ -744,80 +912,64 @@ export function SyncMergePanel({
                 vincularIdExterno: false,
                 camposEscolhidosApi: [],
               };
-              const linkedLocal = dec.registroLocalId ? localById.get(dec.registroLocalId) : undefined;
+              const meta = itemMetaByKey.get(item.item_key);
+              const linkedLocal = meta?.linkedLocal;
               const isExpanded = expandedKeys.has(item.item_key);
-              const regrasAtivas = analysis.config_merge?.regras_automaticas || [];
-              const liveRuleHits: Record<string, IntegracaoRegraAplicadaPreview> = (() => {
-                if (dec.acao === "MERGE" && linkedLocal) {
-                  const ctxVals: Record<string, string> = { ...(linkedLocal.valores || {}) };
-                  for (const campo of allowedFieldsSet) {
-                    const v = (item.valores_api?.[campo] || "").trim();
-                    if (v && dec.camposEscolhidosApi.includes(campo)) {
-                      ctxVals[campo] = v;
-                    }
-                  }
-                  return evaluateAutomaticRulesPreview(
-                    regrasAtivas,
-                    analysis.catalogo_campos_alteracao,
-                    ctxVals,
-                    "MERGE"
-                  );
-                }
-                if (dec.acao === "INCLUIR") {
-                  return evaluateAutomaticRulesPreview(
-                    regrasAtivas,
-                    analysis.catalogo_campos_alteracao,
-                    item.valores_api || {},
-                    "INCLUSAO"
-                  );
-                }
-                return {};
-              })();
+              const liveRuleHits = meta?.liveRuleHits || {};
               const liveRuleEntries = Object.entries(liveRuleHits);
-              const allDivFields = computeAllDivergentFields(
-                item,
-                linkedLocal,
-                allCatalogFieldCodes,
-                liveRuleHits
-              );
-              const isManualLink = Boolean(
-                dec.registroLocalId && dec.registroLocalId !== item.registro_sugerido_id
-              );
+              const allowedChanges = meta?.allowedChanges || [];
+              const allDivFields = meta?.allDivFields || [];
+              const needsIdLink = Boolean(meta?.needsIdLink);
+              const isNew = Boolean(meta?.isNew);
+              const isUnchanged = Boolean(meta?.isUnchanged);
+              const isManualLink = Boolean(meta?.isManualLink);
 
               return (
                 <div
                   key={item.item_key}
                   className={`rounded-xl border transition-all overflow-hidden ${
                     dec.acao === "DESCARTAR"
-                      ? "border-border/60 bg-muted/20 opacity-75"
+                      ? "border-border/60 bg-muted/20 opacity-80"
                       : dec.acao === "INCLUIR"
-                        ? "border-emerald-500/35 bg-emerald-500/[0.03]"
+                        ? "border-emerald-500/40 bg-emerald-500/[0.04]"
                         : "border-primary/40 bg-card shadow-2xs"
                   }`}
                 >
                   {/* Cabeçalho do Card de Conciliação */}
                   <div className="p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {/* Badge de Match */}
+                        {/* Badge Claro: Novo vs Já Existe (Com/Sem alteração) vs Possível Vínculo */}
                         {isManualLink ? (
                           <Badge variant="outline" className="text-[10px] font-bold bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30 gap-1">
                             <Link2 className="size-2.5" />
                             Vínculo Manual
                           </Badge>
-                        ) : item.tipo_match === "EXATO" ? (
-                          <Badge variant="outline" className="text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1">
-                            <CheckCircle2 className="size-2.5" />
-                            Match Exato
+                        ) : isNew ? (
+                          <Badge variant="outline" className="text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 gap-1">
+                            <PlusCircle className="size-2.5" />
+                            Novo registro
                           </Badge>
                         ) : item.tipo_match === "SUGERIDO" ? (
                           <Badge variant="outline" className="text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 gap-1">
                             <AlertTriangle className="size-2.5" />
-                            Sugestão ({item.score_match}%) · Revisar
+                            Possível vínculo ({item.score_match}%) · Revisar
+                          </Badge>
+                        ) : allowedChanges.length > 0 ? (
+                          <Badge variant="outline" className="text-[10px] font-bold bg-primary/15 text-primary border-primary/40 gap-1">
+                            <GitMerge className="size-2.5" />
+                            Já existe · {allowedChanges.length}{" "}
+                            {allowedChanges.length === 1 ? "alteração" : "alterações"}
+                          </Badge>
+                        ) : needsIdLink ? (
+                          <Badge variant="outline" className="text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/35 gap-1">
+                            <Link2 className="size-2.5" />
+                            Já existe · Vincular ID Externo
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-[10px] font-bold bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/30">
-                            Sem vínculo
+                          <Badge variant="outline" className="text-[10px] font-semibold bg-muted text-muted-foreground border-border gap-1">
+                            <CheckCircle2 className="size-2.5" />
+                            Já existe · Sem alterações
                           </Badge>
                         )}
 
@@ -831,17 +983,6 @@ export function SyncMergePanel({
                           </code>
                         )}
 
-                        {linkedLocal && dec.acao === "MERGE" && (
-                          <Badge
-                            variant={allDivFields.length > 0 ? "secondary" : "outline"}
-                            className="text-[10px] font-semibold"
-                          >
-                            {allDivFields.length > 0
-                              ? `${allDivFields.length} divergência(s) · ${dec.camposEscolhidosApi.length} da API`
-                              : "Sem divergências"}
-                          </Badge>
-                        )}
-
                         {liveRuleEntries.length > 0 && dec.acao !== "DESCARTAR" && (
                           <Badge
                             variant="outline"
@@ -850,7 +991,7 @@ export function SyncMergePanel({
                           >
                             <Zap className="size-2.5" />
                             {liveRuleEntries.length === 1
-                              ? `Regra: ${formatDisplayVal(liveRuleEntries[0][0], liveRuleEntries[0][1].valor)}`
+                              ? `Regra: ${catalogLabelByCampo.get(liveRuleEntries[0][0]) || liveRuleEntries[0][0]} → ${formatDisplayVal(liveRuleEntries[0][0], liveRuleEntries[0][1].valor)}`
                               : `${liveRuleEntries.length} regras automáticas`}
                           </Badge>
                         )}
@@ -862,7 +1003,58 @@ export function SyncMergePanel({
                         </div>
                       )}
 
-                      {item.motivos_match.length > 0 && (
+                      {/* Resumo direto das alterações detectadas (visível mesmo com card recolhido!) */}
+                      {allowedChanges.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {allowedChanges.slice(0, 3).map((ch) => (
+                            <span
+                              key={ch.campo}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] ${
+                                ch.isRule
+                                  ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                                  : "border-primary/30 bg-primary/[0.06] text-foreground"
+                              }`}
+                            >
+                              {ch.isRule && <Zap className="size-2.5 text-amber-600 shrink-0" />}
+                              <strong className="font-semibold">{ch.rotulo}:</strong>
+                              <span className="text-muted-foreground line-through decoration-muted-foreground/60">
+                                {ch.de}
+                              </span>
+                              <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
+                              <strong className="font-bold text-primary">{ch.para}</strong>
+                            </span>
+                          ))}
+                          {allowedChanges.length > 3 && (
+                            <span className="text-[10.5px] font-medium text-muted-foreground">
+                              +{allowedChanges.length - 3} campo(s)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {isUnchanged && (
+                        <div className="text-[10.5px] text-muted-foreground">
+                          Já cadastrado no sistema · Nenhuma alteração nos {allowedFieldsSet.size} campo(s) permitidos na API.
+                          {allDivFields.length > 0 && (
+                            <span>
+                              {" "}
+                              ({allDivFields.length} diferença(s) apenas em campos bloqueados na API)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {needsIdLink && allowedChanges.length === 0 && (
+                        <div className="text-[10.5px] text-sky-700 dark:text-sky-300 font-medium flex items-center gap-1">
+                          <Link2 className="size-3 shrink-0" />
+                          <span>
+                            Cadastro manual encontrado no sistema — pronto para vincular o ID Externo{" "}
+                            <code className="font-mono">{item.id_externo}</code> (sem alteração de outros campos).
+                          </span>
+                        </div>
+                      )}
+
+                      {item.motivos_match.length > 0 && !isUnchanged && (
                         <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-muted-foreground">
                           <Sparkles className="size-3 text-amber-500 shrink-0" />
                           <span>{item.motivos_match.join(" · ")}</span>

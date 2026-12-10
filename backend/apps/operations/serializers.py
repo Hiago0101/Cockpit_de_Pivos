@@ -215,11 +215,15 @@ class CicloSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "descricao",
+            "cor",
             "ativo",
             "planos_count",
             "criado_em",
             "atualizado_em",
         ]
+        extra_kwargs = {
+            "cor": {"required": False, "allow_blank": True},
+        }
 
     def validate_descricao(self, value):
         clean = (value or "").strip().upper()
@@ -269,6 +273,7 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
         allow_null=True
     )
     ciclo_descricao = serializers.ReadOnlyField(source="ciclo.descricao")
+    ciclo_cor = serializers.ReadOnlyField(source="ciclo.cor")
     safra_nome = serializers.ReadOnlyField(source="safra.nome")
     safra_data_inicio = serializers.ReadOnlyField(source="safra.data_inicio")
     safra_data_fim = serializers.ReadOnlyField(source="safra.data_fim")
@@ -319,6 +324,7 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
             "geojson_snapshot",
             "ciclo",
             "ciclo_descricao",
+            "ciclo_cor",
             "safra",
             "safra_nome",
             "safra_data_inicio",

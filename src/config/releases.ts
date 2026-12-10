@@ -25,6 +25,20 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "novidade",
+        modulo: "Ciclos & Planejamento",
+        titulo: "Cor personalizada no cadastro de Ciclos",
+        descricao:
+          "Agora é possível definir uma cor de identificação para cada ciclo agrícola (com o mesmo seletor visual do cadastro de Parceiros), refletindo automaticamente no destaque dos agrupamentos por ciclo na tela de Planejamento.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Integrações API",
+        titulo: "Visualização mais clara de novos registros e alterações no Merge",
+        descricao:
+          "A tela de conciliação agora abre filtrada apenas nos itens pendentes (novos, alterados e possíveis vínculos), exibe selos claros indicando se o registro é novo ou já existe e mostra diretamente no card o resumo De → Para de cada campo alterado.",
+      },
+      {
+        categoria: "novidade",
         modulo: "Plataforma",
         titulo: "Tela Sobre & Novidades",
         descricao:

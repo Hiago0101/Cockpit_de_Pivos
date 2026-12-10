@@ -2355,23 +2355,30 @@ export function BatchPivotPlanningView() {
                         {
                           cicloId: string;
                           cicloNome: string;
+                          cicloCor: string;
                           plans: CropPlan[];
                         }
                       >();
 
                       fieldPlans.forEach((p) => {
                         const cId = p.ciclo || "sem-ciclo";
+                        const cicloObj = ciclos.find((c) => c.id === p.ciclo);
                         const cNome =
                           p.ciclo_descricao ||
-                          ciclos.find((c) => c.id === p.ciclo)?.descricao ||
+                          cicloObj?.descricao ||
                           "Sem Ciclo Definido";
+                        const cCor = (cicloObj?.cor || p.ciclo_cor || "").trim();
                         const existing = groupsMap.get(cId);
                         if (existing) {
                           existing.plans.push(p);
+                          if (!existing.cicloCor && cCor) {
+                            existing.cicloCor = cCor;
+                          }
                         } else {
                           groupsMap.set(cId, {
                             cicloId: cId,
                             cicloNome: cNome,
+                            cicloCor: cCor,
                             plans: [p],
                           });
                         }
@@ -2389,35 +2396,22 @@ export function BatchPivotPlanningView() {
                         });
                       });
 
-                      const cycleThemes = [
-                        {
-                          container: "border-emerald-500/30 bg-emerald-500/[0.03]",
-                          header: "bg-emerald-500/10 border-b border-emerald-500/20",
-                          badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-                          dot: "bg-emerald-500",
-                        },
-                        {
-                          container: "border-blue-500/30 bg-blue-500/[0.03]",
-                          header: "bg-blue-500/10 border-b border-blue-500/20",
-                          badge: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30",
-                          dot: "bg-blue-500",
-                        },
-                        {
-                          container: "border-amber-500/30 bg-amber-500/[0.03]",
-                          header: "bg-amber-500/10 border-b border-amber-500/20",
-                          badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
-                          dot: "bg-amber-500",
-                        },
-                        {
-                          container: "border-purple-500/30 bg-purple-500/[0.03]",
-                          header: "bg-purple-500/10 border-b border-purple-500/20",
-                          badge: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",
-                          dot: "bg-purple-500",
-                        },
-                      ];
+                      const fallbackCycleColors = ["#10B981", "#3B82F6", "#F59E0B", "#8B5CF6"];
+                      const normalizeHex = (raw: string, fallback: string) => {
+                        const clean = (raw || "").trim();
+                        if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean;
+                        if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+                          return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`;
+                        }
+                        return fallback;
+                      };
 
                       return cycleGroups.map((group, groupIdx) => {
-                        const theme = cycleThemes[groupIdx % cycleThemes.length]!;
+                        const defaultHex =
+                          group.cicloId === "sem-ciclo"
+                            ? "#64748B"
+                            : fallbackCycleColors[groupIdx % fallbackCycleColors.length]!;
+                        const cycleColor = normalizeHex(group.cicloCor, defaultHex);
                         const sortedGroupPlans = [...group.plans].sort((a, b) =>
                           (a.pivo_talhao_codigo || a.cultura_nome || "").localeCompare(
                             b.pivo_talhao_codigo || b.cultura_nome || "",
@@ -2435,18 +2429,34 @@ export function BatchPivotPlanningView() {
                         return (
                           <div
                             key={group.cicloId}
-                            className={`rounded-xl border ${theme.container} overflow-hidden shadow-2xs`}
+                            className="rounded-xl border overflow-hidden shadow-2xs"
+                            style={{
+                              borderColor: `${cycleColor}55`,
+                              backgroundColor: `${cycleColor}0A`,
+                            }}
                           >
                             {/* Cabeçalho de Separação do Ciclo */}
                             <div
-                              className={`px-3 py-1.5 ${theme.header} flex flex-wrap items-center justify-between gap-2`}
+                              className="px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2"
+                              style={{
+                                backgroundColor: `${cycleColor}1A`,
+                                borderBottomColor: `${cycleColor}35`,
+                              }}
                             >
                               <div className="flex items-center gap-2.5 flex-wrap">
                                 <Badge
                                   variant="outline"
-                                  className={`text-xs font-bold px-2.5 py-0.5 gap-1.5 shadow-2xs ${theme.badge}`}
+                                  className="text-xs font-bold px-2.5 py-0.5 gap-1.5 shadow-2xs"
+                                  style={{
+                                    backgroundColor: `${cycleColor}24`,
+                                    borderColor: `${cycleColor}55`,
+                                    color: cycleColor,
+                                  }}
                                 >
-                                  <span className={`size-2 rounded-full ${theme.dot}`} />
+                                  <span
+                                    className="size-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: cycleColor }}
+                                  />
                                   <Clock className="size-3" />
                                   {group.cicloNome}
                                 </Badge>
