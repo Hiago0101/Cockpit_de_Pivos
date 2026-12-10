@@ -50,6 +50,56 @@ export interface Farm {
   atualizado_em?: string;
 }
 
+export type StatusVigenciaTalhao = "VIGENTE" | "FUTURO" | "ENCERRADO";
+
+export interface TalhaoVigenciaItem {
+  id: string;
+  talhao?: string;
+  pivo_talhao?: string;
+  pivo_fisico?: string | null;
+  pivo_fisico_codigo?: string | null;
+  data_inicio: string | null;
+  data_fim: string | null;
+  area_ha: number | string;
+  kml_nome?: string;
+  geojson_geometria?: { type: string; coordinates: number[][][] } | null;
+  area_kml_ha?: number | string | null;
+  centroide_lat?: number | string | null;
+  centroide_lon?: number | string | null;
+  kml_conteudo?: string;
+  motivo_alteracao?: string;
+  criado_por?: number | null;
+  criado_por_nome?: string;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export interface NovaVigenciaPayload {
+  data_inicio: string;
+  data_fim?: string | null;
+  area_ha?: number | string;
+  kml_nome?: string;
+  geojson_geometria?: any;
+  area_kml_ha?: number | null;
+  centroide_lat?: number | null;
+  centroide_lon?: number | null;
+  kml_conteudo?: string;
+  pivo_fisico?: string | null;
+  motivo_alteracao?: string;
+}
+
+export interface EncerrarVigenciaPayload {
+  data_fim: string;
+  motivo_alteracao?: string;
+  encerrar_subdivisoes?: boolean;
+}
+
+export interface EncerrarVigenciaResumo {
+  data_fim: string;
+  subdivisoes_encerradas: number;
+  planos_futuros_count: number;
+}
+
 export interface Field {
   id: string;
   fazenda: string;
@@ -67,6 +117,16 @@ export interface Field {
   centroide_lat?: number | null;
   centroide_lon?: number | null;
   kml_conteudo?: string;
+  data_inicio_vigencia?: string | null;
+  data_fim_vigencia?: string | null;
+  status_vigencia?: StatusVigenciaTalhao;
+  vigencias_count?: number;
+  vigencia_ativa_id?: string | null;
+  vigencia_data_inicio?: string | null;
+  vigencia_data_fim?: string | null;
+  criar_nova_vigencia?: boolean;
+  nova_vigencia_data_inicio?: string | null;
+  nova_vigencia_motivo?: string;
   ativo?: boolean;
   criado_em?: string;
   atualizado_em?: string;
@@ -97,6 +157,16 @@ export interface PivotTalhao {
   centroide_lat?: number | null;
   centroide_lon?: number | null;
   kml_conteudo?: string;
+  data_inicio_vigencia?: string | null;
+  data_fim_vigencia?: string | null;
+  status_vigencia?: StatusVigenciaTalhao;
+  vigencias_count?: number;
+  vigencia_ativa_id?: string | null;
+  vigencia_data_inicio?: string | null;
+  vigencia_data_fim?: string | null;
+  criar_nova_vigencia?: boolean;
+  nova_vigencia_data_inicio?: string | null;
+  nova_vigencia_motivo?: string;
   ativo?: boolean;
   criado_em?: string;
   atualizado_em?: string;
@@ -287,6 +357,8 @@ export interface PlanCalendarEvent {
   pivo_talhao_codigo?: string;
   talhao_id?: string | null;
   talhao_codigo?: string;
+  talhao_data_inicio_vigencia?: string | null;
+  talhao_data_fim_vigencia?: string | null;
   pivo_id?: string | null;
   pivo_codigo?: string;
   pivo_nome?: string;
@@ -1676,9 +1748,22 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  getFields: (filters?: { fazenda?: string; page_size?: number }) => {
+  getFields: (filters?: {
+    fazenda?: string;
+    data_referencia?: string;
+    periodo_inicio?: string;
+    periodo_fim?: string;
+    status_vigencia?: StatusVigenciaTalhao | "TODOS";
+    page_size?: number;
+  }) => {
     const query = new URLSearchParams();
     if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.data_referencia) query.set("data_referencia", filters.data_referencia);
+    if (filters?.periodo_inicio) query.set("periodo_inicio", filters.periodo_inicio);
+    if (filters?.periodo_fim) query.set("periodo_fim", filters.periodo_fim);
+    if (filters?.status_vigencia && filters.status_vigencia !== "TODOS") {
+      query.set("status_vigencia", filters.status_vigencia);
+    }
     query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<Field[] | { results: Field[] }>(`/pivots/talhoes/${qs}`).then((res) =>
@@ -1700,6 +1785,32 @@ export const api = {
 
   deleteField: (id: string) =>
     request<{ detail?: string }>(`/pivots/talhoes/${id}/`, {
+      method: "DELETE",
+    }),
+
+  getFieldVigencias: (id: string) =>
+    request<TalhaoVigenciaItem[]>(`/pivots/talhoes/${id}/vigencias/`),
+
+  createFieldNovaVigencia: (id: string, data: NovaVigenciaPayload) =>
+    request<{ vigencia: TalhaoVigenciaItem; registro: Field }>(`/pivots/talhoes/${id}/nova-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  encerrarFieldVigencia: (id: string, data: EncerrarVigenciaPayload) =>
+    request<{ resumo: EncerrarVigenciaResumo; registro: Field }>(`/pivots/talhoes/${id}/encerrar-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  reativarFieldVigencia: (id: string, data: NovaVigenciaPayload) =>
+    request<{ vigencia: TalhaoVigenciaItem; registro: Field }>(`/pivots/talhoes/${id}/reativar-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  deleteFieldVigencia: (id: string, vigenciaId: string) =>
+    request<{ registro: Field }>(`/pivots/talhoes/${id}/vigencias/${vigenciaId}/`, {
       method: "DELETE",
     }),
 
@@ -1733,6 +1844,10 @@ export const api = {
     pivo_fisico?: string | undefined;
     ciclo?: string | undefined;
     search?: string | undefined;
+    data_referencia?: string | undefined;
+    periodo_inicio?: string | undefined;
+    periodo_fim?: string | undefined;
+    status_vigencia?: StatusVigenciaTalhao | "TODOS" | undefined;
     page_size?: number | undefined;
   }) => {
     const query = new URLSearchParams();
@@ -1740,6 +1855,12 @@ export const api = {
     if (filters?.pivo_fisico) query.set("pivo_fisico", filters.pivo_fisico);
     if (filters?.ciclo) query.set("ciclo", filters.ciclo);
     if (filters?.search) query.set("search", filters.search);
+    if (filters?.data_referencia) query.set("data_referencia", filters.data_referencia);
+    if (filters?.periodo_inicio) query.set("periodo_inicio", filters.periodo_inicio);
+    if (filters?.periodo_fim) query.set("periodo_fim", filters.periodo_fim);
+    if (filters?.status_vigencia && filters.status_vigencia !== "TODOS") {
+      query.set("status_vigencia", filters.status_vigencia);
+    }
     query.set("page_size", String(filters?.page_size ?? 1000));
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<PivotTalhao[] | { results: PivotTalhao[] }>(`/pivots/pivos-talhao/${qs}`).then((res) =>
@@ -1763,6 +1884,32 @@ export const api = {
 
   deletePivotTalhao: (id: string) =>
     request<{ detail?: string }>(`/pivots/pivos-talhao/${id}/`, {
+      method: "DELETE",
+    }),
+
+  getPivotTalhaoVigencias: (id: string) =>
+    request<TalhaoVigenciaItem[]>(`/pivots/pivos-talhao/${id}/vigencias/`),
+
+  createPivotTalhaoNovaVigencia: (id: string, data: NovaVigenciaPayload) =>
+    request<{ vigencia: TalhaoVigenciaItem; registro: PivotTalhao }>(`/pivots/pivos-talhao/${id}/nova-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  encerrarPivotTalhaoVigencia: (id: string, data: EncerrarVigenciaPayload) =>
+    request<{ resumo: EncerrarVigenciaResumo; registro: PivotTalhao }>(`/pivots/pivos-talhao/${id}/encerrar-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  reativarPivotTalhaoVigencia: (id: string, data: NovaVigenciaPayload) =>
+    request<{ vigencia: TalhaoVigenciaItem; registro: PivotTalhao }>(`/pivots/pivos-talhao/${id}/reativar-vigencia/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  deletePivotTalhaoVigencia: (id: string, vigenciaId: string) =>
+    request<{ registro: PivotTalhao }>(`/pivots/pivos-talhao/${id}/vigencias/${vigenciaId}/`, {
       method: "DELETE",
     }),
 

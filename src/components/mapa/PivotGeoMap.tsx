@@ -282,16 +282,14 @@ export function PivotGeoMap({
   const [fields, setFields] = useState<Field[]>([]);
   const [loadingPlans, setLoadingPlans] = useState<boolean>(false);
 
-  // Carrega planejamentos e cadastros existentes de Pivôs Talhão e Culturas
+  // Carrega planejamentos, culturas e parceiros (independentes da data de referência dos talhões)
   useEffect(() => {
     let isMounted = true;
-    async function loadPlans() {
+    async function loadBaseData() {
       try {
         setLoadingPlans(true);
-        const [plansRes, pivosRes, fieldsRes, cropsRes, partnersRes] = await Promise.all([
+        const [plansRes, cropsRes, partnersRes] = await Promise.all([
           api.getPlans({ page_size: 1000 }).catch(() => ({ results: [] })),
-          api.getPivotsTalhao().catch(() => []),
-          api.getFields().catch(() => []),
           api.getCrops().catch(() => []),
           api.getPartners().catch(() => []),
         ]);
@@ -299,8 +297,6 @@ export function PivotGeoMap({
           if (plansRes && "results" in plansRes && plansRes.results) {
             setPlans(plansRes.results);
           }
-          if (Array.isArray(pivosRes)) setPivotsTalhao(pivosRes);
-          if (Array.isArray(fieldsRes)) setFields(fieldsRes);
           if (Array.isArray(cropsRes)) setCrops(cropsRes);
           if (Array.isArray(partnersRes)) setPartners(partnersRes);
         }
@@ -310,11 +306,34 @@ export function PivotGeoMap({
         if (isMounted) setLoadingPlans(false);
       }
     }
-    loadPlans();
+    loadBaseData();
     return () => {
       isMounted = false;
     };
   }, []);
+
+  // Carrega Talhões Físicos e Subdivisões vigentes na data de referência (com geometria/KML e área da versão histórica)
+  useEffect(() => {
+    let isMounted = true;
+    async function loadVigenciaGeo() {
+      try {
+        const [pivosRes, fieldsRes] = await Promise.all([
+          api.getPivotsTalhao({ data_referencia: effectiveRefDate }).catch(() => []),
+          api.getFields({ data_referencia: effectiveRefDate }).catch(() => []),
+        ]);
+        if (isMounted) {
+          if (Array.isArray(pivosRes)) setPivotsTalhao(pivosRes);
+          if (Array.isArray(fieldsRes)) setFields(fieldsRes);
+        }
+      } catch (err) {
+        console.warn("Não foi possível carregar vigência geográfica dos talhões:", err);
+      }
+    }
+    loadVigenciaGeo();
+    return () => {
+      isMounted = false;
+    };
+  }, [effectiveRefDate]);
 
   // Gera os recursos GeoJSON para a data de referência (Hoje ou Viagem no Tempo):
   // - Exibe APENAS os talhões/pivôs do ciclo ativo na data de referência (`effectiveRefDate`).

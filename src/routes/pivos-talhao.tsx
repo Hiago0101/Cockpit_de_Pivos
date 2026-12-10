@@ -23,6 +23,8 @@ import {
   Scissors,
   Compass,
   Clock,
+  History,
+  Calendar,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -60,12 +62,20 @@ import {
   type Crop,
   type Variedade,
   type Ciclo,
+  type StatusVigenciaTalhao,
 } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 import { CultureShapeModal } from "@/components/planejamento/CultureShapeModal";
 import { KmlLinkField } from "@/components/common/KmlLinkField";
 import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
+import { TalhaoVigenciasModal } from "@/components/common/TalhaoVigenciasModal";
 import { parseKmlString, calculatePolygonAreaHa } from "@/lib/kml-parser";
+import {
+  computeStatusVigencia,
+  formatVigenciaResumo,
+  getTodayIso,
+  getVigenciaBadgeConfig,
+} from "@/lib/vigencia";
 
 export const Route = createFileRoute("/pivos-talhao")({
   head: () => ({
@@ -216,6 +226,9 @@ function PivosTalhaoPage() {
   const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
   const [selectedPivotFilters, setSelectedPivotFilters] = useState<string[]>([]);
   const [selectedCicloFilters, setSelectedCicloFilters] = useState<string[]>([]);
+  const [vigenciaFilter, setVigenciaFilter] = useState<StatusVigenciaTalhao | "TODOS">("VIGENTE");
+  const [vigenciaRefDate, setVigenciaRefDate] = useState("");
+  const [vigenciasModalItem, setVigenciasModalItem] = useState<PivotTalhao | null>(null);
 
   // Paginação
   const [currentPage, setCurrentPage] = useState(1);
@@ -246,6 +259,11 @@ function PivosTalhaoPage() {
   const [formCentroideLon, setFormCentroideLon] = useState<number | null>(null);
   const [formGeojsonGeometria, setFormGeojsonGeometria] = useState<any>(null);
   const [formKmlConteudo, setFormKmlConteudo] = useState("");
+  const [formDataInicioVigencia, setFormDataInicioVigencia] = useState("");
+  const [formDataFimVigencia, setFormDataFimVigencia] = useState("");
+  const [formModoVigencia, setFormModoVigencia] = useState<"corrigir" | "nova">("corrigir");
+  const [formNovaVigenciaInicio, setFormNovaVigenciaInicio] = useState(getTodayIso());
+  const [formNovaVigenciaMotivo, setFormNovaVigenciaMotivo] = useState("");
 
   // Modal de Sincronização com PIMS (Oracle UPNIVEL3)
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -280,13 +298,14 @@ function PivosTalhaoPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importTargetItemId = useRef<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (refDateOverride?: string) => {
     setIsLoading(true);
+    const refDate = refDateOverride !== undefined ? refDateOverride : vigenciaRefDate;
     try {
       const [farmsData, pivotsFisicosData, talhoesData, cropsData, variedadesData, ciclosData] = await Promise.all([
         api.getFarms(),
-        api.getFields(),
-        api.getPivotsTalhao(),
+        api.getFields(refDate ? { data_referencia: refDate } : undefined),
+        api.getPivotsTalhao(refDate ? { data_referencia: refDate } : undefined),
         api.getCrops().catch(() => []),
         api.getVariedades().catch(() => []),
         api.getCiclos().catch(() => []),
@@ -306,7 +325,7 @@ function PivosTalhaoPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [vigenciaRefDate]);
 
   // Download do arquivo KML do shape do talhão
   const handleDownloadKml = (item: PivotTalhao) => {
@@ -441,6 +460,11 @@ function PivosTalhaoPage() {
     setFormCentroideLon(null);
     setFormGeojsonGeometria(null);
     setFormKmlConteudo("");
+    setFormDataInicioVigencia("");
+    setFormDataFimVigencia("");
+    setFormModoVigencia("corrigir");
+    setFormNovaVigenciaInicio(getTodayIso());
+    setFormNovaVigenciaMotivo("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -460,6 +484,11 @@ function PivosTalhaoPage() {
     setFormCentroideLon(item.centroide_lon ?? null);
     setFormGeojsonGeometria(item.geojson_geometria ?? null);
     setFormKmlConteudo(item.kml_conteudo || "");
+    setFormDataInicioVigencia(item.data_inicio_vigencia || "");
+    setFormDataFimVigencia(item.data_fim_vigencia || "");
+    setFormModoVigencia("corrigir");
+    setFormNovaVigenciaInicio(getTodayIso());
+    setFormNovaVigenciaMotivo("");
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -480,6 +509,11 @@ function PivosTalhaoPage() {
     setFormCentroideLon(item.centroide_lon ?? null);
     setFormGeojsonGeometria(item.geojson_geometria ?? null);
     setFormKmlConteudo(item.kml_conteudo || "");
+    setFormDataInicioVigencia("");
+    setFormDataFimVigencia("");
+    setFormModoVigencia("corrigir");
+    setFormNovaVigenciaInicio(getTodayIso());
+    setFormNovaVigenciaMotivo("");
     setModalError(null);
     setIsModalOpen(true);
     toast.info(`Cópia de "${item.codigo}" carregada! Ajuste o código ou ciclo e salve para criar um novo talhão.`);
@@ -556,9 +590,28 @@ function PivosTalhaoPage() {
       }
 
       if (editingItem) {
+        if (formModoVigencia === "nova") {
+          if (!formNovaVigenciaInicio) {
+            setModalError("Informe a data de início para criar a nova vigência.");
+            setIsSubmitting(false);
+            return;
+          }
+          payload.criar_nova_vigencia = true;
+          payload.nova_vigencia_data_inicio = formNovaVigenciaInicio;
+          payload.nova_vigencia_motivo = formNovaVigenciaMotivo.trim() || "Alteração de área/KML";
+        } else if ((editingItem.vigencias_count ?? 1) <= 1) {
+          payload.data_inicio_vigencia = formDataInicioVigencia || null;
+          payload.data_fim_vigencia = formDataFimVigencia || null;
+        }
         await api.updatePivotTalhao(editingItem.id, payload);
-        toast.success(`Talhão "${cleanCodigo}" atualizado com sucesso!`);
+        toast.success(
+          formModoVigencia === "nova"
+            ? `Nova vigência do talhão "${cleanCodigo}" criada com sucesso!`
+            : `Talhão "${cleanCodigo}" atualizado com sucesso!`
+        );
       } else {
+        payload.data_inicio_vigencia = formDataInicioVigencia || null;
+        payload.data_fim_vigencia = formDataFimVigencia || null;
         await api.createPivotTalhao(payload);
         toast.success(`Talhão "${cleanCodigo}" cadastrado com sucesso!`);
       }
@@ -635,8 +688,34 @@ function PivosTalhaoPage() {
     }
   };
 
+  // Contagens por status de vigência
+  const vigenciaCounts = useMemo(() => {
+    const counts = { VIGENTE: 0, FUTURO: 0, ENCERRADO: 0, TODOS: items.length };
+    for (const it of items) {
+      const st = computeStatusVigencia(it, vigenciaRefDate || undefined);
+      counts[st] += 1;
+    }
+    return counts;
+  }, [items, vigenciaRefDate]);
+
+  // Detecta se houve alteração de Área ou KML durante edição
+  const hasVersionedEditChange = useMemo(() => {
+    if (!editingItem) return false;
+    const origArea = Number(editingItem.area_ha || 0);
+    const currArea = formAreaHa ? Number(formAreaHa) : 0;
+    const areaChanged = Math.abs(origArea - currArea) > 0.001;
+    const kmlChanged =
+      (editingItem.kml_nome || "") !== (formKmlNome || "") ||
+      JSON.stringify(editingItem.geojson_geometria || null) !==
+        JSON.stringify(formGeojsonGeometria || null);
+    return areaChanged || kmlChanged;
+  }, [editingItem, formAreaHa, formKmlNome, formGeojsonGeometria]);
+
   // Filtragem
   const filteredItems = items.filter((it) => {
+    if (!vigenciaRefDate && vigenciaFilter !== "TODOS") {
+      if (computeStatusVigencia(it) !== vigenciaFilter) return false;
+    }
     if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(it.fazenda)) {
       return false;
     }
@@ -680,8 +759,13 @@ function PivosTalhaoPage() {
         return it.pivo_fisico_codigo || pivotObj?.codigo || "";
       },
       area_ha: (it: PivotTalhao) => (it.area_ha != null ? Number(it.area_ha) : null),
+      vigencia: (it: PivotTalhao) => {
+        const st = computeStatusVigencia(it, vigenciaRefDate || undefined);
+        const rank = st === "VIGENTE" ? 0 : st === "FUTURO" ? 1 : 2;
+        return `${rank}_${it.data_inicio_vigencia || "0000-00-00"}`;
+      },
     }),
-    [farms, ciclos, physicalPivots]
+    [farms, ciclos, physicalPivots, vigenciaRefDate]
   );
 
   const {
@@ -808,7 +892,7 @@ function PivosTalhaoPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData()}
             disabled={isLoading}
             className="h-9 gap-1.5 text-xs font-medium cursor-pointer shadow-xs"
             title="Atualizar lista de talhões"
@@ -865,78 +949,148 @@ function PivosTalhaoPage() {
       )}
 
       {/* Barra de Busca e Filtros Padronizada */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pt-1">
-        <div className="flex flex-col gap-1.5 flex-1 max-w-md">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder="Buscar por código, descrição, talhão físico ou fazenda..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9 h-9 text-xs bg-background border-border/80"
-            />
+      <div className="flex flex-col gap-3 pt-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-1.5 flex-1 max-w-md">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="Buscar por código, descrição, talhão físico ou fazenda..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="pl-9 h-9 text-xs bg-background border-border/80"
+              />
+            </div>
+            <div className="text-xs font-medium text-muted-foreground pl-1">
+              Total de {filteredItems.length} talhão(ões) listado(s)
+              {vigenciaRefDate ? ` (vigentes em ${vigenciaRefDate.split("-").reverse().join("/")})` : ""}
+            </div>
           </div>
-          <div className="text-xs font-medium text-muted-foreground pl-1">
-            Total de {filteredItems.length} talhão(ões) listado(s)
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {farms.length > 0 && (
+              <div className="w-56 sm:w-64">
+                <SearchableFilterSelect
+                  label="Fazendas"
+                  allLabel="Todas as Fazendas"
+                  searchPlaceholder="Pesquisar fazenda por nome..."
+                  icon={<Building2 className="size-3.5 text-muted-foreground" />}
+                  options={farmOptions}
+                  selectedIds={selectedFarmFilters}
+                  onChange={(ids) => {
+                    setSelectedFarmFilters(ids);
+                    setSelectedPivotFilters([]);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
+            )}
+
+            {physicalPivotOptions.length > 0 && (
+              <div className="w-56 sm:w-64">
+                <SearchableFilterSelect
+                  label="Talhões Físicos"
+                  allLabel="Todos os Talhões Físicos"
+                  searchPlaceholder="Pesquisar talhão físico..."
+                  icon={<Grid3x3 className="size-3.5 text-muted-foreground" />}
+                  options={physicalPivotOptions}
+                  selectedIds={selectedPivotFilters}
+                  onChange={(ids) => {
+                    setSelectedPivotFilters(ids);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
+            )}
+
+            {cicloOptions.length > 0 && (
+              <div className="w-48 sm:w-56">
+                <SearchableFilterSelect
+                  label="Ciclos"
+                  allLabel="Todos os Ciclos"
+                  searchPlaceholder="Pesquisar ciclo..."
+                  icon={<Clock className="size-3.5 text-muted-foreground" />}
+                  options={cicloOptions}
+                  selectedIds={selectedCicloFilters}
+                  onChange={(ids) => {
+                    setSelectedCicloFilters(ids);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {farms.length > 0 && (
-            <div className="w-56 sm:w-64">
-              <SearchableFilterSelect
-                label="Fazendas"
-                allLabel="Todas as Fazendas"
-                searchPlaceholder="Pesquisar fazenda por nome..."
-                icon={<Building2 className="size-3.5 text-muted-foreground" />}
-                options={farmOptions}
-                selectedIds={selectedFarmFilters}
-                onChange={(ids) => {
-                  setSelectedFarmFilters(ids);
-                  setSelectedPivotFilters([]);
-                  setCurrentPage(1);
-                }}
-              />
-            </div>
-          )}
+        {/* Pílulas de Status de Vigência + Consulta por Data de Referência */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-muted-foreground mr-1">Vigência:</span>
+            {(
+              [
+                { key: "VIGENTE", label: "Vigentes", count: vigenciaCounts.VIGENTE },
+                { key: "FUTURO", label: "Futuros", count: vigenciaCounts.FUTURO },
+                { key: "ENCERRADO", label: "Encerrados", count: vigenciaCounts.ENCERRADO },
+                { key: "TODOS", label: "Todos", count: vigenciaCounts.TODOS },
+              ] as const
+            ).map((pill) => {
+              const active = !vigenciaRefDate && vigenciaFilter === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => {
+                    if (vigenciaRefDate) setVigenciaRefDate("");
+                    setVigenciaFilter(pill.key);
+                    setCurrentPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                      : "bg-background text-muted-foreground border-border/80 hover:text-foreground hover:bg-muted/60"
+                  }`}
+                >
+                  <span>{pill.label}</span>
+                  <span className={`text-[10px] px-1.5 rounded-full ${active ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-          {physicalPivotOptions.length > 0 && (
-            <div className="w-56 sm:w-64">
-              <SearchableFilterSelect
-                label="Talhões Físicos"
-                allLabel="Todos os Talhões Físicos"
-                searchPlaceholder="Pesquisar talhão físico..."
-                icon={<Grid3x3 className="size-3.5 text-muted-foreground" />}
-                options={physicalPivotOptions}
-                selectedIds={selectedPivotFilters}
-                onChange={(ids) => {
-                  setSelectedPivotFilters(ids);
+          <div className="flex items-center gap-1.5">
+            <Calendar className="size-3.5 text-muted-foreground" />
+            <span className="text-[11px] font-medium text-muted-foreground whitespace-nowrap">Na data:</span>
+            <Input
+              type="date"
+              value={vigenciaRefDate}
+              onChange={(e) => {
+                setVigenciaRefDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="h-7 w-36 text-[11px] bg-background px-2"
+              title="Consultar talhões e suas áreas/KML vigentes em uma data específica"
+            />
+            {vigenciaRefDate && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={() => {
+                  setVigenciaRefDate("");
                   setCurrentPage(1);
                 }}
-              />
-            </div>
-          )}
-
-          {cicloOptions.length > 0 && (
-            <div className="w-48 sm:w-56">
-              <SearchableFilterSelect
-                label="Ciclos"
-                allLabel="Todos os Ciclos"
-                searchPlaceholder="Pesquisar ciclo..."
-                icon={<Clock className="size-3.5 text-muted-foreground" />}
-                options={cicloOptions}
-                selectedIds={selectedCicloFilters}
-                onChange={(ids) => {
-                  setSelectedCicloFilters(ids);
-                  setCurrentPage(1);
-                }}
-              />
-            </div>
-          )}
+              >
+                Limpar
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1011,6 +1165,9 @@ function PivosTalhaoPage() {
                     </SortableTh>
                     <SortableTh columnKey="area_ha" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                       Área (ha)
+                    </SortableTh>
+                    <SortableTh columnKey="vigencia" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Vigência
                     </SortableTh>
                     <th className="px-6 py-3.5 text-right">Ações</th>
                   </tr>
@@ -1096,9 +1253,51 @@ function PivosTalhaoPage() {
                           </span>
                         </td>
 
+                        {/* Coluna Vigência */}
+                        <td className="px-6 py-4">
+                          {(() => {
+                            const stVig = computeStatusVigencia(item, vigenciaRefDate || undefined);
+                            const badgeVig = getVigenciaBadgeConfig(stVig);
+                            const vCount = item.vigencias_count ?? 1;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setVigenciasModalItem(item)}
+                                className="flex flex-col items-start gap-1 text-left group cursor-pointer"
+                                title="Clique para ver o histórico de vigências"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  <Badge variant="outline" className={`text-[10px] py-0 h-5 font-semibold gap-1 ${badgeVig.className}`}>
+                                    <span className={`size-1.5 rounded-full ${badgeVig.dotClassName}`} />
+                                    {badgeVig.label}
+                                  </Badge>
+                                  {vCount > 1 && (
+                                    <Badge variant="outline" className="text-[10px] py-0 h-5 bg-primary/5 text-primary border-primary/25 font-semibold">
+                                      {vCount} versões
+                                    </Badge>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-muted-foreground group-hover:text-foreground transition-colors">
+                                  {formatVigenciaResumo(item)}
+                                </span>
+                              </button>
+                            );
+                          })()}
+                        </td>
+
                         {/* Coluna Ações */}
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {/* Gerenciar Vigências */}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setVigenciasModalItem(item)}
+                              className="size-8 p-0 text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer"
+                              title="Vigências e Histórico de Versões"
+                            >
+                              <History className="size-4" />
+                            </Button>
                             {/* Baixar KML / Shape */}
                             <Button
                               variant="ghost"
@@ -1311,6 +1510,36 @@ function PivosTalhaoPage() {
                 />
               </div>
 
+              {/* Vigência (Início / Fim) — criação ou talhão com 1 versão */}
+              {(!editingItem || (editingItem.vigencias_count ?? 1) <= 1) && (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="pt_data_inicio_vigencia" className="text-xs font-semibold">
+                      Início da Vigência (Opcional)
+                    </Label>
+                    <Input
+                      id="pt_data_inicio_vigencia"
+                      type="date"
+                      value={formDataInicioVigencia}
+                      onChange={(e) => setFormDataInicioVigencia(e.target.value)}
+                      className="h-9 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="pt_data_fim_vigencia" className="text-xs font-semibold">
+                      Fim da Vigência (Opcional)
+                    </Label>
+                    <Input
+                      id="pt_data_fim_vigencia"
+                      type="date"
+                      value={formDataFimVigencia}
+                      onChange={(e) => setFormDataFimVigencia(e.target.value)}
+                      className="h-9 text-xs sm:text-sm"
+                    />
+                  </div>
+                </>
+              )}
+
               {/* Vínculo de Shape KML */}
               <div className="sm:col-span-2 pt-2 border-t border-border/60">
                 <KmlLinkField
@@ -1360,6 +1589,84 @@ function PivosTalhaoPage() {
                   </div>
                 )}
               </div>
+
+              {/* Opção de Versionamento ao alterar Área ou KML em edição */}
+              {editingItem && hasVersionedEditChange && (
+                <div className="sm:col-span-2 rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2.5">
+                  <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <History className="size-3.5 text-primary" />
+                    Área ou KML alterado — como deseja registrar esta mudança?
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-start gap-2 rounded-md border p-2.5 cursor-pointer text-xs transition-colors ${
+                        formModoVigencia === "corrigir"
+                          ? "border-primary bg-background shadow-2xs"
+                          : "border-border/70 bg-background/50 hover:bg-background"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="modo_vigencia_pt"
+                        checked={formModoVigencia === "corrigir"}
+                        onChange={() => setFormModoVigencia("corrigir")}
+                        className="mt-0.5 accent-primary"
+                      />
+                      <div>
+                        <p className="font-semibold text-foreground">Corrigir vigência atual</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Atualiza os dados da versão vigente sem criar novo período.
+                        </p>
+                      </div>
+                    </label>
+                    <label
+                      className={`flex items-start gap-2 rounded-md border p-2.5 cursor-pointer text-xs transition-colors ${
+                        formModoVigencia === "nova"
+                          ? "border-primary bg-background shadow-2xs"
+                          : "border-border/70 bg-background/50 hover:bg-background"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="modo_vigencia_pt"
+                        checked={formModoVigencia === "nova"}
+                        onChange={() => setFormModoVigencia("nova")}
+                        className="mt-0.5 accent-primary"
+                      />
+                      <div>
+                        <p className="font-semibold text-foreground">Criar nova vigência</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Preserva área/KML anteriores até o dia anterior e inicia nova versão.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {formModoVigencia === "nova" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold">Válido a partir de *</Label>
+                        <Input
+                          type="date"
+                          value={formNovaVigenciaInicio}
+                          onChange={(e) => setFormNovaVigenciaInicio(e.target.value)}
+                          required
+                          className="h-8 text-xs bg-background"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold">Motivo da mudança</Label>
+                        <Input
+                          value={formNovaVigenciaMotivo}
+                          onChange={(e) => setFormNovaVigenciaMotivo(e.target.value)}
+                          placeholder="Ex: Nova divisão / Ajuste de KML"
+                          className="h-8 text-xs bg-background"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <DialogFooter className="pt-2 gap-2 sm:justify-end">
@@ -1734,6 +2041,17 @@ function PivosTalhaoPage() {
           fazendaNome={kmlPreviewItem.fazendaNome}
         />
       )}
+
+      {/* MODAL: Histórico e Gestão de Vigências */}
+      <TalhaoVigenciasModal
+        open={Boolean(vigenciasModalItem)}
+        onClose={() => setVigenciasModalItem(null)}
+        tipo="pivo_talhao"
+        registro={vigenciasModalItem}
+        canEdit={canEdit("pivos_talhao") || canEdit("talhoes")}
+        canDelete={canDelete("pivos_talhao") || canDelete("talhoes")}
+        onChanged={() => loadData()}
+      />
     </div>
   );
 }

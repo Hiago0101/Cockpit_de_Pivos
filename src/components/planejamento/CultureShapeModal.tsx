@@ -157,6 +157,8 @@ export function CultureShapeModal({
   // Lista de partes com suas respectivas geometrias e culturas
   const [parts, setParts] = useState<CulturePartItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Data opcional de início de vigência para novas divisões / nova versão de shape
+  const [vigenciaInicioDivisao, setVigenciaInicioDivisao] = useState<string>("");
 
   const partsRef = useRef(parts);
   partsRef.current = parts;
@@ -2006,8 +2008,16 @@ export function CultureShapeModal({
           };
 
           if (targetPtId) {
+            if (vigenciaInicioDivisao) {
+              talhaoPayload.criar_nova_vigencia = true;
+              talhaoPayload.nova_vigencia_data_inicio = vigenciaInicioDivisao;
+              talhaoPayload.nova_vigencia_motivo = "Ajuste de divisão / shape no mapa";
+            }
             await api.updatePivotTalhao(targetPtId, talhaoPayload);
           } else {
+            if (vigenciaInicioDivisao) {
+              talhaoPayload.data_inicio_vigencia = vigenciaInicioDivisao;
+            }
             const created = await api.createPivotTalhao(talhaoPayload);
             targetPtId = created.id;
             currentFarmPts.push(created);
@@ -2695,12 +2705,26 @@ export function CultureShapeModal({
         </div>
 
         {/* Rodapé com Confirmação e Salvamento */}
-        <DialogFooter className="p-4 border-t border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
-          <div className="text-xs text-muted-foreground hidden sm:flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-primary" />
-            <span>
-              Ao confirmar, os novos talhões são gravados no cadastro com histórico e sincronizados com o Gantt e Mapa.
-            </span>
+        <DialogFooter className="p-4 border-t border-border bg-card/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 text-xs">
+              <label className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
+                Vigência a partir de (opcional):
+              </label>
+              <Input
+                type="date"
+                value={vigenciaInicioDivisao}
+                onChange={(e) => setVigenciaInicioDivisao(e.target.value)}
+                className="h-7 w-36 text-[11px] bg-background px-2"
+                title="Se informado, cria nova vigência preservando o shape anterior no histórico"
+              />
+            </div>
+            <div className="text-xs text-muted-foreground hidden lg:flex items-center gap-1.5">
+              <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+              <span>
+                Os talhões são sincronizados com o Gantt e Mapa.
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 ml-auto">

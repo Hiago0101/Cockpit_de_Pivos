@@ -17,6 +17,43 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.6.0",
+    data: "10/12/2026",
+    titulo: "Vigência e Histórico Temporal de Talhões Físicos e Subdivisões",
+    resumo:
+      "Controle completo do ciclo de vida dos talhões ao longo do tempo — criação, redimensionamento, alteração de KML, novas divisões e encerramento — refletindo com fidelidade no Planejamento, Cockpit e Mapa Georreferenciado.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Talhões",
+        titulo: "Histórico de vigências por Talhão Físico e Talhão (Subdivisão)",
+        descricao:
+          "Agora cada talhão possui controle de data de início e fim de vigência, além de linha do tempo de versões de área e KML. Ao editar área ou KML, é possível escolher entre corrigir a vigência atual ou criar uma nova vigência preservando a versão anterior até o dia anterior.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Talhões",
+        titulo: "Encerramento em cascata, reativação e consulta histórica na data",
+        descricao:
+          "Os cadastros de Talhão Físico e Talhão ganharam filtros rápidos de status (Vigentes, Futuros, Encerrados e Todos), consulta por data de referência, encerramento com opção de desativar subdivisões vinculadas na mesma data (alertando sobre planejamentos futuros) e reativação em novo período.",
+      },
+      {
+        categoria: "seguranca",
+        modulo: "Planejamento",
+        titulo: "Validação de vigência na criação de planejamentos",
+        descricao:
+          "A tela de Planejamento passa a exibir apenas talhões vigentes para o período da safra selecionada (mantendo visíveis os que já possuem histórico) e bloqueia a inclusão de novos plantios em datas fora da vigência do talhão ou subdivisão.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Cockpit & Mapa",
+        titulo: "Cronograma e viagem no tempo no Mapa alinhados à vigência",
+        descricao:
+          "No Cockpit, a opção 'Mostrar sem planejamento' exibe somente talhões vigentes na janela de meses selecionada. No Mapa Georreferenciado, ao viajar para datas passadas ou futuras, são exibidos automaticamente os polígonos, áreas e divisões vigentes naquela data.",
+      },
+    ],
+  },
+  {
     versao: "1.5.0",
     data: "10/12/2026",
     titulo: "Integrações Inteligentes: Merge, Regras Automáticas e Parâmetros Query",

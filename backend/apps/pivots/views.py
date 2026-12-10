@@ -5,8 +5,26 @@ from rest_framework.permissions import IsAuthenticated
 from apps.core.models import AuditLog
 from apps.core.audit import AuditedModelViewSetMixin, registrar_log
 from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove, is_user_admin
-from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao
-from .serializers import EmpresaSerializer, FazendaSerializer, TalhaoSerializer, PivoSerializer, PivoTalhaoSerializer
+from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao, TalhaoVigencia, PivoTalhaoVigencia
+from .serializers import (
+    EmpresaSerializer,
+    FazendaSerializer,
+    TalhaoSerializer,
+    PivoSerializer,
+    PivoTalhaoSerializer,
+    TalhaoVigenciaSerializer,
+    PivoTalhaoVigenciaSerializer,
+)
+from .vigencia import (
+    criar_nova_vigencia,
+    encerrar_vigencia,
+    garantir_vigencia_inicial,
+    parse_date_opt,
+    sincronizar_espelho_pai,
+    status_vigencia_obj,
+    talhao_vigente_na_data,
+    talhao_vigente_no_periodo,
+)
 
 class EmpresaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Empresas e Organizações Agrícolas."""
@@ -89,17 +107,242 @@ class FazendaViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+class _VigenciaViewSetMixin:
+    """Endpoints e filtros temporais compartilhados entre Talhão Físico e Talhão (Subdivisão)."""
+
+    vigencia_serializer_class = None
+    vigencia_model = None
+    vigencia_fk_name = ""
+    vigencia_permite_cascata = False
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        data_ref = (self.request.query_params.get("data_referencia") or "").strip() if self.request else ""
+        if data_ref:
+            ctx["data_referencia"] = data_ref
+        return ctx
+
+    def _aplicar_filtros_vigencia(self, qs):
+        data_ref = parse_date_opt(self.request.query_params.get("data_referencia"))
+        periodo_ini = parse_date_opt(self.request.query_params.get("periodo_inicio"))
+        periodo_fim = parse_date_opt(self.request.query_params.get("periodo_fim"))
+        status_vig = (self.request.query_params.get("status_vigencia") or "").strip().upper()
+
+        if not (data_ref or periodo_ini or periodo_fim or (status_vig and status_vig != "TODOS")):
+            return qs
+
+        matched_ids = []
+        for obj in qs:
+            if data_ref and not talhao_vigente_na_data(obj, data_ref):
+                continue
+            if (periodo_ini or periodo_fim) and not talhao_vigente_no_periodo(obj, periodo_ini, periodo_fim):
+                continue
+            if status_vig and status_vig != "TODOS":
+                if status_vigencia_obj(obj, hoje=data_ref) != status_vig:
+                    continue
+            matched_ids.append(obj.pk)
+        return qs.filter(pk__in=matched_ids)
+
+    @action(detail=True, methods=["get"], url_path="vigencias")
+    def vigencias(self, request, pk=None):
+        instance = self.get_object()
+        garantir_vigencia_inicial(instance, user=request.user)
+        qs = self.vigencia_model.objects.filter(**{self.vigencia_fk_name: instance}).select_related("criado_por").order_by("-data_inicio", "-criado_em")
+        return Response(self.vigencia_serializer_class(qs, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="nova-vigencia")
+    def nova_vigencia(self, request, pk=None):
+        instance = self.get_object()
+        data_inicio = request.data.get("data_inicio")
+        data_fim = request.data.get("data_fim")
+        motivo = (request.data.get("motivo_alteracao") or request.data.get("motivo") or "").strip()
+        payload = {}
+        for campo in (
+            "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
+            "pivo_fisico",
+        ):
+            if campo in request.data:
+                payload[campo] = request.data.get(campo)
+
+        try:
+            nova = criar_nova_vigencia(
+                instance,
+                data_inicio=data_inicio,
+                data_fim=data_fim,
+                payload=payload,
+                motivo=motivo,
+                user=request.user,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        registrar_log(
+            tabela=self.audit_tabela_nome,
+            entidade_id=str(instance.id),
+            acao="NOVA_VIGENCIA",
+            request=request,
+            entidade_nome=str(instance),
+            detalhes_extras={
+                "vigencia_id": str(nova.id),
+                "data_inicio": nova.data_inicio.isoformat() if nova.data_inicio else None,
+                "data_fim": nova.data_fim.isoformat() if nova.data_fim else None,
+                "area_ha": str(nova.area_ha),
+                "kml_nome": nova.kml_nome or "",
+                "motivo": nova.motivo_alteracao or "",
+            },
+        )
+        instance.refresh_from_db()
+        return Response(
+            {
+                "vigencia": self.vigencia_serializer_class(nova).data,
+                "registro": self.get_serializer(instance).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="encerrar-vigencia")
+    def encerrar_vigencia_action(self, request, pk=None):
+        instance = self.get_object()
+        data_fim = request.data.get("data_fim")
+        motivo = (request.data.get("motivo_alteracao") or request.data.get("motivo") or "").strip()
+        encerrar_sub = bool(request.data.get("encerrar_subdivisoes", True)) if self.vigencia_permite_cascata else False
+
+        try:
+            resumo = encerrar_vigencia(
+                instance,
+                data_fim=data_fim,
+                motivo=motivo,
+                encerrar_subdivisoes=encerrar_sub,
+                user=request.user,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        registrar_log(
+            tabela=self.audit_tabela_nome,
+            entidade_id=str(instance.id),
+            acao="ENCERRAR_VIGENCIA",
+            request=request,
+            entidade_nome=str(instance),
+            detalhes_extras={
+                "data_fim": resumo["data_fim"],
+                "motivo": motivo,
+                "subdivisoes_encerradas": resumo["subdivisoes_encerradas"],
+                "planos_futuros_count": resumo["planos_futuros_count"],
+            },
+        )
+        instance.refresh_from_db()
+        return Response({
+            "resumo": resumo,
+            "registro": self.get_serializer(instance).data,
+        })
+
+    @action(detail=True, methods=["post"], url_path="reativar-vigencia")
+    def reativar_vigencia_action(self, request, pk=None):
+        instance = self.get_object()
+        data_inicio = request.data.get("data_inicio")
+        motivo = (request.data.get("motivo_alteracao") or request.data.get("motivo") or "Reativação de vigência").strip()
+        payload = {}
+        for campo in (
+            "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
+            "pivo_fisico",
+        ):
+            if campo in request.data:
+                payload[campo] = request.data.get(campo)
+
+        try:
+            nova = criar_nova_vigencia(
+                instance,
+                data_inicio=data_inicio,
+                payload=payload,
+                motivo=motivo,
+                user=request.user,
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        registrar_log(
+            tabela=self.audit_tabela_nome,
+            entidade_id=str(instance.id),
+            acao="REATIVAR_VIGENCIA",
+            request=request,
+            entidade_nome=str(instance),
+            detalhes_extras={
+                "vigencia_id": str(nova.id),
+                "data_inicio": nova.data_inicio.isoformat() if nova.data_inicio else None,
+                "motivo": motivo,
+            },
+        )
+        instance.refresh_from_db()
+        return Response(
+            {
+                "vigencia": self.vigencia_serializer_class(nova).data,
+                "registro": self.get_serializer(instance).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["delete"], url_path=r"vigencias/(?P<vigencia_id>[^/.]+)")
+    def excluir_vigencia(self, request, pk=None, vigencia_id=None):
+        instance = self.get_object()
+        qs = self.vigencia_model.objects.filter(**{self.vigencia_fk_name: instance})
+        if qs.count() <= 1:
+            return Response(
+                {"detail": "Não é possível excluir a única vigência do cadastro. Para desativar, utilize a opção 'Encerrar Vigência'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        vig = qs.filter(id=vigencia_id).first()
+        if not vig:
+            return Response({"detail": "Vigência não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+        info_removida = {
+            "vigencia_id": str(vig.id),
+            "data_inicio": vig.data_inicio.isoformat() if vig.data_inicio else None,
+            "data_fim": vig.data_fim.isoformat() if vig.data_fim else None,
+            "area_ha": str(vig.area_ha),
+        }
+        vig.delete()
+        sincronizar_espelho_pai(instance)
+
+        registrar_log(
+            tabela=self.audit_tabela_nome,
+            entidade_id=str(instance.id),
+            acao="EXCLUIR_VIGENCIA",
+            request=request,
+            entidade_nome=str(instance),
+            detalhes_extras=info_removida,
+        )
+        instance.refresh_from_db()
+        return Response({"registro": self.get_serializer(instance).data})
+
+
+class TalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Talhões vinculados às Fazendas."""
-    queryset = Talhao.objects.select_related("fazenda").all()
+    queryset = Talhao.objects.select_related("fazenda").prefetch_related("vigencias").all()
     serializer_class = TalhaoSerializer
+    vigencia_serializer_class = TalhaoVigenciaSerializer
+    vigencia_model = TalhaoVigencia
+    vigencia_fk_name = "talhao"
+    vigencia_permite_cascata = True
     filterset_fields = ["fazenda"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial"]
     audit_tabela_nome = "Talhao"
     permission_module = "talhoes"
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
+        if self.action in ["list", "retrieve", "vigencias"]:
             return [IsAuthenticated()]
         return [IsAdminOrManager()]
 
@@ -113,7 +356,7 @@ class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             profile = getattr(user, "profile", None)
             if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
-        return qs
+        return self._aplicar_filtros_vigencia(qs)
 
     def destroy(self, request, *args, **kwargs):
         from django.db.models import ProtectedError
@@ -138,17 +381,21 @@ class TalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-class PivoTalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+class PivoTalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewsets.ModelViewSet):
     """Gestão de Pivôs Talhões (subdivisões agronômicas) vinculados às Fazendas e Ciclos."""
-    queryset = PivoTalhao.objects.select_related("fazenda", "pivo_fisico", "ciclo").all()
+    queryset = PivoTalhao.objects.select_related("fazenda", "pivo_fisico", "ciclo").prefetch_related("vigencias").all()
     serializer_class = PivoTalhaoSerializer
+    vigencia_serializer_class = PivoTalhaoVigenciaSerializer
+    vigencia_model = PivoTalhaoVigencia
+    vigencia_fk_name = "pivo_talhao"
+    vigencia_permite_cascata = False
     filterset_fields = ["fazenda", "pivo_fisico", "ciclo"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial", "id_externo", "id_externo_fisico"]
     audit_tabela_nome = "PivoTalhao"
     permission_module = "pivos_talhao"
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve"]:
+        if self.action in ["list", "retrieve", "vigencias"]:
             return [IsAuthenticated()]
         return [IsAdminOrManager()]
 
@@ -168,7 +415,7 @@ class PivoTalhaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
             profile = getattr(user, "profile", None)
             if profile and profile.fazendas.exists():
                 qs = qs.filter(fazenda__in=profile.fazendas.all())
-        return qs
+        return self._aplicar_filtros_vigencia(qs)
 
     def destroy(self, request, *args, **kwargs):
         from django.db.models import ProtectedError
