@@ -1,5 +1,6 @@
 import uuid
 from decimal import Decimal
+from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 
@@ -71,6 +72,8 @@ class Talhao(models.Model):
     centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     kml_conteudo = models.TextField(blank=True, default="", help_text="Conteúdo do arquivo KML")
+    data_inicio_vigencia = models.DateField(null=True, blank=True, help_text="Início da vigência operacional do talhão físico (vazio = desde sempre)")
+    data_fim_vigencia = models.DateField(null=True, blank=True, help_text="Fim da vigência / desativação do talhão físico (vazio = vigente)")
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -129,6 +132,8 @@ class PivoTalhao(models.Model):
     centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     kml_conteudo = models.TextField(blank=True, default="", help_text="Conteúdo do arquivo KML")
+    data_inicio_vigencia = models.DateField(null=True, blank=True, help_text="Início da vigência operacional da subdivisão (vazio = desde sempre)")
+    data_fim_vigencia = models.DateField(null=True, blank=True, help_text="Fim da vigência / desativação da subdivisão (vazio = vigente)")
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
@@ -227,3 +232,91 @@ class Pivo(models.Model):
 
     def __str__(self):
         return f"{self.codigo} - {self.nome} ({self.fazenda.nome})"
+
+
+class TalhaoVigencia(models.Model):
+    """Histórico temporal (SCD Type 2) de área, KML e vigência de um Talhão Físico."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    talhao = models.ForeignKey(
+        Talhao,
+        on_delete=models.CASCADE,
+        related_name="vigencias",
+        help_text="Talhão físico ao qual esta vigência pertence",
+    )
+    data_inicio = models.DateField(null=True, blank=True, help_text="Data de início desta versão (vazio = desde sempre)")
+    data_fim = models.DateField(null=True, blank=True, help_text="Data de fim desta versão (vazio = vigente atualmente)")
+    area_ha = models.DecimalField(max_digits=10, decimal_places=2, default=0.0, blank=True)
+    kml_nome = models.CharField(max_length=255, blank=True, default="")
+    geojson_geometria = models.JSONField(null=True, blank=True)
+    area_kml_ha = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    kml_conteudo = models.TextField(blank=True, default="")
+    motivo_alteracao = models.CharField(max_length=255, blank=True, default="")
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="talhao_vigencias_criadas",
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-data_inicio", "-criado_em"]
+        verbose_name = "Vigência de Talhão Físico"
+        verbose_name_plural = "Vigências de Talhões Físicos"
+
+    def __str__(self):
+        ini = self.data_inicio.strftime("%d/%m/%Y") if self.data_inicio else "Início"
+        fim = self.data_fim.strftime("%d/%m/%Y") if self.data_fim else "Atual"
+        return f"{self.talhao.codigo} ({ini} → {fim})"
+
+
+class PivoTalhaoVigencia(models.Model):
+    """Histórico temporal (SCD Type 2) de área, KML e vínculo físico de um Talhão / Subdivisão."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    pivo_talhao = models.ForeignKey(
+        PivoTalhao,
+        on_delete=models.CASCADE,
+        related_name="vigencias",
+        help_text="Subdivisão (Pivô Talhão) à qual esta vigência pertence",
+    )
+    pivo_fisico = models.ForeignKey(
+        Talhao,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="subdivisoes_vigencias",
+        help_text="Talhão físico pai nesta vigência",
+    )
+    data_inicio = models.DateField(null=True, blank=True, help_text="Data de início desta versão (vazio = desde sempre)")
+    data_fim = models.DateField(null=True, blank=True, help_text="Data de fim desta versão (vazio = vigente atualmente)")
+    area_ha = models.DecimalField(max_digits=10, decimal_places=2, default=0.0, blank=True)
+    kml_nome = models.CharField(max_length=255, blank=True, default="")
+    geojson_geometria = models.JSONField(null=True, blank=True)
+    area_kml_ha = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    centroide_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    centroide_lon = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    kml_conteudo = models.TextField(blank=True, default="")
+    motivo_alteracao = models.CharField(max_length=255, blank=True, default="")
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pivo_talhao_vigencias_criadas",
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-data_inicio", "-criado_em"]
+        verbose_name = "Vigência de Talhão"
+        verbose_name_plural = "Vigências de Talhões"
+
+    def __str__(self):
+        ini = self.data_inicio.strftime("%d/%m/%Y") if self.data_inicio else "Início"
+        fim = self.data_fim.strftime("%d/%m/%Y") if self.data_fim else "Atual"
+        return f"{self.pivo_talhao.codigo} ({ini} → {fim})"

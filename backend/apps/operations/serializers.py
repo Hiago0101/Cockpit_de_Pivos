@@ -554,7 +554,20 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
                 "talhao": "O pivô e o talhão associados devem pertencer à mesma fazenda."
             })
 
-        # 5. Área planejada pode variar entre safras no PIMS (o alerta visual permanece no frontend sem bloquear o salvamento)
+        # 5. Validação de vigência temporal do Talhão Físico / Subdivisão na data de plantio
+        status_alvo = attrs.get("status") if "status" in attrs else (self.instance.status if self.instance else "PLANEJADO")
+        if status_alvo != "CANCELADO" and data_plantio:
+            checar_vigencia = (
+                self.instance is None
+                or ("data_plantio" in attrs and attrs.get("data_plantio") != self.instance.data_plantio)
+                or ("talhao" in attrs and attrs.get("talhao") != self.instance.talhao)
+                or ("pivo_talhao" in attrs and attrs.get("pivo_talhao") != self.instance.pivo_talhao)
+            )
+            if checar_vigencia:
+                from apps.pivots.vigencia import validar_vigencia_para_planejamento
+                erros_vig = validar_vigencia_para_planejamento(talhao, pivo_talhao, data_plantio)
+                if erros_vig:
+                    raise serializers.ValidationError(erros_vig)
 
         # 6. Validação de transição de status usando serviço compartilhado
         user = self.context.get("request").user if self.context.get("request") else None
@@ -566,6 +579,17 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
         validar_sobreposicao_plano(attrs, instance=self.instance, user=user)
 
         return attrs
+
+    def create(self, validated_data):
+        if not validated_data.get("geojson_snapshot"):
+            alvo = validated_data.get("pivo_talhao") or validated_data.get("talhao")
+            data_ref = validated_data.get("data_plantio_real") or validated_data.get("data_plantio")
+            if alvo is not None:
+                from apps.pivots.vigencia import projetar_campos_na_data
+                proj = projetar_campos_na_data(alvo, data_ref)
+                if proj.get("geojson_geometria"):
+                    validated_data["geojson_snapshot"] = proj["geojson_geometria"]
+        return super().create(validated_data)
 
 class RegistroIrrigacaoSerializer(serializers.ModelSerializer):
     pivo_codigo = serializers.ReadOnlyField(source="pivo.codigo")

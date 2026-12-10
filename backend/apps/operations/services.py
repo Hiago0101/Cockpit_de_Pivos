@@ -281,6 +281,14 @@ def calcular_cronograma_disponibilidade(qs_planos) -> dict:
             "pivo_fisico_codigo": pivo_fisico_codigo,
             "talhao_id": talhao_id_resolved,
             "talhao_codigo": talhao_codigo_resolved,
+            "talhao_data_inicio_vigencia": (
+                str(p.pivo_talhao.data_inicio_vigencia) if (p.pivo_talhao and p.pivo_talhao.data_inicio_vigencia)
+                else (str(p.talhao.data_inicio_vigencia) if (p.talhao and p.talhao.data_inicio_vigencia) else None)
+            ),
+            "talhao_data_fim_vigencia": (
+                str(p.pivo_talhao.data_fim_vigencia) if (p.pivo_talhao and p.pivo_talhao.data_fim_vigencia)
+                else (str(p.talhao.data_fim_vigencia) if (p.talhao and p.talhao.data_fim_vigencia) else None)
+            ),
             "pivo_id": str(p.pivo_id) if p.pivo_id else None,
             "pivo_codigo": p.pivo.codigo if p.pivo else "",
             "pivo_nome": p.pivo.nome if p.pivo else "",

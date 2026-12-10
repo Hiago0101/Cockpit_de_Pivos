@@ -79,6 +79,14 @@ import {
   Lock,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  computeStatusVigencia,
+  formatIsoDateBr,
+  formatVigenciaResumo,
+  getVigenciaBadgeConfig,
+  isVigenteNaData,
+  isVigenteNoPeriodo,
+} from "@/lib/vigencia";
 
 export function BatchPivotPlanningView() {
   const { isAdmin, canCreate, canEdit, canDelete } = usePermissions();
@@ -557,9 +565,31 @@ export function BatchPivotPlanningView() {
     return map;
   }, [allHistoricalPlans, safraFilters, pivotsTalhao, fields]);
 
-  // Filtra talhões físicos por fazenda selecionada e termo de busca, ordenando por FAZENDA e não por pivô
+  // Período consolidado das safras selecionadas (para filtrar talhões vigentes na safra)
+  const selectedSafraPeriod = useMemo(() => {
+    const selected = seasons.filter((s) => safraFilters.includes(s.id));
+    const starts = selected.map((s) => s.data_inicio).filter((d): d is string => Boolean(d)).sort();
+    const ends = selected.map((s) => s.data_fim).filter((d): d is string => Boolean(d)).sort();
+    return {
+      inicio: starts[0] || null,
+      fim: ends[ends.length - 1] || null,
+    };
+  }, [seasons, safraFilters]);
+
+  // Filtra talhões físicos por vigência na safra, fazenda selecionada e termo de busca, ordenando por FAZENDA
   const filteredFields = useMemo(() => {
     const list = fields.filter((f) => {
+      const hasPlansInSafra = rawSafraPlansByField.has(f.id);
+      // Exibe talhões vigentes no período da safra selecionada (e preserva qualquer talhão que já possua planejamento na safra)
+      if (!hasPlansInSafra) {
+        if (selectedSafraPeriod.inicio || selectedSafraPeriod.fim) {
+          if (!isVigenteNoPeriodo(f, selectedSafraPeriod.inicio, selectedSafraPeriod.fim)) {
+            return false;
+          }
+        } else if (computeStatusVigencia(f) === "ENCERRADO") {
+          return false;
+        }
+      }
       if (fazendaFilters.length > 0 && !fazendaFilters.includes(f.fazenda)) {
         return false;
       }
@@ -582,7 +612,7 @@ export function BatchPivotPlanningView() {
       if (farmComp !== 0) return farmComp;
       return a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: "base" });
     });
-  }, [fields, fazendaFilters, searchTerm, farms, statusFilters, plansByField]);
+  }, [fields, fazendaFilters, searchTerm, farms, statusFilters, plansByField, rawSafraPlansByField, selectedSafraPeriod]);
 
   // KPIs
   const totalPhysicalAreaHa = filteredFields.reduce(
@@ -685,6 +715,26 @@ export function BatchPivotPlanningView() {
     if (!formAreaHa || Number(formAreaHa) <= 0) {
       toast.error("Informe uma área planejada válida maior que zero.");
       return;
+    }
+
+    // Validação preventiva de vigência na data de plantio (também aplicada no backend)
+    if (formDataPlantio && formStatus !== "CANCELADO") {
+      if (!isVigenteNaData(field, formDataPlantio)) {
+        toast.error(
+          `O talhão físico "${field.codigo}" não está vigente em ${formatIsoDateBr(formDataPlantio)} (${formatVigenciaResumo(field)}).`
+        );
+        return;
+      }
+      const chosenPt =
+        formPivoTalhaoId && formPivoTalhaoId !== "__FISICO__"
+          ? pivotsTalhao.find((pt) => pt.id === formPivoTalhaoId)
+          : null;
+      if (chosenPt && !isVigenteNaData(chosenPt, formDataPlantio)) {
+        toast.error(
+          `O talhão "${chosenPt.codigo}" não está vigente em ${formatIsoDateBr(formDataPlantio)} (${formatVigenciaResumo(chosenPt)}).`
+        );
+        return;
+      }
     }
 
     setFormSubmitting(true);
@@ -923,6 +973,24 @@ export function BatchPivotPlanningView() {
       if (d.dataColheita < d.dataPlantio) {
         toast.error(`A data de colheita não pode ser anterior ao plantio na linha ${i + 1}.`);
         return;
+      }
+      if (d.status !== "CANCELADO") {
+        if (!isVigenteNaData(field, d.dataPlantio)) {
+          toast.error(
+            `Linha ${i + 1}: o talhão físico "${field.codigo}" não está vigente na data de plantio ${formatIsoDateBr(d.dataPlantio)} (${formatVigenciaResumo(field)}).`
+          );
+          return;
+        }
+        const ptDraft =
+          d.pivoTalhaoId && d.pivoTalhaoId !== "__FISICO__"
+            ? pivotsTalhao.find((pt) => pt.id === d.pivoTalhaoId)
+            : null;
+        if (ptDraft && !isVigenteNaData(ptDraft, d.dataPlantio)) {
+          toast.error(
+            `Linha ${i + 1}: o talhão "${ptDraft.codigo}" não está vigente na data de plantio ${formatIsoDateBr(d.dataPlantio)} (${formatVigenciaResumo(ptDraft)}).`
+          );
+          return;
+        }
       }
     }
 
@@ -1360,6 +1428,20 @@ export function BatchPivotPlanningView() {
                             {farmObj.nome}
                           </Badge>
                         )}
+                        {(field.data_inicio_vigencia || field.data_fim_vigencia) && (() => {
+                          const stVig = computeStatusVigencia(field);
+                          const badgeVig = getVigenciaBadgeConfig(stVig);
+                          return (
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] py-0 font-semibold gap-1 ${badgeVig.className}`}
+                              title={`Vigência do talhão físico: ${formatVigenciaResumo(field)}`}
+                            >
+                              <span className={`size-1.5 rounded-full ${badgeVig.dotClassName}`} />
+                              {formatVigenciaResumo(field)}
+                            </Badge>
+                          );
+                        })()}
                       </div>
 
                       <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-2">
@@ -1438,9 +1520,16 @@ export function BatchPivotPlanningView() {
                         <div className="space-y-3">
                           {fieldDrafts.map((draft, idx) => {
                             const sameFieldPts = pivotsTalhao
-                              .filter(
-                                (pt) => pt.fazenda === field.fazenda && pt.pivo_fisico === field.id
-                              )
+                              .filter((pt) => {
+                                if (pt.fazenda !== field.fazenda || pt.pivo_fisico !== field.id) {
+                                  return false;
+                                }
+                                if (draft.pivoTalhaoId === pt.id) return true;
+                                if (selectedSafraPeriod.inicio || selectedSafraPeriod.fim) {
+                                  return isVigenteNoPeriodo(pt, selectedSafraPeriod.inicio, selectedSafraPeriod.fim);
+                                }
+                                return computeStatusVigencia(pt) !== "ENCERRADO";
+                              })
                               .sort((a, b) =>
                                 (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", {
                                   numeric: true,

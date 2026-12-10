@@ -15,6 +15,7 @@ import {
 } from "@/services/api";
 import { PlanDetailModal } from "./PlanDetailModal";
 import { PlanFormModal } from "./PlanFormModal";
+import { isVigenteNoPeriodo, formatIsoDateBr } from "@/lib/vigencia";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import {
   HierarchicalFieldFilterSelect,
@@ -922,6 +923,8 @@ export function PivotPlanningGantt({
         pivo_fisico_codigo?: string;
         status_operacional?: string | undefined;
         hasVisibleEvent: boolean;
+        data_inicio_vigencia?: string | null;
+        data_fim_vigencia?: string | null;
       }
     >();
 
@@ -1029,6 +1032,14 @@ export function PivotPlanningGantt({
           pivo_fisico_id: parentPivoFisicoId ? String(parentPivoFisicoId) : null,
           pivo_fisico_codigo: parentPivoFisicoCodigo,
           hasVisibleEvent: isVisibleInCurrentMonths,
+          data_inicio_vigencia:
+            viewMode === "fisico"
+              ? physFieldObj?.data_inicio_vigencia ?? evt.talhao_data_inicio_vigencia ?? null
+              : firstPt?.data_inicio_vigencia ?? physFieldObj?.data_inicio_vigencia ?? evt.talhao_data_inicio_vigencia ?? null,
+          data_fim_vigencia:
+            viewMode === "fisico"
+              ? physFieldObj?.data_fim_vigencia ?? evt.talhao_data_fim_vigencia ?? null
+              : firstPt?.data_fim_vigencia ?? physFieldObj?.data_fim_vigencia ?? evt.talhao_data_fim_vigencia ?? null,
         });
       } else {
         const existing = unitMap.get(key)!;
@@ -1054,14 +1065,19 @@ export function PivotPlanningGantt({
       }
     }
 
-    // Quando "Mostrar sem planejamento" estiver ativo, inclui também talhões cadastrados sem eventos nos meses visíveis
+    // Quando "Mostrar sem planejamento" estiver ativo, inclui apenas talhões vigentes na janela visível
     if (showUnplanned) {
+      const toLocalIso = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const windowStartIso = toLocalIso(windowStart);
+      const windowEndIso = toLocalIso(windowEnd);
       const farmNameById = new Map(farms.map((f) => [String(f.id), f.nome]));
       const fieldCodeById = new Map(fields.map((f) => [String(f.id), f.codigo]));
       const coveredPhysicalKeys = new Set<string>();
 
       if (viewMode === "logico") {
         for (const pt of pivotsTalhao) {
+          if (!isVigenteNoPeriodo(pt, windowStartIso, windowEndIso)) continue;
           const fazendaId = String(pt.fazenda || "");
           const codigo = (pt.codigo || "").trim().toUpperCase();
           if (!fazendaId || !codigo) continue;
@@ -1091,12 +1107,15 @@ export function PivotPlanningGantt({
               pivo_fisico_id: pt.pivo_fisico ? String(pt.pivo_fisico) : null,
               pivo_fisico_codigo: pfCode,
               hasVisibleEvent: false,
+              data_inicio_vigencia: pt.data_inicio_vigencia ?? null,
+              data_fim_vigencia: pt.data_fim_vigencia ?? null,
             });
           }
         }
       }
 
       for (const fl of fields) {
+        if (!isVigenteNoPeriodo(fl, windowStartIso, windowEndIso)) continue;
         const fazendaId = String(fl.fazenda || "");
         const codigo = (fl.codigo || "").trim().toUpperCase();
         if (!fazendaId || !codigo) continue;
@@ -1115,6 +1134,8 @@ export function PivotPlanningGantt({
           pivo_fisico_id: String(fl.id),
           pivo_fisico_codigo: codigo,
           hasVisibleEvent: false,
+          data_inicio_vigencia: fl.data_inicio_vigencia ?? null,
+          data_fim_vigencia: fl.data_fim_vigencia ?? null,
         });
       }
     }
@@ -2603,6 +2624,26 @@ export function PivotPlanningGantt({
                                       {areaLabel}
                                     </span>
                                   </div>
+                                  {(unit.data_fim_vigencia || unit.data_inicio_vigencia) && (
+                                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                      {unit.data_fim_vigencia && (
+                                        <span
+                                          className="inline-flex items-center rounded px-1.5 py-0 text-[9px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/25"
+                                          title={`Vigência encerrada em ${formatIsoDateBr(unit.data_fim_vigencia)}`}
+                                        >
+                                          Até {formatIsoDateBr(unit.data_fim_vigencia)}
+                                        </span>
+                                      )}
+                                      {unit.data_inicio_vigencia && (
+                                        <span
+                                          className="inline-flex items-center rounded px-1.5 py-0 text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/25"
+                                          title={`Vigente a partir de ${formatIsoDateBr(unit.data_inicio_vigencia)}`}
+                                        >
+                                          Desde {formatIsoDateBr(unit.data_inicio_vigencia)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
 
                                 {/* Pista do Gantt (Linha do Tempo) */}

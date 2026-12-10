@@ -1,5 +1,13 @@
 from rest_framework import serializers
-from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao
+from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao, TalhaoVigencia, PivoTalhaoVigencia
+from .vigencia import (
+    criar_nova_vigencia,
+    garantir_vigencia_inicial,
+    parse_date_opt,
+    projetar_campos_na_data,
+    sincronizar_vigencia_atual_com_pai,
+    status_vigencia_obj,
+)
 
 class EmpresaSerializer(serializers.ModelSerializer):
     fazendas_count = serializers.IntegerField(source="fazendas.count", read_only=True)
@@ -138,9 +146,82 @@ class FazendaSerializer(serializers.ModelSerializer):
 
         return attrs
 
+class TalhaoVigenciaSerializer(serializers.ModelSerializer):
+    criado_por_nome = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TalhaoVigencia
+        fields = [
+            "id",
+            "talhao",
+            "data_inicio",
+            "data_fim",
+            "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
+            "motivo_alteracao",
+            "criado_por",
+            "criado_por_nome",
+            "criado_em",
+            "atualizado_em",
+        ]
+        read_only_fields = ["id", "talhao", "criado_por", "criado_por_nome", "criado_em", "atualizado_em"]
+
+    def get_criado_por_nome(self, obj):
+        if obj.criado_por:
+            return (obj.criado_por.get_full_name() or obj.criado_por.username).strip()
+        return ""
+
+
+class PivoTalhaoVigenciaSerializer(serializers.ModelSerializer):
+    criado_por_nome = serializers.SerializerMethodField()
+    pivo_fisico_codigo = serializers.ReadOnlyField(source="pivo_fisico.codigo")
+
+    class Meta:
+        model = PivoTalhaoVigencia
+        fields = [
+            "id",
+            "pivo_talhao",
+            "pivo_fisico",
+            "pivo_fisico_codigo",
+            "data_inicio",
+            "data_fim",
+            "area_ha",
+            "kml_nome",
+            "geojson_geometria",
+            "area_kml_ha",
+            "centroide_lat",
+            "centroide_lon",
+            "kml_conteudo",
+            "motivo_alteracao",
+            "criado_por",
+            "criado_por_nome",
+            "criado_em",
+            "atualizado_em",
+        ]
+        read_only_fields = ["id", "pivo_talhao", "pivo_fisico_codigo", "criado_por", "criado_por_nome", "criado_em", "atualizado_em"]
+
+    def get_criado_por_nome(self, obj):
+        if obj.criado_por:
+            return (obj.criado_por.get_full_name() or obj.criado_por.username).strip()
+        return ""
+
+
 class TalhaoSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
     fazenda_filial = serializers.ReadOnlyField(source="fazenda.filial")
+    status_vigencia = serializers.SerializerMethodField()
+    vigencias_count = serializers.SerializerMethodField()
+    vigencia_ativa_id = serializers.SerializerMethodField()
+    vigencia_data_inicio = serializers.SerializerMethodField()
+    vigencia_data_fim = serializers.SerializerMethodField()
+    criar_nova_vigencia = serializers.BooleanField(write_only=True, required=False, default=False)
+    nova_vigencia_data_inicio = serializers.DateField(write_only=True, required=False, allow_null=True)
+    nova_vigencia_motivo = serializers.CharField(write_only=True, required=False, allow_blank=True, default="")
 
     class Meta:
         model = Talhao
@@ -160,6 +241,16 @@ class TalhaoSerializer(serializers.ModelSerializer):
             "centroide_lat",
             "centroide_lon",
             "kml_conteudo",
+            "data_inicio_vigencia",
+            "data_fim_vigencia",
+            "status_vigencia",
+            "vigencias_count",
+            "vigencia_ativa_id",
+            "vigencia_data_inicio",
+            "vigencia_data_fim",
+            "criar_nova_vigencia",
+            "nova_vigencia_data_inicio",
+            "nova_vigencia_motivo",
             "ativo",
             "criado_em",
             "atualizado_em",
@@ -175,7 +266,47 @@ class TalhaoSerializer(serializers.ModelSerializer):
             "centroide_lat": {"required": False, "allow_null": True},
             "centroide_lon": {"required": False, "allow_null": True},
             "kml_conteudo": {"required": False, "allow_blank": True},
+            "data_inicio_vigencia": {"required": False, "allow_null": True},
+            "data_fim_vigencia": {"required": False, "allow_null": True},
         }
+
+    def _get_data_ref(self):
+        return parse_date_opt(self.context.get("data_referencia"))
+
+    def get_status_vigencia(self, obj):
+        return status_vigencia_obj(obj, hoje=self._get_data_ref())
+
+    def get_vigencias_count(self, obj):
+        cache = getattr(obj, "_prefetched_objects_cache", None)
+        if isinstance(cache, dict) and "vigencias" in cache:
+            return len(cache["vigencias"])
+        return obj.vigencias.count()
+
+    def get_vigencia_ativa_id(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_ativa_id"]
+
+    def get_vigencia_data_inicio(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_data_inicio"]
+
+    def get_vigencia_data_fim(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_data_fim"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data_ref = self._get_data_ref()
+        if data_ref is not None:
+            proj = projetar_campos_na_data(instance, data_ref)
+            data["area_ha"] = str(proj["area_ha"]) if proj["area_ha"] is not None else "0.00"
+            data["kml_nome"] = proj["kml_nome"]
+            data["geojson_geometria"] = proj["geojson_geometria"]
+            data["area_kml_ha"] = str(proj["area_kml_ha"]) if proj["area_kml_ha"] is not None else None
+            data["centroide_lat"] = str(proj["centroide_lat"]) if proj["centroide_lat"] is not None else None
+            data["centroide_lon"] = str(proj["centroide_lon"]) if proj["centroide_lon"] is not None else None
+            data["kml_conteudo"] = proj["kml_conteudo"]
+            data["vigencia_ativa_id"] = proj["vigencia_ativa_id"]
+            data["vigencia_data_inicio"] = proj["vigencia_data_inicio"]
+            data["vigencia_data_fim"] = proj["vigencia_data_fim"]
+        return data
 
     def validate(self, attrs):
         # 1. Fazenda validation
@@ -221,7 +352,73 @@ class TalhaoSerializer(serializers.ModelSerializer):
         if id_externo is not None:
             attrs["id_externo"] = str(id_externo).strip()
 
+        # 5. Vigência: validação cronológica
+        d_ini = attrs.get("data_inicio_vigencia") if "data_inicio_vigencia" in attrs else getattr(self.instance, "data_inicio_vigencia", None)
+        d_fim = attrs.get("data_fim_vigencia") if "data_fim_vigencia" in attrs else getattr(self.instance, "data_fim_vigencia", None)
+        if d_ini and d_fim and d_fim < d_ini:
+            raise serializers.ValidationError({
+                "data_fim_vigencia": "A data de fim da vigência não pode ser anterior à data de início."
+            })
+
+        if attrs.get("criar_nova_vigencia") and not attrs.get("nova_vigencia_data_inicio"):
+            raise serializers.ValidationError({
+                "nova_vigencia_data_inicio": "Informe a data de início para criar a nova vigência."
+            })
+
         return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("criar_nova_vigencia", None)
+        validated_data.pop("nova_vigencia_data_inicio", None)
+        motivo = validated_data.pop("nova_vigencia_motivo", "") or "Vigência inicial"
+        req = self.context.get("request")
+        user = req.user if req else None
+        instance = super().create(validated_data)
+        garantir_vigencia_inicial(instance, user=user, motivo=motivo)
+        return instance
+
+    def update(self, instance, validated_data):
+        criar_nova = validated_data.pop("criar_nova_vigencia", False)
+        nova_ini = validated_data.pop("nova_vigencia_data_inicio", None)
+        nova_motivo = validated_data.pop("nova_vigencia_motivo", "") or ""
+        req = self.context.get("request")
+        user = req.user if req else None
+
+        if criar_nova and nova_ini:
+            version_keys = (
+                "area_ha",
+                "kml_nome",
+                "geojson_geometria",
+                "area_kml_ha",
+                "centroide_lat",
+                "centroide_lon",
+                "kml_conteudo",
+            )
+            version_payload = {}
+            for k in version_keys:
+                if k in validated_data:
+                    version_payload[k] = validated_data.pop(k)
+            validated_data.pop("data_inicio_vigencia", None)
+            validated_data.pop("data_fim_vigencia", None)
+            if validated_data:
+                instance = super().update(instance, validated_data)
+            try:
+                criar_nova_vigencia(
+                    instance,
+                    data_inicio=nova_ini,
+                    payload=version_payload,
+                    motivo=nova_motivo or "Alteração cadastral com nova vigência",
+                    user=user,
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({"nova_vigencia_data_inicio": str(exc)})
+            instance.refresh_from_db()
+            return instance
+
+        instance = super().update(instance, validated_data)
+        sincronizar_vigencia_atual_com_pai(instance, user=user)
+        return instance
+
 
 class PivoTalhaoSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
@@ -229,6 +426,14 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
     pivo_fisico_codigo = serializers.ReadOnlyField(source="pivo_fisico.codigo")
     pivo_fisico_nome = serializers.ReadOnlyField(source="pivo_fisico.nome")
     ciclo_descricao = serializers.ReadOnlyField(source="ciclo.descricao")
+    status_vigencia = serializers.SerializerMethodField()
+    vigencias_count = serializers.SerializerMethodField()
+    vigencia_ativa_id = serializers.SerializerMethodField()
+    vigencia_data_inicio = serializers.SerializerMethodField()
+    vigencia_data_fim = serializers.SerializerMethodField()
+    criar_nova_vigencia = serializers.BooleanField(write_only=True, required=False, default=False)
+    nova_vigencia_data_inicio = serializers.DateField(write_only=True, required=False, allow_null=True)
+    nova_vigencia_motivo = serializers.CharField(write_only=True, required=False, allow_blank=True, default="")
 
     class Meta:
         model = PivoTalhao
@@ -254,6 +459,16 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             "centroide_lat",
             "centroide_lon",
             "kml_conteudo",
+            "data_inicio_vigencia",
+            "data_fim_vigencia",
+            "status_vigencia",
+            "vigencias_count",
+            "vigencia_ativa_id",
+            "vigencia_data_inicio",
+            "vigencia_data_fim",
+            "criar_nova_vigencia",
+            "nova_vigencia_data_inicio",
+            "nova_vigencia_motivo",
             "ativo",
             "criado_em",
             "atualizado_em",
@@ -272,7 +487,47 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             "centroide_lat": {"required": False, "allow_null": True},
             "centroide_lon": {"required": False, "allow_null": True},
             "kml_conteudo": {"required": False, "allow_blank": True},
+            "data_inicio_vigencia": {"required": False, "allow_null": True},
+            "data_fim_vigencia": {"required": False, "allow_null": True},
         }
+
+    def _get_data_ref(self):
+        return parse_date_opt(self.context.get("data_referencia"))
+
+    def get_status_vigencia(self, obj):
+        return status_vigencia_obj(obj, hoje=self._get_data_ref())
+
+    def get_vigencias_count(self, obj):
+        cache = getattr(obj, "_prefetched_objects_cache", None)
+        if isinstance(cache, dict) and "vigencias" in cache:
+            return len(cache["vigencias"])
+        return obj.vigencias.count()
+
+    def get_vigencia_ativa_id(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_ativa_id"]
+
+    def get_vigencia_data_inicio(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_data_inicio"]
+
+    def get_vigencia_data_fim(self, obj):
+        return projetar_campos_na_data(obj, self._get_data_ref())["vigencia_data_fim"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data_ref = self._get_data_ref()
+        if data_ref is not None:
+            proj = projetar_campos_na_data(instance, data_ref)
+            data["area_ha"] = str(proj["area_ha"]) if proj["area_ha"] is not None else "0.00"
+            data["kml_nome"] = proj["kml_nome"]
+            data["geojson_geometria"] = proj["geojson_geometria"]
+            data["area_kml_ha"] = str(proj["area_kml_ha"]) if proj["area_kml_ha"] is not None else None
+            data["centroide_lat"] = str(proj["centroide_lat"]) if proj["centroide_lat"] is not None else None
+            data["centroide_lon"] = str(proj["centroide_lon"]) if proj["centroide_lon"] is not None else None
+            data["kml_conteudo"] = proj["kml_conteudo"]
+            data["vigencia_ativa_id"] = proj["vigencia_ativa_id"]
+            data["vigencia_data_inicio"] = proj["vigencia_data_inicio"]
+            data["vigencia_data_fim"] = proj["vigencia_data_fim"]
+        return data
 
     def validate(self, attrs):
         fazenda = attrs.get("fazenda") or getattr(self.instance, "fazenda", None)
@@ -324,7 +579,75 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
         if id_externo_fisico is not None:
             attrs["id_externo_fisico"] = str(id_externo_fisico).strip()
 
+        # Vigência: validação cronológica
+        d_ini = attrs.get("data_inicio_vigencia") if "data_inicio_vigencia" in attrs else getattr(self.instance, "data_inicio_vigencia", None)
+        d_fim = attrs.get("data_fim_vigencia") if "data_fim_vigencia" in attrs else getattr(self.instance, "data_fim_vigencia", None)
+        if d_ini and d_fim and d_fim < d_ini:
+            raise serializers.ValidationError({
+                "data_fim_vigencia": "A data de fim da vigência não pode ser anterior à data de início."
+            })
+
+        if attrs.get("criar_nova_vigencia") and not attrs.get("nova_vigencia_data_inicio"):
+            raise serializers.ValidationError({
+                "nova_vigencia_data_inicio": "Informe a data de início para criar a nova vigência."
+            })
+
         return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("criar_nova_vigencia", None)
+        validated_data.pop("nova_vigencia_data_inicio", None)
+        motivo = validated_data.pop("nova_vigencia_motivo", "") or "Vigência inicial"
+        req = self.context.get("request")
+        user = req.user if req else None
+        instance = super().create(validated_data)
+        garantir_vigencia_inicial(instance, user=user, motivo=motivo)
+        return instance
+
+    def update(self, instance, validated_data):
+        criar_nova = validated_data.pop("criar_nova_vigencia", False)
+        nova_ini = validated_data.pop("nova_vigencia_data_inicio", None)
+        nova_motivo = validated_data.pop("nova_vigencia_motivo", "") or ""
+        req = self.context.get("request")
+        user = req.user if req else None
+
+        if criar_nova and nova_ini:
+            version_keys = (
+                "area_ha",
+                "kml_nome",
+                "geojson_geometria",
+                "area_kml_ha",
+                "centroide_lat",
+                "centroide_lon",
+                "kml_conteudo",
+            )
+            version_payload = {}
+            for k in version_keys:
+                if k in validated_data:
+                    version_payload[k] = validated_data.pop(k)
+            if "pivo_fisico" in validated_data:
+                pf_obj = validated_data.pop("pivo_fisico")
+                version_payload["pivo_fisico"] = pf_obj.id if pf_obj is not None else None
+            validated_data.pop("data_inicio_vigencia", None)
+            validated_data.pop("data_fim_vigencia", None)
+            if validated_data:
+                instance = super().update(instance, validated_data)
+            try:
+                criar_nova_vigencia(
+                    instance,
+                    data_inicio=nova_ini,
+                    payload=version_payload,
+                    motivo=nova_motivo or "Alteração cadastral com nova vigência",
+                    user=user,
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError({"nova_vigencia_data_inicio": str(exc)})
+            instance.refresh_from_db()
+            return instance
+
+        instance = super().update(instance, validated_data)
+        sincronizar_vigencia_atual_com_pai(instance, user=user)
+        return instance
 
 class PivoSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")

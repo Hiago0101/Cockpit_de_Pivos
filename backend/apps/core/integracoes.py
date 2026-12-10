@@ -1197,7 +1197,7 @@ def executar_importacao_itens(
                     if not talhao_fisico and fazenda and raw_cod_pivo:
                         if m_pivo_cod:
                             novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
-                            talhao_fisico, _ = Talhao.objects.get_or_create(
+                            talhao_fisico, created_tf = Talhao.objects.get_or_create(
                                 fazenda=fazenda,
                                 codigo=novo_cod_fis,
                                 defaults={
@@ -1207,6 +1207,9 @@ def executar_importacao_itens(
                                     "ativo": True,
                                 },
                             )
+                            if created_tf:
+                                from apps.pivots.vigencia import garantir_vigencia_inicial
+                                garantir_vigencia_inicial(talhao_fisico, user=usuario, motivo="Criado via Integração API")
 
                     # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
                     if not pivo_talhao and fazenda and raw_cod_pivo:
@@ -1225,12 +1228,21 @@ def executar_importacao_itens(
                                 area_ha=area_ha if area_ha > 0 else (talhao_fisico.area_ha if talhao_fisico else 0),
                                 ativo=True,
                             )
+                            from apps.pivots.vigencia import garantir_vigencia_inicial
+                            garantir_vigencia_inicial(pivo_talhao, user=usuario, motivo="Criado via Integração API")
 
                     if area_ha <= 0.0:
-                        if pivo_talhao and pivo_talhao.area_ha:
-                            area_ha = float(pivo_talhao.area_ha)
-                        elif talhao_fisico and talhao_fisico.area_ha:
-                            area_ha = float(talhao_fisico.area_ha)
+                        from apps.pivots.vigencia import projetar_campos_na_data
+                        alvo_area = pivo_talhao or talhao_fisico
+                        if alvo_area is not None:
+                            proj_area = projetar_campos_na_data(alvo_area, d_ini).get("area_ha")
+                            if proj_area:
+                                area_ha = float(proj_area)
+                        if area_ha <= 0.0:
+                            if pivo_talhao and pivo_talhao.area_ha:
+                                area_ha = float(pivo_talhao.area_ha)
+                            elif talhao_fisico and talhao_fisico.area_ha:
+                                area_ha = float(talhao_fisico.area_ha)
 
                     # 4. Pivô
                     pivo = None
@@ -1454,7 +1466,12 @@ def executar_importacao_itens(
                             )
                             area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
                             if area_total_ciclo and area_total_ciclo > 0:
-                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
+                                pt_obj = PivoTalhao.objects.filter(id=pt_id).first()
+                                if pt_obj:
+                                    pt_obj.area_ha = area_total_ciclo
+                                    pt_obj.save(update_fields=["area_ha", "atualizado_em"])
+                                    from apps.pivots.vigencia import sincronizar_vigencia_atual_com_pai
+                                    sincronizar_vigencia_atual_com_pai(pt_obj, user=usuario)
                 except Exception:
                     pass
 
@@ -1697,6 +1714,8 @@ def executar_importacao_itens(
                                 if id_ext_safe and not obj.id_externo:
                                     obj.id_externo = id_ext_safe
                                 obj.save()
+                                from apps.pivots.vigencia import sincronizar_vigencia_atual_com_pai
+                                sincronizar_vigencia_atual_com_pai(obj, user=usuario)
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"
                                 )
@@ -1713,6 +1732,8 @@ def executar_importacao_itens(
                                 id_externo=id_ext_safe,
                                 ativo=True,
                             )
+                            from apps.pivots.vigencia import garantir_vigencia_inicial
+                            garantir_vigencia_inicial(obj, user=usuario, motivo="Criado via Integração API")
                             aplicar_regras_automaticas_em_instancia(
                                 entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
@@ -1814,6 +1835,8 @@ def executar_importacao_itens(
                                 if id_ext_safe and not obj.id_externo:
                                     obj.id_externo = id_ext_safe
                                 obj.save()
+                                from apps.pivots.vigencia import sincronizar_vigencia_atual_com_pai
+                                sincronizar_vigencia_atual_com_pai(obj, user=usuario)
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"
                                 )
@@ -1832,6 +1855,8 @@ def executar_importacao_itens(
                                 id_externo_fisico=id_ext_fis_safe,
                                 ativo=True,
                             )
+                            from apps.pivots.vigencia import garantir_vigencia_inicial
+                            garantir_vigencia_inicial(obj, user=usuario, motivo="Criado via Integração API")
                             aplicar_regras_automaticas_em_instancia(
                                 entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
