@@ -38,6 +38,10 @@ interface SyncMergePanelProps {
   titulo: string;
   onClose: () => void;
   onSuccess?: () => void;
+  queryParams?: Record<string, string>;
+  autoFetch?: boolean;
+  fetchTrigger?: number;
+  validateQueryParams?: () => boolean;
 }
 
 interface ItemDecision {
@@ -290,6 +294,10 @@ export function SyncMergePanel({
   titulo,
   onClose,
   onSuccess,
+  queryParams,
+  autoFetch = true,
+  fetchTrigger = 0,
+  validateQueryParams,
 }: SyncMergePanelProps) {
   const [queryInput, setQueryInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -302,9 +310,17 @@ export function SyncMergePanel({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
 
   const runAnalysis = async (filtroTexto: string) => {
+    if (validateQueryParams && !validateQueryParams()) {
+      return;
+    }
     setLoading(true);
     try {
-      const res = await api.analisarMergeIntegracao(entidade, filtroTexto.trim());
+      const res = await api.analisarMergeIntegracao(
+        entidade,
+        filtroTexto.trim(),
+        300,
+        queryParams
+      );
       setAnalysis(res);
 
       const localMap = new Map(res.registros_locais.map((r) => [r.id, r]));
@@ -364,8 +380,19 @@ export function SyncMergePanel({
   };
 
   useEffect(() => {
-    runAnalysis("");
-  }, [entidade]);
+    if (autoFetch) {
+      runAnalysis("");
+    } else {
+      setAnalysis(null);
+      setDecisionsByKey({});
+    }
+  }, [entidade, autoFetch]);
+
+  useEffect(() => {
+    if (fetchTrigger > 0) {
+      runAnalysis(queryInput);
+    }
+  }, [fetchTrigger]);
 
   const localById = useMemo(
     () => new Map((analysis?.registros_locais || []).map((r) => [r.id, r])),
@@ -699,7 +726,13 @@ export function SyncMergePanel({
               <Loader2 className="size-6 animate-spin text-primary" />
               <span>Consultando API externa e analisando correspondências...</span>
             </div>
-          ) : !analysis || visibleItems.length === 0 ? (
+          ) : !analysis ? (
+            <div className="py-16 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl px-4">
+              {autoFetch
+                ? "Nenhum registro carregado."
+                : "Preencha os parâmetros da consulta acima e clique em \"Consultar API\" para analisar os registros."}
+            </div>
+          ) : visibleItems.length === 0 ? (
             <div className="py-16 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
               Nenhum registro encontrado para os filtros aplicados.
             </div>

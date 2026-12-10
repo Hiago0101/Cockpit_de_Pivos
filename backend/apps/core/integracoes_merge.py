@@ -288,6 +288,7 @@ def _default_merge_config_entidade(entidade: str) -> Dict[str, Any]:
         "campos_correspondencia": corr_default,
         "campos_alteracao_permitidos": alt_default,
         "regras_automaticas": [],
+        "parametros_query": [],
     }
 
 
@@ -380,6 +381,52 @@ def _sanitizar_regras_automaticas(entidade: str, raw_regras: Any) -> List[Dict[s
     return regras_clean
 
 
+QUERY_PARAM_TIPO_VALOR_VALIDOS = {"FIXO", "SOLICITAR"}
+QUERY_PARAM_TIPO_DADO_VALIDOS = {"text", "date", "number"}
+
+
+def _sanitizar_parametros_query(raw_params: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_params, list):
+        return []
+
+    clean: List[Dict[str, Any]] = []
+    seen_keys: Set[str] = set()
+
+    for p in raw_params[:30]:
+        if not isinstance(p, dict):
+            continue
+        chave = str(p.get("chave") or p.get("key") or "").strip()[:100]
+        if not chave:
+            continue
+        chave_lower = chave.lower()
+        if chave_lower in seen_keys:
+            continue
+        seen_keys.add(chave_lower)
+
+        tipo_valor = str(p.get("tipo_valor") or "FIXO").strip().upper()
+        if tipo_valor not in QUERY_PARAM_TIPO_VALOR_VALIDOS:
+            tipo_valor = "FIXO"
+
+        tipo_dado = str(p.get("tipo_dado") or "text").strip().lower()
+        if tipo_dado not in QUERY_PARAM_TIPO_DADO_VALIDOS:
+            tipo_dado = "text"
+
+        valor = str(p.get("valor") if p.get("valor") is not None else (p.get("value") or "")).strip()[:255]
+        rotulo = str(p.get("rotulo") or "").strip()[:120]
+        obrigatorio = bool(p.get("obrigatorio", False)) if tipo_valor == "SOLICITAR" else False
+
+        clean.append({
+            "chave": chave,
+            "rotulo": rotulo,
+            "tipo_valor": tipo_valor,
+            "tipo_dado": tipo_dado,
+            "valor": valor,
+            "obrigatorio": obrigatorio,
+        })
+
+    return clean
+
+
 def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
     default_cfg = _default_merge_config_entidade(entidade)
     meta = MERGE_ENTIDADES_CATALOGO.get(entidade)
@@ -406,18 +453,67 @@ def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
         alt_clean = default_cfg["campos_alteracao_permitidos"]
 
     regras_clean = _sanitizar_regras_automaticas(entidade, raw.get("regras_automaticas"))
+    query_clean = _sanitizar_parametros_query(raw.get("parametros_query"))
 
     return {
         "modo_sem_equivalencia": modo,
         "campos_correspondencia": corr_clean,
         "campos_alteracao_permitidos": alt_clean,
         "regras_automaticas": regras_clean,
+        "parametros_query": query_clean,
     }
 
 
 def get_merge_config_entidade(entidade: str) -> Dict[str, Any]:
     all_cfgs = _carregar_todas_configs_merge()
     return _sanitizar_merge_config_entidade(entidade, all_cfgs.get(entidade))
+
+
+def get_query_params_entidade(entidade: str) -> List[Dict[str, Any]]:
+    return list(get_merge_config_entidade(entidade).get("parametros_query") or [])
+
+
+def resolver_query_params_entidade(
+    entidade: str,
+    query_params_runtime: Optional[Dict[str, Any]] = None,
+    parametros_config: Optional[List[Dict[str, Any]]] = None,
+    validar_obrigatorios: bool = True,
+) -> Dict[str, str]:
+    """
+    Resolve os parâmetros Query (GET) configurados para a entidade:
+    - FIXO: usa o valor fixo cadastrado (quando preenchido);
+    - SOLICITAR: usa o valor informado no momento da sincronização (com fallback para valor padrão se houver).
+      Se `obrigatorio=True` e `validar_obrigatorios=True` e o valor estiver vazio, levanta ValueError.
+    """
+    params_cfg = (
+        _sanitizar_parametros_query(parametros_config)
+        if parametros_config is not None
+        else get_query_params_entidade(entidade)
+    )
+    runtime = query_params_runtime if isinstance(query_params_runtime, dict) else {}
+    resolved: Dict[str, str] = {}
+
+    for p in params_cfg:
+        chave = p["chave"]
+        tipo_valor = p["tipo_valor"]
+        default_val = p.get("valor") or ""
+
+        if tipo_valor == "FIXO":
+            if default_val != "":
+                resolved[chave] = default_val
+        else:
+            raw_rt = runtime.get(chave)
+            val_final = str(raw_rt).strip() if raw_rt is not None and str(raw_rt).strip() != "" else default_val
+            if not val_final:
+                if validar_obrigatorios and p.get("obrigatorio"):
+                    nome_exib = p.get("rotulo") or chave
+                    raise ValueError(
+                        f"Informe o parâmetro obrigatório '{nome_exib}' ({chave}) antes de consultar a API."
+                    )
+                continue
+            resolved[chave] = val_final
+
+    return resolved
 
 
 def get_catalogo_merge_entidade(entidade: str) -> Dict[str, List[Dict[str, Any]]]:
@@ -1337,6 +1433,7 @@ def analisar_merge_entidade(
     filtro: str = "",
     limit: int = 300,
     user: Any = None,
+    query_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Consulta a API externa configurada para `entidade`, cruza com os registros locais
@@ -1356,7 +1453,9 @@ def analisar_merge_entidade(
     )
     rotulos_corr = {c["campo"]: c["rotulo"] for c in catalogo["catalogo_campos_correspondencia"]}
 
-    itens_api_raw = obter_itens_mapeados_integracao(entidade, filtro=filtro, limit=limit)
+    itens_api_raw = obter_itens_mapeados_integracao(
+        entidade, filtro=filtro, limit=limit, query_params=query_params
+    )
     q_filtro = (filtro or "").strip().lower()
     allowed_farm_ids = _get_allowed_farm_ids_for_user(user)
 
@@ -1841,6 +1940,7 @@ def analisar_merge_entidade(
         "sucesso": True,
         "entidade": entidade,
         "config_merge": cfg_merge,
+        "parametros_query": cfg_merge.get("parametros_query") or [],
         "catalogo_campos_alteracao": catalogo["catalogo_campos_alteracao"],
         "catalogo_campos_correspondencia": catalogo["catalogo_campos_correspondencia"],
         "total": len(itens_analisados),

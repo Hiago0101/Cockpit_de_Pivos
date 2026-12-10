@@ -10,9 +10,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { CloudDownload, Search, RefreshCw, Loader2, Check, GitMerge, PlusCircle, Zap } from "lucide-react";
+import { CloudDownload, Search, RefreshCw, Loader2, Check, GitMerge, PlusCircle, Zap, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { api, type IntegracaoMergeConfig } from "@/services/api";
+import { api, type IntegracaoMergeConfig, type QueryParamItem } from "@/services/api";
 import { SyncMergePanel } from "@/components/common/SyncMergePanel";
 import {
   SortableTh,
@@ -67,17 +67,54 @@ export function SincronizacaoModal({
   const [isImporting, setIsImporting] = useState(false);
   const [syncMode, setSyncMode] = useState<"inclusao" | "merge">("inclusao");
   const [mergeConfig, setMergeConfig] = useState<IntegracaoMergeConfig | null>(null);
+  const [queryParamsConfig, setQueryParamsConfig] = useState<QueryParamItem[]>([]);
+  const [queryParamValues, setQueryParamValues] = useState<Record<string, string>>({});
+  const [isLoadingConfig, setIsLoadingConfig] = useState(false);
+  const [hasFetchedOnce, setHasFetchedOnce] = useState(false);
+  const [mergeTrigger, setMergeTrigger] = useState(0);
 
-  const fetchCandidates = async (filtroTexto: string, autoSwitchMode = false) => {
+  const promptQueryParams = useMemo(
+    () => queryParamsConfig.filter((p) => p.tipo_valor === "SOLICITAR"),
+    [queryParamsConfig]
+  );
+  const hasPromptParams = promptQueryParams.length > 0;
+
+  const validatePromptParams = (valuesOverride?: Record<string, string>) => {
+    const vals = valuesOverride ?? queryParamValues;
+    for (const p of promptQueryParams) {
+      if (p.obrigatorio && !(vals[p.chave] || "").trim()) {
+        toast.warning(
+          `Informe o parâmetro obrigatório "${p.rotulo || p.chave}" antes de consultar a API.`
+        );
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const fetchCandidates = async (
+    filtroTexto: string,
+    valuesOverride?: Record<string, string>,
+    skipValidation = false
+  ) => {
+    const valsToSend = valuesOverride ?? queryParamValues;
+    if (!skipValidation && !validatePromptParams(valsToSend)) {
+      return;
+    }
     setIsLoading(true);
     try {
-      const res = await api.consultarCandidatosIntegracao(entidade, filtroTexto.trim());
+      const res = await api.consultarCandidatosIntegracao(
+        entidade,
+        filtroTexto.trim(),
+        valsToSend
+      );
       setCandidates(res.itens || []);
+      setHasFetchedOnce(true);
       if (res.config_merge) {
         setMergeConfig(res.config_merge);
-        if (autoSwitchMode && res.config_merge.modo_sem_equivalencia === "FLUXO_CONFIRMACAO") {
-          setSyncMode("merge");
-        }
+      }
+      if (res.parametros_query) {
+        setQueryParamsConfig(res.parametros_query);
       }
     } catch (err: any) {
       toast.error(err?.message || `Erro ao consultar candidatos de ${titulo}.`);
@@ -86,13 +123,70 @@ export function SincronizacaoModal({
     }
   };
 
-  useEffect(() => {
-    if (open) {
-      setSelectedKeys(new Set());
-      setQueryInput("");
-      setSyncMode("inclusao");
-      fetchCandidates("", true);
+  const handleExecutarConsultaComParametros = () => {
+    if (!validatePromptParams()) return;
+    if (syncMode === "merge") {
+      setMergeTrigger((n) => n + 1);
+    } else {
+      fetchCandidates(queryInput, queryParamValues, true);
     }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setSelectedKeys(new Set());
+    setQueryInput("");
+    setCandidates([]);
+    setHasFetchedOnce(false);
+    setMergeTrigger(0);
+    setIsLoadingConfig(true);
+
+    (async () => {
+      try {
+        const cfgRes = await api.getConfigSincronizacaoIntegracao(entidade);
+        if (cancelled) return;
+        const cfgMerge = cfgRes.config_merge;
+        const qParams = cfgRes.parametros_query || cfgMerge?.parametros_query || [];
+        setMergeConfig(cfgMerge);
+        setQueryParamsConfig(qParams);
+
+        const initVals: Record<string, string> = {};
+        for (const p of qParams) {
+          if (p.tipo_valor === "SOLICITAR") {
+            initVals[p.chave] = p.valor || "";
+          }
+        }
+        setQueryParamValues(initVals);
+
+        const nextMode: "inclusao" | "merge" =
+          cfgMerge?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" ? "merge" : "inclusao";
+        setSyncMode(nextMode);
+
+        const hasPrompts = qParams.some((p) => p.tipo_valor === "SOLICITAR");
+        if (!hasPrompts && nextMode === "inclusao") {
+          setIsLoadingConfig(false);
+          await fetchCandidates("", initVals, true);
+          return;
+        }
+      } catch {
+        if (!cancelled) {
+          setSyncMode("inclusao");
+          setQueryParamsConfig([]);
+          setQueryParamValues({});
+          setIsLoadingConfig(false);
+          await fetchCandidates("", {}, true);
+          return;
+        }
+      }
+      if (!cancelled) {
+        setIsLoadingConfig(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, entidade]);
 
   const visibleCandidates = useMemo(() => {
@@ -269,14 +363,87 @@ export function SincronizacaoModal({
               </Badge>
             )}
           </div>
+          {/* Barra de Parâmetros Query solicitados no momento da sincronização */}
+          {hasPromptParams && (
+            <div className="rounded-lg border border-primary/30 bg-primary/[0.04] p-3 space-y-2 mt-1">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+                  <SlidersHorizontal className="size-3.5 text-primary" />
+                  Parâmetros da Consulta (Query GET)
+                </span>
+                <span className="text-[10.5px] text-muted-foreground">
+                  Preencha os filtros abaixo e clique em <strong>Consultar API</strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-end gap-2.5">
+                {promptQueryParams.map((qp) => (
+                  <div key={qp.chave} className="space-y-1 min-w-[150px] flex-1 max-w-[240px]">
+                    <label className="text-[11px] font-semibold text-foreground block">
+                      {qp.rotulo || qp.chave}
+                      {qp.obrigatorio && <span className="text-destructive ml-0.5">*</span>}
+                      <span className="text-[10px] font-mono text-muted-foreground font-normal ml-1">
+                        ({qp.chave})
+                      </span>
+                    </label>
+                    <Input
+                      type={
+                        qp.tipo_dado === "date"
+                          ? "date"
+                          : qp.tipo_dado === "number"
+                            ? "number"
+                            : "text"
+                      }
+                      value={queryParamValues[qp.chave] ?? ""}
+                      onChange={(e) =>
+                        setQueryParamValues((prev) => ({
+                          ...prev,
+                          [qp.chave]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          handleExecutarConsultaComParametros();
+                        }
+                      }}
+                      placeholder={`Informe ${qp.rotulo || qp.chave}...`}
+                      className="h-8 text-xs bg-background"
+                    />
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleExecutarConsultaComParametros}
+                  disabled={isLoading || isLoadingConfig}
+                  className="h-8 px-3.5 text-xs font-semibold gap-1.5 cursor-pointer shrink-0"
+                >
+                  {isLoading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3.5" />
+                  )}
+                  Consultar API
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogHeader>
 
-        {syncMode === "merge" ? (
+        {isLoadingConfig ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="size-5 animate-spin text-primary" />
+            <span>Carregando configurações da integração...</span>
+          </div>
+        ) : syncMode === "merge" ? (
           <SyncMergePanel
             entidade={entidade}
             titulo={titulo}
             onClose={() => onOpenChange(false)}
             onSuccess={onSuccess}
+            queryParams={queryParamValues}
+            autoFetch={!hasPromptParams}
+            fetchTrigger={mergeTrigger}
+            validateQueryParams={() => validatePromptParams()}
           />
         ) : (
         <>
@@ -396,6 +563,12 @@ export function SincronizacaoModal({
                           <Loader2 className="size-5 animate-spin text-primary" />
                           <span>Consultando registros via API configurada...</span>
                         </div>
+                      </td>
+                    </tr>
+                  ) : !hasFetchedOnce && hasPromptParams ? (
+                    <tr>
+                      <td colSpan={colunas.length + 2} className="py-12 text-center text-muted-foreground">
+                        Preencha os parâmetros de consulta acima e clique em <strong className="text-foreground">"Consultar API"</strong> para buscar os registros.
                       </td>
                     </tr>
                   ) : sortedCandidates.length === 0 ? (

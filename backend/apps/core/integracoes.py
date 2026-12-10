@@ -660,11 +660,20 @@ def extrair_lista_do_payload(raw_data: Any, caminho_lista_json: str = "") -> Lis
 def requisitar_endpoint_externo(
     cfg: ConfiguracaoIntegracaoAPI,
     params_extras: Optional[Dict[str, Any]] = None,
+    query_params: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Realiza chamada HTTP para a API externa configurada e extrai a lista de itens."""
     url = (cfg.url_endpoint or "").strip()
     if not url:
         raise ValueError(f"Nenhuma URL de endpoint configurada para '{cfg.get_entidade_display()}'.")
+
+    from .integracoes_merge import resolver_query_params_entidade
+
+    resolved_query = resolver_query_params_entidade(
+        cfg.entidade,
+        query_params_runtime=query_params,
+        validar_obrigatorios=True,
+    )
 
     headers = {
         "Accept": "application/json",
@@ -702,14 +711,22 @@ def requisitar_endpoint_externo(
     import requests
 
     metodo = (cfg.metodo_http or "GET").upper()
-    clean_params = None
+    clean_params: Dict[str, str] = {}
     if metodo == "GET" and params_extras:
         clean_params = {k: str(v) for k, v in params_extras.items() if v is not None and str(v).strip() != ""}
+    if resolved_query:
+        clean_params.update(resolved_query)
 
     if metodo == "POST":
-        resp = requests.post(url, headers=headers, json=params_extras or {}, timeout=25)
+        resp = requests.post(
+            url,
+            headers=headers,
+            params=resolved_query or None,
+            json=params_extras or {},
+            timeout=25,
+        )
     else:
-        resp = requests.get(url, headers=headers, params=clean_params, timeout=25)
+        resp = requests.get(url, headers=headers, params=clean_params or None, timeout=25)
 
     resp.raise_for_status()
     try:
@@ -736,6 +753,7 @@ def obter_itens_mapeados_integracao(
     cd_filial: str = "",
     limit: int = 300,
     ambiente: str = "PROD",
+    query_params: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Obtém os dados brutos (de um payload JSON enviado, da URL da API configurada,
@@ -756,6 +774,7 @@ def obter_itens_mapeados_integracao(
                 "limit": limit,
                 "ambiente": ambiente,
             },
+            query_params=query_params,
         )
     else:
         # Provedor interno padrão quando nenhuma URL externa estiver configurada
@@ -794,12 +813,19 @@ def obter_itens_mapeados_integracao(
 
 
 
-def executar_busca_candidatos(entidade: str, filtro: str = "", limit: int = 300) -> Dict[str, Any]:
+def executar_busca_candidatos(
+    entidade: str,
+    filtro: str = "",
+    limit: int = 300,
+    query_params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Consulta os registros da integração externa (via API mapeada ou conector legado)
     e sinaliza para cada item se ele já se encontra cadastrado no banco do sistema.
     """
-    itens_brutos = obter_itens_mapeados_integracao(entidade, filtro=filtro, limit=limit)
+    itens_brutos = obter_itens_mapeados_integracao(
+        entidade, filtro=filtro, limit=limit, query_params=query_params
+    )
     q_filtro = (filtro or "").strip().lower()
 
     # Identifica registros já existentes no banco local
