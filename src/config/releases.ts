@@ -1,0 +1,223 @@
+export type ReleaseChangeCategory = "novidade" | "melhoria" | "seguranca" | "correcao";
+
+export interface ReleaseChangeItem {
+  categoria: ReleaseChangeCategory;
+  titulo: string;
+  descricao: string;
+  modulo?: string;
+}
+
+export interface ReleaseEntry {
+  versao: string;
+  data: string;
+  titulo: string;
+  resumo: string;
+  alteracoes: ReleaseChangeItem[];
+}
+
+export const APP_RELEASES: ReleaseEntry[] = [
+  {
+    versao: "1.5.0",
+    data: "10/12/2026",
+    titulo: "Integrações Inteligentes: Merge, Regras Automáticas e Parâmetros Query",
+    resumo:
+      "Evolução completa no motor de integrações API com fluxo assistido de conciliação, regras condicionais automáticas e suporte a parâmetros Query dinâmicos em requisições GET.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Plataforma",
+        titulo: "Tela Sobre & Novidades",
+        descricao:
+          "Nova tela acessível no menu lateral com informações institucionais da plataforma, status de conectividade e histórico pesquisável de novidades por versão liberada.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Parâmetros Query (GET) fixos ou solicitados na sincronização",
+        descricao:
+          "Agora é possível configurar parâmetros de consulta na URL além dos Headers, escolhendo entre valor fixo ou solicitação ao usuário no momento da sincronização (com tipo Texto, Data ou Número, valor padrão e obrigatoriedade).",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Regras automáticas de alteração (SE ... ENTÃO ...)",
+        descricao:
+          "Permite definir regras ordenadas por prioridade para atualizar campos automaticamente durante a integração (ex.: alterar o status para Colhido quando a Data de Colheita Real for menor ou igual a HOJE), com múltiplas condições combinadas.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Fluxo de Confirmação e Merge para todas as entidades",
+        descricao:
+          "Cada API pode operar em Inclusão/Atualização Direta ou Fluxo de Confirmação (Merge), com busca inteligente de correspondências (incluindo vinculação de cadastros manuais sem ID Externo), comparação lado a lado e bloqueio rígido dos campos não permitidos.",
+      },
+      {
+        categoria: "seguranca",
+        modulo: "Auditoria",
+        titulo: "Justificativa obrigatória integrada ao Merge",
+        descricao:
+          "Alterações aplicadas via Merge em campos monitorados no Log de Alterações passam automaticamente pela solicitação de justificativa antes de confirmar o lote.",
+      },
+    ],
+  },
+  {
+    versao: "1.4.0",
+    data: "09/12/2026",
+    titulo: "Permissões Granulares no Planejamento e Visualização Flexível no Cockpit",
+    resumo:
+      "Controle fino de permissões por status e campo na tela de Planejamento, filtro múltiplo de status e visualização desagrupada no Cockpit.",
+    alteracoes: [
+      {
+        categoria: "seguranca",
+        modulo: "Planejamento",
+        titulo: "Permissões específicas por status e por campo",
+        descricao:
+          "Administradores podem definir, por grupo ou usuário, quem pode incluir, alterar (escolhendo exatamente quais campos e status de destino) e excluir planejamentos em cada status, sempre respeitando as permissões base do grupo.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Planejamento",
+        titulo: "Filtro múltiplo por status operacionais",
+        descricao:
+          "Adicionado seletor multi-opção de status (Rascunho, Planejado, Plantado, Colhido e Cancelado) na barra de filtros da tela de Planejamento.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Cockpit",
+        titulo: "Opção para agrupar ou desagrupar por Fazenda",
+        descricao:
+          "Novo interruptor 'Agrupar por Fazenda' no Cockpit: desmarcado, exibe todos os talhões em ordenação global com o nome da fazenda abaixo de cada pivô.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Administração",
+        titulo: "Padronização de nomenclatura e Dias de Ciclo nas integrações",
+        descricao:
+          "Termos unificados para 'Fazenda' em todo o sistema, menu renomeado para 'Administração' e suporte ao campo Dias de Ciclo nas integrações de Culturas e Variedades.",
+      },
+    ],
+  },
+  {
+    versao: "1.3.0",
+    data: "02/12/2026",
+    titulo: "Ordenação Avançada no Cockpit e nas Tabelas",
+    resumo:
+      "Mais agilidade na leitura do cronograma operacional com critérios de ordenação crescentes e decrescentes em pivôs, subdivisões e listagens.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Cockpit",
+        titulo: "Ordenação dinâmica (ASC / DESC) no cronograma",
+        descricao:
+          "Permite ordenar talhões e subdivisões por Nome do Talhão, Tamanho (ha), Data de Plantio (menor data no período) e Data de Colheita (maior data no período).",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Cadastros",
+        titulo: "Ordenação clicável nas colunas das tabelas",
+        descricao:
+          "Todas as tabelas de cadastro e modais de sincronização passaram a contar com ordenação rápida ao clicar nos cabeçalhos das colunas.",
+      },
+    ],
+  },
+  {
+    versao: "1.2.0",
+    data: "01/12/2026",
+    titulo: "Justificativa de Alterações e Timeline de Histórico",
+    resumo:
+      "Rastreabilidade completa das modificações críticas realizadas nos cadastros e atualização da identidade visual do Cockpit Agrícola.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Auditoria",
+        titulo: "Configuração de justificativa obrigatória por campo",
+        descricao:
+          "No Log de Alterações é possível marcar quais campos exigem justificativa do usuário ao serem modificados, com opção de exigir apenas quando já havia conteúdo anterior.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Planejamento",
+        titulo: "Ícone de Histórico (Timeline) direto no planejamento",
+        descricao:
+          "Acesso rápido em cada planejamento para visualizar a linha do tempo de todas as alterações, valores anteriores/novos, autor e justificativa registrada.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Identidade Visual",
+        titulo: "Padronização de marca Cockpit Agrícola",
+        descricao:
+          "Atualização do nome do sistema, favicon em folha verde e rodapé institucional com link oficial do Grupo Farroupilha na tela de login.",
+      },
+    ],
+  },
+  {
+    versao: "1.1.0",
+    data: "30/11/2026",
+    titulo: "Alertas de Sobreposição, Ciclo de Culturas e Grupos de Acesso",
+    resumo:
+      "Reforço nas validações agronômicas de datas e evolução do controle de permissões baseado integralmente em grupos.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Planejamento",
+        titulo: "Alertas de conflito de colheita e validação de dias de ciclo",
+        descricao:
+          "Aviso automático quando existe planejamento com colheita posterior ao início de um novo plantio e verificação do parâmetro de dias de ciclo entre plantio e colheita.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Alertas",
+        titulo: "Filtro de Safra na central de alertas",
+        descricao:
+          "Adicionado filtro por safra para facilitar o acompanhamento das pendências e conflitos operacionais de cada ciclo produtivo.",
+      },
+      {
+        categoria: "seguranca",
+        modulo: "Administração",
+        titulo: "Grupos de acesso personalizados com cor e matriz dinâmica",
+        descricao:
+          "Permissões totalmente controladas pelo cadastro de Grupos (sem regras fixas em código) e identificação visual por cor em cada grupo de acesso.",
+      },
+    ],
+  },
+  {
+    versao: "1.0.0",
+    data: "27/11/2026",
+    titulo: "Lançamento do Cockpit Agrícola",
+    resumo:
+      "Primeira versão operacional unificando cronograma de pivôs, mapa territorial georreferenciado, indicadores e gestão agrícola integrada.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Cockpit",
+        titulo: "Cronograma Gantt de Pivôs e Modo Talhão Físico / Lógico",
+        descricao:
+          "Visualização dinâmica de safras, subdivisões, janelas livres entre ciclos e indicadores consolidados por fazenda, cultura e parceiro.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Mapa",
+        titulo: "Mapa territorial georreferenciado com histórico de divisões",
+        descricao:
+          "Visualização espacial de pivôs e subdivisões com suporte a importação KML/GeoJSON e acompanhamento histórico no mapa.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Plataforma",
+        titulo: "Cadastros mestres, Microsoft 365 e integrações externas",
+        descricao:
+          "Gestão de Fazendas, Talhões, Safras, Ciclos, Culturas, Variedades, Parceiros e Planejamentos com autenticação Microsoft 365, escopo RBAC por fazenda e sincronização via API.",
+      },
+    ],
+  },
+];
+
+export const APP_INFO = {
+  nome: "Cockpit Agrícola",
+  subtitulo: "Plataforma de Gestão e Planejamento Operacional de Pivôs e Talhões",
+  organizacao: "Grupo Farroupilha",
+  siteUrl: "https://www.grupofarroupilha.com/",
+  versaoAtual: APP_RELEASES[0]?.versao || "1.0.0",
+  dataUltimaVersao: APP_RELEASES[0]?.data || "",
+  totalVersoes: APP_RELEASES.length,
+};

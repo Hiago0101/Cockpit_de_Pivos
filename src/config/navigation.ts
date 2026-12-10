@@ -11,6 +11,7 @@ import {
   Sprout,
   Dna,
   Handshake,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -58,6 +59,7 @@ export const primaryNavigation: NavigationItem[] = [
 
 export const secondaryNavigation: NavigationItem[] = [
   { label: "Administração", path: "/configuracoes", icon: Settings, modulo: "usuarios_grupos" },
+  { label: "Sobre & Novidades", path: "/sistema", icon: Sparkles },
 ];
 
 export const BrandIcon = Leaf;

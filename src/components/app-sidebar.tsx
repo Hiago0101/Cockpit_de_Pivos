@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 
 import { BrandIcon, primaryNavigation, secondaryNavigation } from "@/config/navigation";
+import { APP_INFO } from "@/config/releases";
 import {
   Sidebar,
   SidebarContent,
@@ -59,7 +60,12 @@ export function AppSidebar() {
           >
             <Link to={item.path} onClick={() => setOpenMobile(false)}>
               <item.icon className="size-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1">{item.label}</span>
+              {item.path === "/sistema" && (
+                <span className="ml-auto rounded bg-sidebar-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sidebar-foreground/75">
+                  v{APP_INFO.versaoAtual}
+                </span>
+              )}
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
