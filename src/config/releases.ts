@@ -24,6 +24,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Controle completo do ciclo de vida dos talhões ao longo do tempo — criação, redimensionamento, alteração de KML, novas divisões e encerramento — refletindo com fidelidade no Planejamento, Cockpit e Mapa Georreferenciado.",
     alteracoes: [
       {
+        categoria: "correcao",
+        modulo: "Cockpit",
+        titulo: "Precedência das datas realizadas sobre as previstas nas barras do cronograma",
+        descricao:
+          "As barras do cronograma no Cockpit, o cálculo de duração exibido no card/tooltip e a visibilidade no período agora priorizam sempre as datas realizadas de plantio e colheita (usando as previstas apenas quando não houver data realizada), alinhadas às janelas livres e à ordenação.",
+      },
+      {
         categoria: "novidade",
         modulo: "Talhões",
         titulo: "Histórico de vigências por Talhão Físico e Talhão (Subdivisão)",
