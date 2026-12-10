@@ -206,6 +206,12 @@ class Ciclo(models.Model):
         default="",
         help_text="Descrição do ciclo"
     )
+    cor = models.CharField(
+        max_length=20,
+        blank=True,
+        default="#10B981",
+        help_text="Cor hexadecimal do ciclo para visualização no Planejamento"
+    )
     ativo = models.BooleanField(default=True)
     criado_em = models.DateTimeField(auto_now_add=True)
     atualizado_em = models.DateTimeField(auto_now=True)
