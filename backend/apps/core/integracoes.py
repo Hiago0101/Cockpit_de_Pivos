@@ -912,6 +912,10 @@ def executar_importacao_itens(
     """
     from django.db import transaction
     from apps.core.models import AuditLog
+    from apps.core.integracoes_merge import (
+        aplicar_regras_automaticas_em_instancia,
+        get_merge_config_entidade,
+    )
 
     if not itens:
         return {
@@ -923,6 +927,13 @@ def executar_importacao_itens(
             "total_ignorados": 0,
             "erros": [],
         }
+
+    cfg_merge = get_merge_config_entidade(entidade)
+    campos_permitidos_api = set(cfg_merge.get("campos_alteracao_permitidos") or [])
+    regras_automaticas = cfg_merge.get("regras_automaticas") or []
+    has_status_rule = any(
+        r.get("ativa", True) and r.get("campo_destino") == "status" for r in regras_automaticas
+    )
 
     total_criados = 0
     total_atualizados = 0
@@ -956,21 +967,30 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.nome = nome[:150]
-                                if filial_safe: obj.filial = filial_safe
-                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                if "nome" in campos_permitidos_api:
+                                    obj.nome = nome[:150]
+                                if "filial" in campos_permitidos_api and filial_safe:
+                                    obj.filial = filial_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Fazenda.objects.create(
+                            obj = Fazenda.objects.create(
                                 empresa=empresa_padrao,
                                 nome=nome[:150],
                                 filial=filial_safe,
                                 id_externo=id_ext_safe,
                                 codigo=codigo_safe,
                                 ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
                             total_criados += 1
                 except Exception as e:
@@ -1010,7 +1030,7 @@ def executar_importacao_itens(
                 import re as _re_plan
                 _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
                 if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
-                    ignorados += 1
+                    total_ignorados += 1
                     continue
 
                 if not dt_plantio:
@@ -1066,7 +1086,7 @@ def executar_importacao_itens(
                     d_ini_real = _parse_date(dt_plantio_real)
                     d_fim_real = _parse_date(dt_colheita_real)
 
-                    if not status_plano:
+                    if not status_plano and not has_status_rule:
                         hoje_iso = timezone.localdate().isoformat()
                         ref_ini = d_ini_real or d_ini
                         ref_fim = d_fim_real or d_fim
@@ -1271,35 +1291,54 @@ def executar_importacao_itens(
 
                     if obj:
                         if sobrescrever_existentes:
-                            if id_ext: obj.id_externo = id_ext
-                            if pivo_talhao_cod or talhao_fisico_cod:
-                                obj.codigo_talhao_externo = (pivo_talhao_cod or talhao_fisico_cod)[:80]
-                            if fazenda: obj.fazenda = fazenda
-                            if talhao_fisico: obj.talhao = talhao_fisico
-                            if pivo_talhao: obj.pivo_talhao = pivo_talhao
-                            if pivo: obj.pivo = pivo
-                            if safra: obj.safra = safra
-                            if ciclo: obj.ciclo = ciclo
-                            if cultura: obj.cultura = cultura
-                            if variedade: obj.variedade = variedade
-                            if parceiro: obj.parceiro = parceiro
-                            obj.data_plantio = d_ini
-                            if d_fim: obj.data_colheita_prevista = d_fim
-                            if d_ini_real: obj.data_plantio_real = d_ini_real
-                            if d_fim_real: obj.data_colheita_real = d_fim_real
-                            if area_ha > 0: obj.area_planejada_ha = area_ha
-                            if status_plano: obj.status = status_plano
-                            if obs: obj.observacoes = obs
+                            if id_ext and not obj.id_externo:
+                                obj.id_externo = id_ext
+                            if "pivo_talhao" in campos_permitidos_api:
+                                if pivo_talhao_cod or talhao_fisico_cod:
+                                    obj.codigo_talhao_externo = (pivo_talhao_cod or talhao_fisico_cod)[:80]
+                                if talhao_fisico:
+                                    obj.talhao = talhao_fisico
+                                if pivo_talhao:
+                                    obj.pivo_talhao = pivo_talhao
+                                if pivo:
+                                    obj.pivo = pivo
+                            if "safra" in campos_permitidos_api and safra:
+                                obj.safra = safra
+                            if "ciclo" in campos_permitidos_api and ciclo:
+                                obj.ciclo = ciclo
+                            if "cultura" in campos_permitidos_api and cultura:
+                                obj.cultura = cultura
+                            if "variedade" in campos_permitidos_api and variedade:
+                                obj.variedade = variedade
+                            if "parceiro" in campos_permitidos_api and parceiro:
+                                obj.parceiro = parceiro
+                            if "data_plantio" in campos_permitidos_api and d_ini:
+                                obj.data_plantio = d_ini
+                            if "data_colheita_prevista" in campos_permitidos_api and d_fim:
+                                obj.data_colheita_prevista = d_fim
+                            if "data_plantio_real" in campos_permitidos_api and d_ini_real:
+                                obj.data_plantio_real = d_ini_real
+                            if "data_colheita_real" in campos_permitidos_api and d_fim_real:
+                                obj.data_colheita_real = d_fim_real
+                            if "area_planejada_ha" in campos_permitidos_api and area_ha > 0:
+                                obj.area_planejada_ha = area_ha
+                            if "status" in campos_permitidos_api and status_plano:
+                                obj.status = status_plano
+                            if "observacoes" in campos_permitidos_api and obs:
+                                obj.observacoes = obs
                             obj.permite_sobreposicao = True
                             obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
                             obj.save()
-                            if pivo_talhao and area_ha > 0:
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                            )
+                            if pivo_talhao and "area_planejada_ha" in campos_permitidos_api and area_ha > 0:
                                 pivos_talhao_tocados.add(pivo_talhao.id)
                             total_atualizados += 1
                         else:
                             total_ignorados += 1
                     else:
-                        PlanoOperacional.objects.create(
+                        obj = PlanoOperacional.objects.create(
                             id_externo=id_ext,
                             codigo_talhao_externo=(pivo_talhao_cod or talhao_fisico_cod)[:80],
                             fazenda=fazenda,
@@ -1320,6 +1359,9 @@ def executar_importacao_itens(
                             observacoes=obs,
                             permite_sobreposicao=True,
                             justificativa_sobreposicao="Importado via Integração API / PIMS",
+                        )
+                        aplicar_regras_automaticas_em_instancia(
+                            entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                         )
                         if pivo_talhao and area_ha > 0:
                             pivos_talhao_tocados.add(pivo_talhao.id)
@@ -1375,17 +1417,25 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.nome = nome_safe
-                                if desc_safe: obj.descricao = desc_safe
-                                if id_ext_safe: obj.id_externo = id_ext_safe
-                                if data_inicio: obj.data_inicio = data_inicio
-                                if data_fim: obj.data_fim = data_fim
+                                if "nome" in campos_permitidos_api:
+                                    obj.nome = nome_safe
+                                if "descricao" in campos_permitidos_api and desc_safe:
+                                    obj.descricao = desc_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
+                                if "data_inicio" in campos_permitidos_api and data_inicio:
+                                    obj.data_inicio = data_inicio
+                                if "data_fim" in campos_permitidos_api and data_fim:
+                                    obj.data_fim = data_fim
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Safra.objects.create(
+                            obj = Safra.objects.create(
                                 nome=nome_safe,
                                 descricao=desc_safe,
                                 id_externo=id_ext_safe,
@@ -1393,383 +1443,12 @@ def executar_importacao_itens(
                                 data_fim=data_fim,
                                 ativa=True,
                             )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
+                            )
                             total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
-        elif entidade == "planejamento":
-            from apps.operations.models import PlanoOperacional, Safra, Ciclo, Cultura, Variedade, Parceiro
-            from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
-
-            fazenda_padrao = Fazenda.objects.first()
-            pivos_talhao_tocados = set()
-
-            for item in itens:
-                id_ext = str(item.get("id_externo") or "").strip()
-                fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
-                safra_id_ext = str(item.get("safra_id_externo") or "").strip()
-                ciclo_raw = str(item.get("ciclo_numero") or "").strip()
-                cultura_id_ext = str(item.get("cultura_id_externo") or "").strip()
-                variedade_id_ext = str(item.get("variedade_id_externo") or "").strip()
-                parceiro_id_ext = str(item.get("parceiro_id_externo") or "").strip()
-                talhao_fisico_cod = str(item.get("talhao_fisico_codigo") or "").strip()
-                pivo_talhao_cod = str(item.get("pivo_talhao_codigo") or "").strip()
-                dt_plantio = str(item.get("data_plantio") or "").strip()
-                dt_colheita = str(item.get("data_colheita_prevista") or "").strip()
-                dt_plantio_real = str(item.get("data_plantio_real") or "").strip() or None
-                dt_colheita_real = str(item.get("data_colheita_real") or "").strip() or None
-                status_plano = str(item.get("status") or "").strip().upper()
-                obs = str(item.get("observacoes") or "").strip()
-                raw_area = item.get("area_planejada_ha")
-                try:
-                    area_ha = float(str(raw_area).replace(",", ".")) if raw_area not in (None, "") else 0.0
-                except (TypeError, ValueError):
-                    area_ha = 0.0
-
-                label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
-
-                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
-                import re as _re_plan
-                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
-                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
-                    ignorados += 1
-                    continue
-
-                if not dt_plantio:
-                    erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
-                    continue
-
-                try:
-                    import re
-
-                    def _parse_date(d_str):
-                        if not d_str: return None
-                        d_clean = d_str[:10].replace("/", "-")
-                        parts = d_clean.split("-")
-                        if len(parts) == 3:
-                            if len(parts[0]) == 4:
-                                return d_clean
-                            elif len(parts[2]) == 4:
-                                return f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
-                            elif len(parts[2]) == 2:
-                                return f"20{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
-                        return d_clean
-
-                    def _gerar_candidatos_pivo(cod_raw):
-                        cod = str(cod_raw or "").strip().upper()
-                        if not cod:
-                            return [], []
-                        sub_cands = [cod]
-                        fis_cands = [cod]
-                        # Padrão PIMS: P1A, P10B, P6B
-                        m = re.match(r"^P0*(\d+)([A-Z]+)$", cod)
-                        if m:
-                            num, suf = m.group(1), m.group(2)
-                            sub_cands.extend([f"PIVO {num}-{suf}", f"PIVÔ {num}-{suf}", f"PIVO {num}{suf}", f"{num}-{suf}"])
-                            fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", f"P{num}", num])
-                        else:
-                            m_p = re.match(r"^P0*(\d+)$", cod)
-                            if m_p:
-                                num = m_p.group(1)
-                                fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", num])
-                            else:
-                                m_sub = re.match(r"^0*(\d+)([A-Z]+)$", cod)
-                                if m_sub:
-                                    num, suf = m_sub.group(1), m_sub.group(2)
-                                    sub_cands.extend([f"{num}-{suf}", f"PIVO {num}-{suf}", f"0{num}-{suf}"])
-                                    fis_cands.extend([f"PIVO {num}", num, cod])
-                                elif cod.isdigit():
-                                    num = str(int(cod))
-                                    fis_cands.extend([num, f"PIVO {num}", f"TALHAO {num}"])
-                        return list(dict.fromkeys(sub_cands)), list(dict.fromkeys(fis_cands))
-
-                    d_ini = _parse_date(dt_plantio)
-                    d_fim = _parse_date(dt_colheita)
-                    d_ini_real = _parse_date(dt_plantio_real)
-                    d_fim_real = _parse_date(dt_colheita_real)
-
-                    if not status_plano:
-                        hoje_iso = timezone.localdate().isoformat()
-                        ref_ini = d_ini_real or d_ini
-                        ref_fim = d_fim_real or d_fim
-                        if ref_fim and ref_fim < hoje_iso:
-                            status_plano = "COLHIDO"
-                        elif ref_ini and ref_ini <= hoje_iso:
-                            status_plano = "FINALIZADO"
-                        else:
-                            status_plano = "PLANEJADO"
-
-                    # 1. Fazenda
-                    fazenda = None
-                    if fazenda_id_ext:
-                        faz_nome_clean = fazenda_id_ext.split(" - ", 1)[1].strip() if " - " in fazenda_id_ext else fazenda_id_ext
-                        fazenda = (
-                            Fazenda.objects.filter(id_externo=fazenda_id_ext).first()
-                            or Fazenda.objects.filter(filial=fazenda_id_ext).first()
-                            or (Fazenda.objects.filter(filial=f"010{fazenda_id_ext}").first() if fazenda_id_ext.isdigit() and len(fazenda_id_ext) == 3 else None)
-                            or Fazenda.objects.filter(codigo=fazenda_id_ext).first()
-                            or Fazenda.objects.filter(nome__iexact=faz_nome_clean).first()
-                        )
-                    if not fazenda:
-                        if fazenda_id_ext:
-                            erros.append({
-                                "item": label_identificador,
-                                "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
-                            })
-                            continue
-                        fazenda = fazenda_padrao
-
-                    sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
-                    if talhao_fisico_cod and talhao_fisico_cod != pivo_talhao_cod:
-                        _, extra_fis = _gerar_candidatos_pivo(talhao_fisico_cod)
-                        for ef in extra_fis:
-                            if ef not in fis_cands:
-                                fis_cands.append(ef)
-
-                    # 2. Busca Pivô Talhão (Subdivisão) existente
-                    pivo_talhao = None
-                    for cand in sub_cands:
-                        pivo_talhao = (
-                            PivoTalhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()
-                            if fazenda
-                            else PivoTalhao.objects.filter(codigo__iexact=cand).first()
-                        )
-                        if pivo_talhao:
-                            break
-                    if not pivo_talhao and id_ext:
-                        pivo_talhao = PivoTalhao.objects.filter(id_externo=id_ext).first()
-
-                    # 3. Talhão Físico (Pivô Cheio)
-                    talhao_fisico = pivo_talhao.pivo_fisico if (pivo_talhao and pivo_talhao.pivo_fisico) else None
-                    if not talhao_fisico:
-                        for cand in fis_cands:
-                            if fazenda:
-                                talhao_fisico = (
-                                    Talhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()
-                                    or Talhao.objects.filter(id_externo=cand, fazenda=fazenda).first()
-                                )
-                            else:
-                                talhao_fisico = (
-                                    Talhao.objects.filter(codigo__iexact=cand).first()
-                                    or Talhao.objects.filter(id_externo=cand).first()
-                                )
-                            if talhao_fisico:
-                                break
-
-                    # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
-                    raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
-                    if not talhao_fisico and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
-                            talhao_fisico, _ = Talhao.objects.get_or_create(
-                                fazenda=fazenda,
-                                codigo=novo_cod_fis,
-                                defaults={
-                                    "nome": novo_cod_fis,
-                                    "descricao": f"{novo_cod_fis} - {fazenda.nome}",
-                                    "area_ha": area_ha if area_ha > 0 else 0,
-                                    "ativo": True,
-                                },
-                            )
-
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
-                    if not pivo_talhao and fazenda and raw_cod_pivo:
-                        pt_codigo = raw_cod_pivo[:50]
-
-                        pivo_talhao = (
-                            PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()
-                        )
-                        if not pivo_talhao:
-                            pivo_talhao = PivoTalhao.objects.create(
-                                fazenda=fazenda,
-                                pivo_fisico=talhao_fisico,
-                                codigo=pt_codigo,
-                                nome=pt_codigo,
-                                descricao=f"{pt_codigo} - {fazenda.nome}",
-                                area_ha=area_ha if area_ha > 0 else (talhao_fisico.area_ha if talhao_fisico else 0),
-                                ativo=True,
-                            )
-
-                    if area_ha <= 0.0:
-                        if pivo_talhao and pivo_talhao.area_ha:
-                            area_ha = float(pivo_talhao.area_ha)
-                        elif talhao_fisico and talhao_fisico.area_ha:
-                            area_ha = float(talhao_fisico.area_ha)
-
-                    # 4. Pivô
-                    pivo = None
-                    if talhao_fisico:
-                        pivo = Pivo.objects.filter(fazenda=fazenda, talhao=talhao_fisico).first()
-
-                    # 5. Safra
-                    safra = None
-                    if safra_id_ext:
-                        safra_nome_fmt = (
-                            f"{safra_id_ext[:2]}/{safra_id_ext[2:]}"
-                            if safra_id_ext.isdigit() and len(safra_id_ext) == 4
-                            else safra_id_ext
-                        )
-                        safra = (
-                            Safra.objects.filter(id_externo=safra_id_ext).first()
-                            or Safra.objects.filter(nome__iexact=safra_id_ext).first()
-                            or Safra.objects.filter(nome__iexact=safra_nome_fmt).first()
-                        )
-                        if not safra:
-                            safra, _ = Safra.objects.get_or_create(
-                                nome=safra_nome_fmt,
-                                defaults={"descricao": f"Safra {safra_nome_fmt}", "ativa": True}
-                            )
-
-                    # 6. Ciclo
-                    ciclo = None
-                    if ciclo_raw:
-                        ciclo = Ciclo.objects.filter(descricao__icontains=ciclo_raw).first()
-                        if not ciclo:
-                            ciclo_upper = ciclo_raw.upper()
-                            if "VERAO" in ciclo_upper or "VERÃO" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="VER").first()
-                            elif "SAFRINHA" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="SAFRINHA").first()
-                            elif "INVERNO" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="INVERNO").first()
-
-                    # 7. Cultura
-                    cultura = None
-                    if cultura_id_ext:
-                        cultura = (
-                            Cultura.objects.filter(id_externo=cultura_id_ext).first()
-                            or Cultura.objects.filter(descricao_abreviada__iexact=cultura_id_ext).first()
-                            or Cultura.objects.filter(descricao__iexact=cultura_id_ext).first()
-                        )
-                        if not cultura:
-                            cultura = Cultura.objects.create(
-                                descricao=cultura_id_ext.upper(),
-                                descricao_abreviada=cultura_id_ext.upper(),
-                                id_externo=cultura_id_ext if cultura_id_ext.isdigit() else "",
-                            )
-
-                    # 8. Variedade
-                    variedade = None
-                    if variedade_id_ext:
-                        variedade = (
-                            Variedade.objects.filter(id_externo=variedade_id_ext).first()
-                            or (Variedade.objects.filter(descricao__iexact=variedade_id_ext, cultura=cultura).first() if cultura else None)
-                            or Variedade.objects.filter(descricao__iexact=variedade_id_ext).first()
-                        )
-                        if not variedade and cultura:
-                            variedade = Variedade.objects.create(
-                                descricao=variedade_id_ext.upper(),
-                                cultura=cultura,
-                                id_externo=variedade_id_ext if variedade_id_ext.isdigit() else "",
-                                ativo=True,
-                            )
-
-                    # 9. Parceiro
-                    parceiro = None
-                    if parceiro_id_ext:
-                        parceiro = (
-                            Parceiro.objects.filter(id_externo=parceiro_id_ext).first()
-                            or Parceiro.objects.filter(cpf_cnpj=parceiro_id_ext).first()
-                            or Parceiro.objects.filter(nome__icontains=parceiro_id_ext).first()
-                        )
-
-                    # 10. Localização do registro existente para criação ou atualização
-                    obj = None
-                    if id_ext:
-                        obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
-                        qs_match = PlanoOperacional.objects.filter(
-                            fazenda=fazenda,
-                            talhao=talhao_fisico,
-                            cultura=cultura,
-                            data_plantio=d_ini,
-                        )
-                        if pivo_talhao:
-                            qs_match = qs_match.filter(pivo_talhao=pivo_talhao)
-                        if variedade:
-                            qs_match = qs_match.filter(variedade=variedade)
-                        obj = qs_match.first()
-
-                    if obj:
-                        if sobrescrever_existentes:
-                            if id_ext: obj.id_externo = id_ext
-                            if pivo_talhao_cod or talhao_fisico_cod:
-                                obj.codigo_talhao_externo = (pivo_talhao_cod or talhao_fisico_cod)[:80]
-                            if fazenda: obj.fazenda = fazenda
-                            if talhao_fisico: obj.talhao = talhao_fisico
-                            if pivo_talhao: obj.pivo_talhao = pivo_talhao
-                            if pivo: obj.pivo = pivo
-                            if safra: obj.safra = safra
-                            if ciclo: obj.ciclo = ciclo
-                            if cultura: obj.cultura = cultura
-                            if variedade: obj.variedade = variedade
-                            if parceiro: obj.parceiro = parceiro
-                            obj.data_plantio = d_ini
-                            if d_fim: obj.data_colheita_prevista = d_fim
-                            if d_ini_real: obj.data_plantio_real = d_ini_real
-                            if d_fim_real: obj.data_colheita_real = d_fim_real
-                            if area_ha > 0: obj.area_planejada_ha = area_ha
-                            if status_plano: obj.status = status_plano
-                            if obs: obj.observacoes = obs
-                            obj.permite_sobreposicao = True
-                            obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
-                            obj.save()
-                            if pivo_talhao and area_ha > 0:
-                                pivos_talhao_tocados.add(pivo_talhao.id)
-                            total_atualizados += 1
-                        else:
-                            total_ignorados += 1
-                    else:
-                        PlanoOperacional.objects.create(
-                            id_externo=id_ext,
-                            codigo_talhao_externo=(pivo_talhao_cod or talhao_fisico_cod)[:80],
-                            fazenda=fazenda,
-                            talhao=talhao_fisico,
-                            pivo_talhao=pivo_talhao,
-                            pivo=pivo,
-                            safra=safra,
-                            ciclo=ciclo,
-                            cultura=cultura,
-                            variedade=variedade,
-                            parceiro=parceiro,
-                            data_plantio=d_ini,
-                            data_colheita_prevista=d_fim,
-                            data_plantio_real=d_ini_real,
-                            data_colheita_real=d_fim_real,
-                            area_planejada_ha=area_ha,
-                            status=status_plano or "PLANEJADO",
-                            observacoes=obs,
-                            permite_sobreposicao=True,
-                            justificativa_sobreposicao="Importado via Integração API / PIMS",
-                        )
-                        if pivo_talhao and area_ha > 0:
-                            pivos_talhao_tocados.add(pivo_talhao.id)
-                        total_criados += 1
-                except Exception as e:
-                    erros.append({"item": label_identificador, "erro": str(e)})
-
-            # Mantém a área de referência do cadastro de Talhão alinhada à área total (somando variedades) da safra/cultura mais recente
-            for pt_id in pivos_talhao_tocados:
-                try:
-                    with transaction.atomic():
-                        plano_mais_recente = (
-                            PlanoOperacional.objects.filter(pivo_talhao_id=pt_id, area_planejada_ha__gt=0)
-                            .order_by("-data_plantio", "-criado_em")
-                            .first()
-                        )
-                        if plano_mais_recente:
-                            from django.db.models import Sum
-                            qs_mesmo_ciclo = PlanoOperacional.objects.filter(
-                                pivo_talhao_id=pt_id,
-                                safra=plano_mais_recente.safra,
-                                cultura=plano_mais_recente.cultura,
-                            )
-                            area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
-                            if area_total_ciclo and area_total_ciclo > 0:
-                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
-                except Exception:
-                    pass
-
         elif entidade == "culturas":
             from apps.operations.models import Cultura
             for item in itens:
@@ -1797,20 +1476,30 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.descricao = desc_safe
-                                if abrev_safe: obj.descricao_abreviada = abrev_safe
-                                if id_ext_safe: obj.id_externo = id_ext_safe
-                                if dias_ciclo is not None: obj.dias_ciclo = dias_ciclo
+                                if "descricao" in campos_permitidos_api:
+                                    obj.descricao = desc_safe
+                                if "descricao_abreviada" in campos_permitidos_api and abrev_safe:
+                                    obj.descricao_abreviada = abrev_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
+                                if "dias_ciclo" in campos_permitidos_api and dias_ciclo is not None:
+                                    obj.dias_ciclo = dias_ciclo
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Cultura.objects.create(
+                            obj = Cultura.objects.create(
                                 descricao=desc_safe,
                                 descricao_abreviada=abrev_safe,
                                 id_externo=id_ext_safe,
                                 dias_ciclo=dias_ciclo,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
                             total_criados += 1
                 except Exception as e:
@@ -1852,21 +1541,31 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.descricao = desc_safe
-                                if cultura: obj.cultura = cultura
-                                if id_ext_safe: obj.id_externo = id_ext_safe
-                                if dias_ciclo is not None: obj.dias_ciclo = dias_ciclo
+                                if "descricao" in campos_permitidos_api:
+                                    obj.descricao = desc_safe
+                                if "cultura" in campos_permitidos_api and cultura:
+                                    obj.cultura = cultura
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
+                                if "dias_ciclo" in campos_permitidos_api and dias_ciclo is not None:
+                                    obj.dias_ciclo = dias_ciclo
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Variedade.objects.create(
+                            obj = Variedade.objects.create(
                                 descricao=desc_safe,
                                 cultura=cultura,
                                 id_externo=id_ext_safe,
                                 dias_ciclo=dias_ciclo,
                                 ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
                             total_criados += 1
                 except Exception as e:
@@ -1919,18 +1618,26 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.codigo = cod_final
-                                obj.nome = nome_final
-                                obj.descricao = desc_final
-                                if area_ha: obj.area_ha = area_ha
-                                if fazenda: obj.fazenda = fazenda
-                                if id_ext_safe: obj.id_externo = id_ext_safe
+                                if "codigo" in campos_permitidos_api:
+                                    obj.codigo = cod_final
+                                if "descricao" in campos_permitidos_api:
+                                    obj.nome = nome_final
+                                    obj.descricao = desc_final
+                                if "area_ha" in campos_permitidos_api and area_ha:
+                                    obj.area_ha = area_ha
+                                if "fazenda" in campos_permitidos_api and fazenda:
+                                    obj.fazenda = fazenda
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Talhao.objects.create(
+                            obj = Talhao.objects.create(
                                 fazenda=fazenda,
                                 codigo=cod_final,
                                 nome=nome_final,
@@ -1938,6 +1645,9 @@ def executar_importacao_itens(
                                 area_ha=area_ha,
                                 id_externo=id_ext_safe,
                                 ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
                             total_criados += 1
                 except Exception as e:
@@ -1988,7 +1698,7 @@ def executar_importacao_itens(
                 import re as _re_talhao
                 cod_up_check = cod_final.strip().upper()
                 if _re_talhao.match(r"^(P0\d|PA\d)", cod_up_check):
-                    ignorados += 1
+                    total_ignorados += 1
                     continue
 
                 pivo_fisico = None
@@ -2020,20 +1730,31 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.codigo = cod_final
-                                obj.nome = nome_final
-                                obj.descricao = desc_final
-                                if area_ha: obj.area_ha = area_ha
-                                if fazenda: obj.fazenda = fazenda
-                                if pivo_fisico: obj.pivo_fisico = pivo_fisico
-                                if id_ext_safe: obj.id_externo = id_ext_safe
-                                if id_ext_fis_safe: obj.id_externo_fisico = id_ext_fis_safe
+                                if "codigo" in campos_permitidos_api:
+                                    obj.codigo = cod_final
+                                if "descricao" in campos_permitidos_api:
+                                    obj.nome = nome_final
+                                    obj.descricao = desc_final
+                                if "area_ha" in campos_permitidos_api and area_ha:
+                                    obj.area_ha = area_ha
+                                if "fazenda" in campos_permitidos_api and fazenda:
+                                    obj.fazenda = fazenda
+                                if "pivo_fisico" in campos_permitidos_api:
+                                    if pivo_fisico:
+                                        obj.pivo_fisico = pivo_fisico
+                                    if id_ext_fis_safe:
+                                        obj.id_externo_fisico = id_ext_fis_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            PivoTalhao.objects.create(
+                            obj = PivoTalhao.objects.create(
                                 fazenda=fazenda,
                                 pivo_fisico=pivo_fisico,
                                 codigo=cod_final,
@@ -2043,6 +1764,9 @@ def executar_importacao_itens(
                                 id_externo=id_ext_safe,
                                 id_externo_fisico=id_ext_fis_safe,
                                 ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
                             )
                             total_criados += 1
                 except Exception as e:
@@ -2073,399 +1797,35 @@ def executar_importacao_itens(
 
                         if obj:
                             if sobrescrever_existentes:
-                                obj.nome = nome_safe
-                                if cpf_safe: obj.cpf_cnpj = cpf_safe
-                                if id_ext_safe: obj.id_externo = id_ext_safe
-                                if descricao: obj.descricao = descricao
+                                if "nome" in campos_permitidos_api:
+                                    obj.nome = nome_safe
+                                if "cpf_cnpj" in campos_permitidos_api and cpf_safe:
+                                    obj.cpf_cnpj = cpf_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    obj.id_externo = id_ext_safe
+                                if "descricao" in campos_permitidos_api and descricao:
+                                    obj.descricao = descricao
                                 obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
                                 total_atualizados += 1
                             else:
                                 total_ignorados += 1
                         else:
-                            Parceiro.objects.create(
+                            obj = Parceiro.objects.create(
                                 nome=nome_safe,
                                 cpf_cnpj=cpf_safe,
                                 id_externo=id_ext_safe,
                                 descricao=descricao,
                                 ativo=True,
                             )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
+                            )
                             total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
-
-        elif entidade == "planejamento":
-            from apps.operations.models import PlanoOperacional, Safra, Ciclo, Cultura, Variedade, Parceiro
-            from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
-
-            fazenda_padrao = Fazenda.objects.first()
-            pivos_talhao_tocados = set()
-
-            for item in itens:
-                id_ext = str(item.get("id_externo") or "").strip()
-                fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
-                safra_id_ext = str(item.get("safra_id_externo") or "").strip()
-                ciclo_raw = str(item.get("ciclo_numero") or "").strip()
-                cultura_id_ext = str(item.get("cultura_id_externo") or "").strip()
-                variedade_id_ext = str(item.get("variedade_id_externo") or "").strip()
-                parceiro_id_ext = str(item.get("parceiro_id_externo") or "").strip()
-                talhao_fisico_cod = str(item.get("talhao_fisico_codigo") or "").strip()
-                pivo_talhao_cod = str(item.get("pivo_talhao_codigo") or "").strip()
-                dt_plantio = str(item.get("data_plantio") or "").strip()
-                dt_colheita = str(item.get("data_colheita_prevista") or "").strip()
-                dt_plantio_real = str(item.get("data_plantio_real") or "").strip() or None
-                dt_colheita_real = str(item.get("data_colheita_real") or "").strip() or None
-                status_plano = str(item.get("status") or "").strip().upper()
-                obs = str(item.get("observacoes") or "").strip()
-                raw_area = item.get("area_planejada_ha")
-                try:
-                    area_ha = float(str(raw_area).replace(",", ".")) if raw_area not in (None, "") else 0.0
-                except (TypeError, ValueError):
-                    area_ha = 0.0
-
-                label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
-
-                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
-                import re as _re_plan
-                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
-                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
-                    ignorados += 1
-                    continue
-
-                if not dt_plantio:
-                    erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
-                    continue
-
-                try:
-                    import re
-
-                    def _parse_date(d_str):
-                        if not d_str: return None
-                        d_clean = d_str[:10].replace("/", "-")
-                        parts = d_clean.split("-")
-                        if len(parts) == 3:
-                            if len(parts[0]) == 4:
-                                return d_clean
-                            elif len(parts[2]) == 4:
-                                return f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
-                            elif len(parts[2]) == 2:
-                                return f"20{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
-                        return d_clean
-
-                    def _gerar_candidatos_pivo(cod_raw):
-                        cod = str(cod_raw or "").strip().upper()
-                        if not cod:
-                            return [], []
-                        sub_cands = [cod]
-                        fis_cands = [cod]
-                        # Padrão PIMS: P1A, P10B, P6B
-                        m = re.match(r"^P0*(\d+)([A-Z]+)$", cod)
-                        if m:
-                            num, suf = m.group(1), m.group(2)
-                            sub_cands.extend([f"PIVO {num}-{suf}", f"PIVÔ {num}-{suf}", f"PIVO {num}{suf}", f"{num}-{suf}"])
-                            fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", f"P{num}", num])
-                        else:
-                            m_p = re.match(r"^P0*(\d+)$", cod)
-                            if m_p:
-                                num = m_p.group(1)
-                                fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", num])
-                            else:
-                                m_sub = re.match(r"^0*(\d+)([A-Z]+)$", cod)
-                                if m_sub:
-                                    num, suf = m_sub.group(1), m_sub.group(2)
-                                    sub_cands.extend([f"{num}-{suf}", f"PIVO {num}-{suf}", f"0{num}-{suf}"])
-                                    fis_cands.extend([f"PIVO {num}", num, cod])
-                                elif cod.isdigit():
-                                    num = str(int(cod))
-                                    fis_cands.extend([num, f"PIVO {num}", f"TALHAO {num}"])
-                        return list(dict.fromkeys(sub_cands)), list(dict.fromkeys(fis_cands))
-
-                    d_ini = _parse_date(dt_plantio)
-                    d_fim = _parse_date(dt_colheita)
-                    d_ini_real = _parse_date(dt_plantio_real)
-                    d_fim_real = _parse_date(dt_colheita_real)
-
-                    if not status_plano:
-                        hoje_iso = timezone.localdate().isoformat()
-                        ref_ini = d_ini_real or d_ini
-                        ref_fim = d_fim_real or d_fim
-                        if ref_fim and ref_fim < hoje_iso:
-                            status_plano = "COLHIDO"
-                        elif ref_ini and ref_ini <= hoje_iso:
-                            status_plano = "FINALIZADO"
-                        else:
-                            status_plano = "PLANEJADO"
-
-                    # 1. Fazenda
-                    fazenda = None
-                    if fazenda_id_ext:
-                        faz_nome_clean = fazenda_id_ext.split(" - ", 1)[1].strip() if " - " in fazenda_id_ext else fazenda_id_ext
-                        fazenda = (
-                            Fazenda.objects.filter(id_externo=fazenda_id_ext).first()
-                            or Fazenda.objects.filter(filial=fazenda_id_ext).first()
-                            or (Fazenda.objects.filter(filial=f"010{fazenda_id_ext}").first() if fazenda_id_ext.isdigit() and len(fazenda_id_ext) == 3 else None)
-                            or Fazenda.objects.filter(codigo=fazenda_id_ext).first()
-                            or Fazenda.objects.filter(nome__iexact=faz_nome_clean).first()
-                        )
-                    if not fazenda:
-                        if fazenda_id_ext:
-                            erros.append({
-                                "item": label_identificador,
-                                "erro": f"Fazenda '{fazenda_id_ext}' não cadastrada no sistema. Sincronize esta fazenda antes de importar o planejamento.",
-                            })
-                            continue
-                        fazenda = fazenda_padrao
-
-                    sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
-                    if talhao_fisico_cod and talhao_fisico_cod != pivo_talhao_cod:
-                        _, extra_fis = _gerar_candidatos_pivo(talhao_fisico_cod)
-                        for ef in extra_fis:
-                            if ef not in fis_cands:
-                                fis_cands.append(ef)
-
-                    # 2. Busca Pivô Talhão (Subdivisão) existente
-                    pivo_talhao = None
-                    for cand in sub_cands:
-                        pivo_talhao = (
-                            PivoTalhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()
-                            if fazenda
-                            else PivoTalhao.objects.filter(codigo__iexact=cand).first()
-                        )
-                        if pivo_talhao:
-                            break
-                    if not pivo_talhao and id_ext:
-                        pivo_talhao = PivoTalhao.objects.filter(id_externo=id_ext).first()
-
-                    # 3. Talhão Físico (Pivô Cheio)
-                    talhao_fisico = pivo_talhao.pivo_fisico if (pivo_talhao and pivo_talhao.pivo_fisico) else None
-                    if not talhao_fisico:
-                        for cand in fis_cands:
-                            if fazenda:
-                                talhao_fisico = (
-                                    Talhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()
-                                    or Talhao.objects.filter(id_externo=cand, fazenda=fazenda).first()
-                                )
-                            else:
-                                talhao_fisico = (
-                                    Talhao.objects.filter(codigo__iexact=cand).first()
-                                    or Talhao.objects.filter(id_externo=cand).first()
-                                )
-                            if talhao_fisico:
-                                break
-
-                    # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
-                    raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
-                    if not talhao_fisico and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
-                            talhao_fisico, _ = Talhao.objects.get_or_create(
-                                fazenda=fazenda,
-                                codigo=novo_cod_fis,
-                                defaults={
-                                    "nome": novo_cod_fis,
-                                    "descricao": f"{novo_cod_fis} - {fazenda.nome}",
-                                    "area_ha": area_ha if area_ha > 0 else 0,
-                                    "ativo": True,
-                                },
-                            )
-
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
-                    if not pivo_talhao and fazenda and raw_cod_pivo:
-                        pt_codigo = raw_cod_pivo[:50]
-
-                        pivo_talhao = (
-                            PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()
-                        )
-                        if not pivo_talhao:
-                            pivo_talhao = PivoTalhao.objects.create(
-                                fazenda=fazenda,
-                                pivo_fisico=talhao_fisico,
-                                codigo=pt_codigo,
-                                nome=pt_codigo,
-                                descricao=f"{pt_codigo} - {fazenda.nome}",
-                                area_ha=area_ha if area_ha > 0 else (talhao_fisico.area_ha if talhao_fisico else 0),
-                                ativo=True,
-                            )
-
-                    if area_ha <= 0.0:
-                        if pivo_talhao and pivo_talhao.area_ha:
-                            area_ha = float(pivo_talhao.area_ha)
-                        elif talhao_fisico and talhao_fisico.area_ha:
-                            area_ha = float(talhao_fisico.area_ha)
-
-                    # 4. Pivô
-                    pivo = None
-                    if talhao_fisico:
-                        pivo = Pivo.objects.filter(fazenda=fazenda, talhao=talhao_fisico).first()
-
-                    # 5. Safra
-                    safra = None
-                    if safra_id_ext:
-                        safra_nome_fmt = (
-                            f"{safra_id_ext[:2]}/{safra_id_ext[2:]}"
-                            if safra_id_ext.isdigit() and len(safra_id_ext) == 4
-                            else safra_id_ext
-                        )
-                        safra = (
-                            Safra.objects.filter(id_externo=safra_id_ext).first()
-                            or Safra.objects.filter(nome__iexact=safra_id_ext).first()
-                            or Safra.objects.filter(nome__iexact=safra_nome_fmt).first()
-                        )
-                        if not safra:
-                            safra, _ = Safra.objects.get_or_create(
-                                nome=safra_nome_fmt,
-                                defaults={"descricao": f"Safra {safra_nome_fmt}", "ativa": True}
-                            )
-
-                    # 6. Ciclo
-                    ciclo = None
-                    if ciclo_raw:
-                        ciclo = Ciclo.objects.filter(descricao__icontains=ciclo_raw).first()
-                        if not ciclo:
-                            ciclo_upper = ciclo_raw.upper()
-                            if "VERAO" in ciclo_upper or "VERÃO" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="VER").first()
-                            elif "SAFRINHA" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="SAFRINHA").first()
-                            elif "INVERNO" in ciclo_upper:
-                                ciclo = Ciclo.objects.filter(descricao__icontains="INVERNO").first()
-
-                    # 7. Cultura
-                    cultura = None
-                    if cultura_id_ext:
-                        cultura = (
-                            Cultura.objects.filter(id_externo=cultura_id_ext).first()
-                            or Cultura.objects.filter(descricao_abreviada__iexact=cultura_id_ext).first()
-                            or Cultura.objects.filter(descricao__iexact=cultura_id_ext).first()
-                        )
-                        if not cultura:
-                            cultura = Cultura.objects.create(
-                                descricao=cultura_id_ext.upper(),
-                                descricao_abreviada=cultura_id_ext.upper(),
-                                id_externo=cultura_id_ext if cultura_id_ext.isdigit() else "",
-                            )
-
-                    # 8. Variedade
-                    variedade = None
-                    if variedade_id_ext:
-                        variedade = (
-                            Variedade.objects.filter(id_externo=variedade_id_ext).first()
-                            or (Variedade.objects.filter(descricao__iexact=variedade_id_ext, cultura=cultura).first() if cultura else None)
-                            or Variedade.objects.filter(descricao__iexact=variedade_id_ext).first()
-                        )
-                        if not variedade and cultura:
-                            variedade = Variedade.objects.create(
-                                descricao=variedade_id_ext.upper(),
-                                cultura=cultura,
-                                id_externo=variedade_id_ext if variedade_id_ext.isdigit() else "",
-                                ativo=True,
-                            )
-
-                    # 9. Parceiro
-                    parceiro = None
-                    if parceiro_id_ext:
-                        parceiro = (
-                            Parceiro.objects.filter(id_externo=parceiro_id_ext).first()
-                            or Parceiro.objects.filter(cpf_cnpj=parceiro_id_ext).first()
-                            or Parceiro.objects.filter(nome__icontains=parceiro_id_ext).first()
-                        )
-
-                    # 10. Localização do registro existente para criação ou atualização
-                    obj = None
-                    if id_ext:
-                        obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
-                        qs_match = PlanoOperacional.objects.filter(
-                            fazenda=fazenda,
-                            talhao=talhao_fisico,
-                            cultura=cultura,
-                            data_plantio=d_ini,
-                        )
-                        if pivo_talhao:
-                            qs_match = qs_match.filter(pivo_talhao=pivo_talhao)
-                        if variedade:
-                            qs_match = qs_match.filter(variedade=variedade)
-                        obj = qs_match.first()
-
-                    if obj:
-                        if sobrescrever_existentes:
-                            if id_ext: obj.id_externo = id_ext
-                            if pivo_talhao_cod or talhao_fisico_cod:
-                                obj.codigo_talhao_externo = (pivo_talhao_cod or talhao_fisico_cod)[:80]
-                            if fazenda: obj.fazenda = fazenda
-                            if talhao_fisico: obj.talhao = talhao_fisico
-                            if pivo_talhao: obj.pivo_talhao = pivo_talhao
-                            if pivo: obj.pivo = pivo
-                            if safra: obj.safra = safra
-                            if ciclo: obj.ciclo = ciclo
-                            if cultura: obj.cultura = cultura
-                            if variedade: obj.variedade = variedade
-                            if parceiro: obj.parceiro = parceiro
-                            obj.data_plantio = d_ini
-                            if d_fim: obj.data_colheita_prevista = d_fim
-                            if d_ini_real: obj.data_plantio_real = d_ini_real
-                            if d_fim_real: obj.data_colheita_real = d_fim_real
-                            if area_ha > 0: obj.area_planejada_ha = area_ha
-                            if status_plano: obj.status = status_plano
-                            if obs: obj.observacoes = obs
-                            obj.permite_sobreposicao = True
-                            obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
-                            obj.save()
-                            if pivo_talhao and area_ha > 0:
-                                pivos_talhao_tocados.add(pivo_talhao.id)
-                            total_atualizados += 1
-                        else:
-                            total_ignorados += 1
-                    else:
-                        PlanoOperacional.objects.create(
-                            id_externo=id_ext,
-                            codigo_talhao_externo=(pivo_talhao_cod or talhao_fisico_cod)[:80],
-                            fazenda=fazenda,
-                            talhao=talhao_fisico,
-                            pivo_talhao=pivo_talhao,
-                            pivo=pivo,
-                            safra=safra,
-                            ciclo=ciclo,
-                            cultura=cultura,
-                            variedade=variedade,
-                            parceiro=parceiro,
-                            data_plantio=d_ini,
-                            data_colheita_prevista=d_fim,
-                            data_plantio_real=d_ini_real,
-                            data_colheita_real=d_fim_real,
-                            area_planejada_ha=area_ha,
-                            status=status_plano or "PLANEJADO",
-                            observacoes=obs,
-                            permite_sobreposicao=True,
-                            justificativa_sobreposicao="Importado via Integração API / PIMS",
-                        )
-                        if pivo_talhao and area_ha > 0:
-                            pivos_talhao_tocados.add(pivo_talhao.id)
-                        total_criados += 1
-                except Exception as e:
-                    erros.append({"item": label_identificador, "erro": str(e)})
-
-            # Mantém a área de referência do cadastro de Talhão alinhada à área total (somando variedades) da safra/cultura mais recente
-            for pt_id in pivos_talhao_tocados:
-                try:
-                    with transaction.atomic():
-                        plano_mais_recente = (
-                            PlanoOperacional.objects.filter(pivo_talhao_id=pt_id, area_planejada_ha__gt=0)
-                            .order_by("-data_plantio", "-criado_em")
-                            .first()
-                        )
-                        if plano_mais_recente:
-                            from django.db.models import Sum
-                            qs_mesmo_ciclo = PlanoOperacional.objects.filter(
-                                pivo_talhao_id=pt_id,
-                                safra=plano_mais_recente.safra,
-                                cultura=plano_mais_recente.cultura,
-                            )
-                            area_total_ciclo = qs_mesmo_ciclo.aggregate(total=Sum("area_planejada_ha"))["total"]
-                            if area_total_ciclo and area_total_ciclo > 0:
-                                PivoTalhao.objects.filter(id=pt_id).update(area_ha=area_total_ciclo)
-                except Exception:
-                    pass
 
     # Registro de Auditoria (fora da transação principal para nunca fazer rollback dos dados importados)
     try:

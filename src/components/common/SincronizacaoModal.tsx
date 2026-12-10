@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { CloudDownload, Search, RefreshCw, Loader2, Check, GitMerge, PlusCircle } from "lucide-react";
+import { CloudDownload, Search, RefreshCw, Loader2, Check, GitMerge, PlusCircle, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, type IntegracaoMergeConfig } from "@/services/api";
 import { SyncMergePanel } from "@/components/common/SyncMergePanel";
@@ -215,41 +215,57 @@ export function SincronizacaoModal({
             </div>
           </div>
 
-          {/* Seletor de Modo: Inclusão vs Alteração (Merge / Conciliação) */}
+          {/* Seletor de Modo: no Fluxo de Confirmação tudo passa pela conciliação; na Inclusão Direta ambos os modos ficam acessíveis */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
-              <button
-                type="button"
-                onClick={() => setSyncMode("inclusao")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  syncMode === "inclusao"
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <PlusCircle className="size-3.5" />
-                Inclusão
-              </button>
-              <button
-                type="button"
-                onClick={() => setSyncMode("merge")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  syncMode === "merge"
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <GitMerge className="size-3.5" />
-                Alteração / Merge
-              </button>
-            </div>
+            {mergeConfig?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge
+                  variant="outline"
+                  className="text-[11px] font-semibold bg-primary/10 text-primary border-primary/30 gap-1.5 py-1 px-2.5"
+                >
+                  <GitMerge className="size-3.5" />
+                  Fluxo de Confirmação (Conciliação / Merge) ativo nesta API
+                </Badge>
+                <span className="text-[11px] text-muted-foreground">
+                  Todos os itens passam por revisão antes de incluir ou atualizar.
+                </span>
+              </div>
+            ) : (
+              <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSyncMode("inclusao")}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    syncMode === "inclusao"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <PlusCircle className="size-3.5" />
+                  Inclusão / Atualização Direta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncMode("merge")}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    syncMode === "merge"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <GitMerge className="size-3.5" />
+                  Alteração / Merge
+                </button>
+              </div>
+            )}
 
-            {mergeConfig?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" && (
+            {(mergeConfig?.regras_automaticas || []).filter((r) => r.ativa).length > 0 && (
               <Badge
                 variant="outline"
-                className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/30"
+                className="text-[10px] font-semibold bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/35 gap-1"
               >
-                Fluxo de Confirmação ativo nesta API
+                <Zap className="size-3" />
+                {(mergeConfig?.regras_automaticas || []).filter((r) => r.ativa).length} regra(s) automática(s) ativa(s)
               </Badge>
             )}
           </div>
@@ -318,7 +334,15 @@ export function SincronizacaoModal({
                 onChange={(e) => setOverwriteExisting(e.target.checked)}
                 className="rounded border-input text-primary focus:ring-primary size-3.5 cursor-pointer"
               />
-              Substituir cadastro caso já exista o mesmo ID Externo
+              <span>
+                Atualizar registros existentes (mesmo ID Externo)
+                {mergeConfig && (
+                  <span className="text-muted-foreground font-normal">
+                    {" "}
+                    — apenas nos {mergeConfig.campos_alteracao_permitidos?.length ?? 0} campo(s) permitidos na API
+                  </span>
+                )}
+              </span>
             </label>
           </div>
 
