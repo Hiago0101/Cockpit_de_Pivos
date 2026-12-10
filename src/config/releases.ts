@@ -24,6 +24,20 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Evolução completa no motor de integrações API com fluxo assistido de conciliação, regras condicionais automáticas e suporte a parâmetros Query dinâmicos em requisições GET.",
     alteracoes: [
       {
+        categoria: "correcao",
+        modulo: "Cockpit",
+        titulo: "Remoção de linhas vazias geradas por planejamentos fora do período",
+        descricao:
+          "Corrigido o cálculo de faixas no cronograma do Cockpit para alocar altura apenas aos planejamentos visíveis no período filtrado, eliminando linhas vazias e quadros de janela livre esticados causados por ciclos de períodos antigos.",
+      },
+      {
+        categoria: "correcao",
+        modulo: "Cockpit & Integrações",
+        titulo: "Cálculo automático de previsão de colheita na API e proteção contra NaNd",
+        descricao:
+          "Ao incluir planejamentos via integração API sem data de colheita prevista, o sistema agora calcula automaticamente a previsão usando os dias de ciclo (Variedade → Cultura → Parâmetro do sistema) ou a colheita real, e o Cockpit trata corretamente registros já existentes sem data prevista sem exibir 'NaNd'.",
+      },
+      {
         categoria: "novidade",
         modulo: "Ciclos & Planejamento",
         titulo: "Cor personalizada no cadastro de Ciclos",
