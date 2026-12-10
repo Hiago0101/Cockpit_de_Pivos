@@ -867,15 +867,56 @@ export interface HeaderParamItem {
 
 export type ModoSemEquivalenciaIntegracao = "INCLUIR_DIRETO" | "FLUXO_CONFIRMACAO";
 
+export type IntegracaoRegraOperador =
+  | "PREENCHIDO"
+  | "VAZIO"
+  | "IGUAL"
+  | "DIFERENTE"
+  | "MENOR"
+  | "MENOR_IGUAL"
+  | "MAIOR"
+  | "MAIOR_IGUAL"
+  | "CONTEM";
+
+export type IntegracaoRegraValorTipo = "FIXO" | "HOJE" | "CAMPO";
+export type IntegracaoRegraAplicarEm = "MERGE" | "INCLUSAO" | "AMBOS";
+
+export interface IntegracaoRegraCondicao {
+  campo: string;
+  operador: IntegracaoRegraOperador;
+  valor_tipo: IntegracaoRegraValorTipo;
+  valor: string;
+}
+
+export interface IntegracaoRegraAutomatica {
+  id: string;
+  nome: string;
+  ativa: boolean;
+  aplicar_em: IntegracaoRegraAplicarEm;
+  condicoes: IntegracaoRegraCondicao[];
+  campo_destino: string;
+  valor_destino: string;
+}
+
+export interface IntegracaoRegraAplicadaPreview {
+  regra_id: string;
+  regra_nome: string;
+  valor: string;
+  resumo: string;
+}
+
 export interface IntegracaoMergeFieldOption {
   campo: string;
   rotulo: string;
+  tipo?: "text" | "number" | "date" | "status";
+  opcoes?: { valor: string; rotulo: string }[];
 }
 
 export interface IntegracaoMergeConfig {
   modo_sem_equivalencia: ModoSemEquivalenciaIntegracao;
   campos_correspondencia: string[];
   campos_alteracao_permitidos: string[];
+  regras_automaticas?: IntegracaoRegraAutomatica[];
 }
 
 export interface IntegracaoMergeLocalRecord {
@@ -895,6 +936,7 @@ export interface IntegracaoMergeItem {
   subtitulo: string;
   dados_api: Record<string, any>;
   valores_api: Record<string, string>;
+  regras_automaticas_aplicadas?: Record<string, IntegracaoRegraAplicadaPreview>;
   tipo_match: "EXATO" | "SUGERIDO" | "SEM_MATCH";
   score_match: number;
   motivos_match: string[];

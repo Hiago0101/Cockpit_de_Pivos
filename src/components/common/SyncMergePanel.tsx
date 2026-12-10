@@ -8,8 +8,11 @@ import {
   api,
   type IntegracaoMergeAnalysisResponse,
   type IntegracaoMergeApplyOperation,
+  type IntegracaoMergeFieldOption,
   type IntegracaoMergeItem,
   type IntegracaoMergeLocalRecord,
+  type IntegracaoRegraAplicadaPreview,
+  type IntegracaoRegraAutomatica,
 } from "@/services/api";
 import { toast } from "sonner";
 import {
@@ -27,6 +30,7 @@ import {
   ChevronUp,
   ArrowRight,
   Sparkles,
+  Zap,
 } from "lucide-react";
 
 interface SyncMergePanelProps {
@@ -79,33 +83,199 @@ function formatDisplayVal(campo: string, val: string | undefined | null): string
   return clean;
 }
 
+const REGRA_OP_LABELS: Record<string, string> = {
+  PREENCHIDO: "está preenchido",
+  VAZIO: "está vazio",
+  IGUAL: "=",
+  DIFERENTE: "≠",
+  MENOR: "<",
+  MENOR_IGUAL: "≤",
+  MAIOR: ">",
+  MAIOR_IGUAL: "≥",
+  CONTEM: "contém",
+};
+
+function getTodayIsoLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function normalizeDateIso(val: string | undefined | null): string {
+  const s = (val || "").trim();
+  if (!s) return "";
+  const clean = s.slice(0, 10).replace(/\//g, "-");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  const parts = clean.split("-");
+  if (parts.length === 3 && parts[2]?.length === 4) {
+    return `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
+  }
+  return clean;
+}
+
+function evaluateAutomaticRulesPreview(
+  regras: IntegracaoRegraAutomatica[] | undefined,
+  catalogo: IntegracaoMergeFieldOption[] | undefined,
+  valoresContexto: Record<string, string>,
+  contexto: "MERGE" | "INCLUSAO"
+): Record<string, IntegracaoRegraAplicadaPreview> {
+  if (!regras || regras.length === 0) return {};
+  const metaByCampo = new Map((catalogo || []).map((c) => [c.campo, c]));
+  const hoje = getTodayIsoLocal();
+  const work: Record<string, string> = { ...valoresContexto };
+  const aplicadas: Record<string, IntegracaoRegraAplicadaPreview> = {};
+  const resolved = new Set<string>();
+
+  for (const regra of regras) {
+    if (!regra || !regra.ativa) continue;
+    if (regra.aplicar_em !== "AMBOS" && regra.aplicar_em !== contexto) continue;
+    const dest = (regra.campo_destino || "").trim();
+    if (!dest || resolved.has(dest)) continue;
+    const conds = regra.condicoes || [];
+    if (conds.length === 0) continue;
+
+    const allOk = conds.every((cond) => {
+      const leftStr = (work[cond.campo] || "").trim();
+      if (cond.operador === "PREENCHIDO") return Boolean(leftStr);
+      if (cond.operador === "VAZIO") return !leftStr;
+
+      const rightStr =
+        cond.valor_tipo === "HOJE"
+          ? hoje
+          : cond.valor_tipo === "CAMPO"
+            ? (work[cond.valor] || "").trim()
+            : (cond.valor || "").trim();
+
+      const tipo = metaByCampo.get(cond.campo)?.tipo || "text";
+      if (["MENOR", "MENOR_IGUAL", "MAIOR", "MAIOR_IGUAL"].includes(cond.operador)) {
+        if (!leftStr || !rightStr) return false;
+        if (tipo === "date") {
+          const l = normalizeDateIso(leftStr);
+          const r = normalizeDateIso(rightStr);
+          if (!l || !r) return false;
+          if (cond.operador === "MENOR") return l < r;
+          if (cond.operador === "MENOR_IGUAL") return l <= r;
+          if (cond.operador === "MAIOR") return l > r;
+          return l >= r;
+        }
+        if (tipo === "number") {
+          const l = Number(leftStr.replace(",", "."));
+          const r = Number(rightStr.replace(",", "."));
+          if (Number.isNaN(l) || Number.isNaN(r)) return false;
+          if (cond.operador === "MENOR") return l < r;
+          if (cond.operador === "MENOR_IGUAL") return l <= r;
+          if (cond.operador === "MAIOR") return l > r;
+          return l >= r;
+        }
+        const l = normCompareVal(leftStr);
+        const r = normCompareVal(rightStr);
+        if (cond.operador === "MENOR") return l < r;
+        if (cond.operador === "MENOR_IGUAL") return l <= r;
+        if (cond.operador === "MAIOR") return l > r;
+        return l >= r;
+      }
+
+      if (cond.operador === "CONTEM") {
+        const l = normCompareVal(leftStr);
+        const r = normCompareVal(rightStr);
+        return Boolean(r) && l.includes(r);
+      }
+
+      if (cond.operador === "IGUAL" || cond.operador === "DIFERENTE") {
+        let eq = false;
+        if (tipo === "date") {
+          eq = normalizeDateIso(leftStr) === normalizeDateIso(rightStr);
+        } else if (tipo === "number") {
+          const l = leftStr ? Number(leftStr.replace(",", ".")) : NaN;
+          const r = rightStr ? Number(rightStr.replace(",", ".")) : NaN;
+          eq = Number.isNaN(l) && Number.isNaN(r) ? true : l === r;
+        } else {
+          eq = normCompareVal(leftStr) === normCompareVal(rightStr);
+        }
+        return cond.operador === "IGUAL" ? eq : !eq;
+      }
+      return false;
+    });
+
+    if (allOk) {
+      const valDest = (regra.valor_destino || "").trim();
+      work[dest] = valDest;
+      resolved.add(dest);
+      const condSummary = conds
+        .map((c) => {
+          const rot = metaByCampo.get(c.campo)?.rotulo || c.campo;
+          const op = REGRA_OP_LABELS[c.operador] || c.operador;
+          if (c.operador === "PREENCHIDO" || c.operador === "VAZIO") return `${rot} ${op}`;
+          const vLabel =
+            c.valor_tipo === "HOJE"
+              ? "HOJE"
+              : c.valor_tipo === "CAMPO"
+                ? metaByCampo.get(c.valor)?.rotulo || c.valor
+                : c.campo === "status" && STATUS_LABELS[c.valor]
+                  ? STATUS_LABELS[c.valor]
+                  : c.valor;
+          return `${rot} ${op} ${vLabel}`;
+        })
+        .join(" E ");
+      const destRot = metaByCampo.get(dest)?.rotulo || dest;
+      const destValLabel = dest === "status" && STATUS_LABELS[valDest] ? STATUS_LABELS[valDest] : valDest;
+      aplicadas[dest] = {
+        regra_id: regra.id,
+        regra_nome: regra.nome || "",
+        valor: valDest,
+        resumo: `SE ${condSummary} → ${destRot} = ${destValLabel}`,
+      };
+    }
+  }
+  return aplicadas;
+}
+
 function computeDivergentAllowedFields(
   item: IntegracaoMergeItem,
   local: IntegracaoMergeLocalRecord | undefined,
-  allowedFields: Set<string>
+  allowedFields: Set<string>,
+  regras?: IntegracaoRegraAutomatica[],
+  catalogo?: IntegracaoMergeFieldOption[]
 ): string[] {
   if (!local) return [];
-  const divergent: string[] = [];
+  const divergent = new Set<string>();
+  const ctx: Record<string, string> = { ...(local.valores || {}) };
+
   for (const campo of allowedFields) {
     const apiVal = (item.valores_api?.[campo] || "").trim();
     if (!apiVal) continue;
+    ctx[campo] = apiVal;
     const locVal = (local.valores?.[campo] || "").trim();
     if (normCompareVal(apiVal) !== normCompareVal(locVal)) {
-      divergent.push(campo);
+      divergent.add(campo);
     }
   }
-  return divergent;
+
+  const ruleHits = evaluateAutomaticRulesPreview(regras, catalogo, ctx, "MERGE");
+  for (const [campoDest, hit] of Object.entries(ruleHits)) {
+    const locVal = (local.valores?.[campoDest] || "").trim();
+    if (normCompareVal(hit.valor) !== normCompareVal(locVal)) {
+      divergent.add(campoDest);
+    } else {
+      divergent.delete(campoDest);
+    }
+  }
+
+  return Array.from(divergent);
 }
 
 function computeAllDivergentFields(
   item: IntegracaoMergeItem,
   local: IntegracaoMergeLocalRecord | undefined,
-  allFields: string[]
+  allFields: string[],
+  ruleOverrides?: Record<string, IntegracaoRegraAplicadaPreview>
 ): string[] {
   if (!local) return [];
   const divergent: string[] = [];
   for (const campo of allFields) {
-    const apiVal = (item.valores_api?.[campo] || "").trim();
+    const apiVal = (ruleOverrides?.[campo]?.valor ?? item.valores_api?.[campo] ?? "").trim();
     const locVal = (local.valores?.[campo] || "").trim();
     if (!apiVal && !locVal) continue;
     if (normCompareVal(apiVal) !== normCompareVal(locVal)) {
@@ -139,12 +309,14 @@ export function SyncMergePanel({
 
       const localMap = new Map(res.registros_locais.map((r) => [r.id, r]));
       const allowedSet = new Set(res.config_merge?.campos_alteracao_permitidos || []);
+      const regras = res.config_merge?.regras_automaticas || [];
+      const catalogo = res.catalogo_campos_alteracao || [];
       const initDecisions: Record<string, ItemDecision> = {};
       const autoExpand = new Set<string>();
 
       for (const item of res.itens) {
         const local = item.registro_sugerido_id ? localMap.get(item.registro_sugerido_id) : undefined;
-        const divAllowed = computeDivergentAllowedFields(item, local, allowedSet);
+        const divAllowed = computeDivergentAllowedFields(item, local, allowedSet, regras, catalogo);
         const needsLink = Boolean(item.id_externo && local && !local.id_externo);
 
         if (item.tipo_match === "EXATO" && local) {
@@ -261,7 +433,13 @@ export function SyncMergePanel({
 
   const handleSelectLocalRecord = (item: IntegracaoMergeItem, newLocalId: string) => {
     const local = localById.get(newLocalId);
-    const divAllowed = computeDivergentAllowedFields(item, local, allowedFieldsSet);
+    const divAllowed = computeDivergentAllowedFields(
+      item,
+      local,
+      allowedFieldsSet,
+      analysis?.config_merge?.regras_automaticas,
+      analysis?.catalogo_campos_alteracao
+    );
     updateDecision(item.item_key, {
       acao: "MERGE",
       registroLocalId: newLocalId || null,
@@ -497,9 +675,20 @@ export function SyncMergePanel({
           </div>
 
           {analysis && (
-            <span className="text-[11px] text-muted-foreground">
-              <strong className="text-foreground">{allowedFieldsSet.size}</strong> campo(s) liberado(s) para merge na API
-            </span>
+            <div className="flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
+              <span>
+                <strong className="text-foreground">{allowedFieldsSet.size}</strong> campo(s) liberado(s) na API
+              </span>
+              {(analysis.config_merge?.regras_automaticas || []).filter((r) => r.ativa).length > 0 && (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] py-0 gap-1 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                >
+                  <Zap className="size-2.5" />
+                  {(analysis.config_merge?.regras_automaticas || []).filter((r) => r.ativa).length} regra(s) automática(s)
+                </Badge>
+              )}
+            </div>
           )}
         </div>
 
@@ -524,7 +713,40 @@ export function SyncMergePanel({
               };
               const linkedLocal = dec.registroLocalId ? localById.get(dec.registroLocalId) : undefined;
               const isExpanded = expandedKeys.has(item.item_key);
-              const allDivFields = computeAllDivergentFields(item, linkedLocal, allCatalogFieldCodes);
+              const regrasAtivas = analysis.config_merge?.regras_automaticas || [];
+              const liveRuleHits: Record<string, IntegracaoRegraAplicadaPreview> = (() => {
+                if (dec.acao === "MERGE" && linkedLocal) {
+                  const ctxVals: Record<string, string> = { ...(linkedLocal.valores || {}) };
+                  for (const campo of allowedFieldsSet) {
+                    const v = (item.valores_api?.[campo] || "").trim();
+                    if (v && dec.camposEscolhidosApi.includes(campo)) {
+                      ctxVals[campo] = v;
+                    }
+                  }
+                  return evaluateAutomaticRulesPreview(
+                    regrasAtivas,
+                    analysis.catalogo_campos_alteracao,
+                    ctxVals,
+                    "MERGE"
+                  );
+                }
+                if (dec.acao === "INCLUIR") {
+                  return evaluateAutomaticRulesPreview(
+                    regrasAtivas,
+                    analysis.catalogo_campos_alteracao,
+                    item.valores_api || {},
+                    "INCLUSAO"
+                  );
+                }
+                return {};
+              })();
+              const liveRuleEntries = Object.entries(liveRuleHits);
+              const allDivFields = computeAllDivergentFields(
+                item,
+                linkedLocal,
+                allCatalogFieldCodes,
+                liveRuleHits
+              );
               const isManualLink = Boolean(
                 dec.registroLocalId && dec.registroLocalId !== item.registro_sugerido_id
               );
@@ -584,6 +806,19 @@ export function SyncMergePanel({
                             {allDivFields.length > 0
                               ? `${allDivFields.length} divergência(s) · ${dec.camposEscolhidosApi.length} da API`
                               : "Sem divergências"}
+                          </Badge>
+                        )}
+
+                        {liveRuleEntries.length > 0 && dec.acao !== "DESCARTAR" && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 gap-1"
+                            title={liveRuleEntries.map(([, h]) => h.resumo).join("\n")}
+                          >
+                            <Zap className="size-2.5" />
+                            {liveRuleEntries.length === 1
+                              ? `Regra: ${formatDisplayVal(liveRuleEntries[0][0], liveRuleEntries[0][1].valor)}`
+                              : `${liveRuleEntries.length} regras automáticas`}
                           </Badge>
                         )}
                       </div>
@@ -743,7 +978,9 @@ export function SyncMergePanel({
                                   const allDivAllowed = computeDivergentAllowedFields(
                                     item,
                                     linkedLocal,
-                                    allowedFieldsSet
+                                    allowedFieldsSet,
+                                    analysis.config_merge?.regras_automaticas,
+                                    analysis.catalogo_campos_alteracao
                                   );
                                   updateDecision(item.item_key, {
                                     camposEscolhidosApi: allDivAllowed,
@@ -774,20 +1011,25 @@ export function SyncMergePanel({
                                   <th className="py-2 px-3 w-[22%]">Campo</th>
                                   <th className="py-2 px-3 w-[27%]">Sistema (Atual)</th>
                                   <th className="py-2 px-1 w-[4%] text-center"></th>
-                                  <th className="py-2 px-3 w-[27%]">API (Recebido)</th>
+                                  <th className="py-2 px-3 w-[27%]">API / Regra Automática</th>
                                   <th className="py-2 px-3 w-[20%] text-right">Decisão</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border/70">
                                 {(analysis.catalogo_campos_alteracao || []).map((cDef) => {
                                   const locVal = linkedLocal.valores?.[cDef.campo] || "";
-                                  const apiVal = item.valores_api?.[cDef.campo] || "";
+                                  const ruleHit = liveRuleHits[cDef.campo];
+                                  const apiVal = ruleHit
+                                    ? ruleHit.valor
+                                    : item.valores_api?.[cDef.campo] || "";
                                   const isDifferent =
                                     Boolean(apiVal || locVal) &&
                                     normCompareVal(apiVal) !== normCompareVal(locVal);
-                                  const isAllowed = allowedFieldsSet.has(cDef.campo);
+                                  const isAllowed =
+                                    allowedFieldsSet.has(cDef.campo) || Boolean(ruleHit);
                                   const useApi = dec.camposEscolhidosApi.includes(cDef.campo);
-                                  const canApplyApi = isAllowed && isDifferent && Boolean(apiVal.trim());
+                                  const canApplyApi =
+                                    isAllowed && isDifferent && Boolean(apiVal.trim());
 
                                   return (
                                     <tr
@@ -796,7 +1038,9 @@ export function SyncMergePanel({
                                         isDifferent
                                           ? isAllowed
                                             ? useApi
-                                              ? "bg-primary/[0.06]"
+                                              ? ruleHit
+                                                ? "bg-amber-500/[0.09]"
+                                                : "bg-primary/[0.06]"
                                               : "bg-amber-500/[0.05]"
                                             : "bg-muted/30"
                                           : ""
@@ -820,13 +1064,27 @@ export function SyncMergePanel({
                                       <td
                                         className={`py-2 px-3 ${
                                           isDifferent && useApi
-                                            ? "font-bold text-primary"
+                                            ? ruleHit
+                                              ? "font-bold text-amber-700 dark:text-amber-300"
+                                              : "font-bold text-primary"
                                             : isDifferent
                                               ? "font-medium text-foreground"
                                               : "text-muted-foreground"
                                         }`}
                                       >
-                                        {formatDisplayVal(cDef.campo, apiVal)}
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span>{formatDisplayVal(cDef.campo, apiVal)}</span>
+                                          {ruleHit && (
+                                            <Badge
+                                              variant="outline"
+                                              className="text-[9.5px] py-0 px-1.5 gap-0.5 border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold"
+                                              title={`${ruleHit.regra_nome ? `${ruleHit.regra_nome}: ` : ""}${ruleHit.resumo}`}
+                                            >
+                                              <Zap className="size-2.5" />
+                                              Regra automática
+                                            </Badge>
+                                          )}
+                                        </div>
                                       </td>
                                       <td className="py-2 px-3 text-right">
                                         {!isDifferent ? (
@@ -868,11 +1126,13 @@ export function SyncMergePanel({
                                               }
                                               className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
                                                 useApi
-                                                  ? "bg-primary text-primary-foreground"
+                                                  ? ruleHit
+                                                    ? "bg-amber-600 text-white"
+                                                    : "bg-primary text-primary-foreground"
                                                   : "text-muted-foreground hover:text-foreground"
                                               }`}
                                             >
-                                              Usar API
+                                              {ruleHit ? "Usar Regra" : "Usar API"}
                                             </button>
                                           </div>
                                         )}

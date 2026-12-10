@@ -44,6 +44,9 @@ import {
   Palette,
   MessageSquareText,
   GitMerge,
+  Zap,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
@@ -75,6 +78,12 @@ import {
   type GrupoPermissaoItem,
   type AzureUserInfo,
   type ConfiguracaoIntegracaoAPI,
+  type IntegracaoRegraAutomatica,
+  type IntegracaoRegraCondicao,
+  type IntegracaoRegraOperador,
+  type IntegracaoRegraValorTipo,
+  type IntegracaoRegraAplicarEm,
+  type IntegracaoMergeFieldOption,
   type AuditLogEntry,
   type AuditLogFieldChange,
   type AuditJustificationConfig,
@@ -686,6 +695,7 @@ function ConfiguracoesPage() {
       modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
       campos_correspondencia: [],
       campos_alteracao_permitidos: [],
+      regras_automaticas: [],
     };
     setEditIntegracao({
       ...editIntegracao,
@@ -694,6 +704,124 @@ function ConfiguracoesPage() {
         [listKey]: campos,
       },
     });
+  };
+
+  const updateRegrasAutomaticas = (
+    updater: (prev: IntegracaoRegraAutomatica[]) => IntegracaoRegraAutomatica[]
+  ) => {
+    if (!editIntegracao) return;
+    const prevMerge = editIntegracao.config_merge || {
+      modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
+      campos_correspondencia: [],
+      campos_alteracao_permitidos: [],
+      regras_automaticas: [],
+    };
+    const nextRegras = updater(prevMerge.regras_automaticas || []);
+    setEditIntegracao({
+      ...editIntegracao,
+      config_merge: {
+        ...prevMerge,
+        regras_automaticas: nextRegras,
+      },
+    });
+  };
+
+  const handleAddRegraAutomatica = (template?: Partial<IntegracaoRegraAutomatica>) => {
+    if (!editIntegracao) return;
+    const camposAlt = editIntegracao.catalogo_campos_alteracao || [];
+    const defaultDateField = camposAlt.find((c) => c.tipo === "date")?.campo || camposAlt[0]?.campo || "";
+    const defaultStatusField = camposAlt.find((c) => c.campo === "status") || camposAlt[0];
+    const defaultDestField = template?.campo_destino || defaultStatusField?.campo || "";
+    const defaultDestVal =
+      template?.valor_destino !== undefined
+        ? template.valor_destino
+        : defaultStatusField?.opcoes?.[0]?.valor || "";
+    const defaultCond: IntegracaoRegraCondicao = template?.condicoes?.[0] || {
+      campo: defaultDateField,
+      operador: camposAlt.find((c) => c.campo === defaultDateField)?.tipo === "date" ? "MENOR_IGUAL" : "PREENCHIDO",
+      valor_tipo: camposAlt.find((c) => c.campo === defaultDateField)?.tipo === "date" ? "HOJE" : "FIXO",
+      valor: "",
+    };
+
+    const novaRegra: IntegracaoRegraAutomatica = {
+      id: `regra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      nome: template?.nome || "",
+      ativa: true,
+      aplicar_em: template?.aplicar_em || "AMBOS",
+      condicoes: template?.condicoes || [defaultCond],
+      campo_destino: defaultDestField,
+      valor_destino: defaultDestVal,
+    };
+
+    updateRegrasAutomaticas((prev) => [...prev, novaRegra]);
+  };
+
+  const handleUpdateRegraAutomatica = (
+    regraId: string,
+    patch: Partial<IntegracaoRegraAutomatica>
+  ) => {
+    updateRegrasAutomaticas((prev) =>
+      prev.map((r) => (r.id === regraId ? { ...r, ...patch } : r))
+    );
+  };
+
+  const handleRemoveRegraAutomatica = (regraId: string) => {
+    updateRegrasAutomaticas((prev) => prev.filter((r) => r.id !== regraId));
+  };
+
+  const handleMoveRegraAutomatica = (idx: number, delta: -1 | 1) => {
+    updateRegrasAutomaticas((prev) => {
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const handleUpdateCondicaoRegra = (
+    regraId: string,
+    condIdx: number,
+    patch: Partial<IntegracaoRegraCondicao>
+  ) => {
+    updateRegrasAutomaticas((prev) =>
+      prev.map((r) => {
+        if (r.id !== regraId) return r;
+        const nextConds = (r.condicoes || []).map((c, i) =>
+          i === condIdx ? { ...c, ...patch } : c
+        );
+        return { ...r, condicoes: nextConds };
+      })
+    );
+  };
+
+  const handleAddCondicaoRegra = (regraId: string) => {
+    if (!editIntegracao) return;
+    const camposAlt = editIntegracao.catalogo_campos_alteracao || [];
+    const firstCampo = camposAlt[0]?.campo || "";
+    updateRegrasAutomaticas((prev) =>
+      prev.map((r) => {
+        if (r.id !== regraId) return r;
+        return {
+          ...r,
+          condicoes: [
+            ...(r.condicoes || []),
+            { campo: firstCampo, operador: "PREENCHIDO", valor_tipo: "FIXO", valor: "" },
+          ],
+        };
+      })
+    );
+  };
+
+  const handleRemoveCondicaoRegra = (regraId: string, condIdx: number) => {
+    updateRegrasAutomaticas((prev) =>
+      prev.map((r) => {
+        if (r.id !== regraId) return r;
+        if ((r.condicoes || []).length <= 1) return r;
+        return { ...r, condicoes: r.condicoes.filter((_, i) => i !== condIdx) };
+      })
+    );
   };
 
   const handleTestarMapeamento = async () => {
@@ -2805,192 +2933,669 @@ function ConfiguracoesPage() {
                     </div>
                   </div>
 
-                  {/* 3. Regras de Inclusão, Correspondência e Merge (Alteração) */}
-                  <div className="space-y-4 pt-3 border-t border-border/60">
-                    <div>
-                      <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                        <GitMerge className="size-4 text-primary" />
-                        Regras de Inclusão, Correspondência e Merge (Alteração)
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Defina o comportamento quando um registro da API não tiver equivalência por ID Externo, quais campos buscar para sugerir correspondência e quais campos podem ser atualizados no Merge.
-                      </p>
-                    </div>
+                  {/* 3. Modo de Sincronização, Alteração e Regras Automáticas */}
+                  {(() => {
+                    const modoAtual =
+                      editIntegracao.config_merge?.modo_sem_equivalencia || "INCLUIR_DIRETO";
+                    const isFluxoConfirmacao = modoAtual === "FLUXO_CONFIRMACAO";
+                    const catalogoAlt: IntegracaoMergeFieldOption[] =
+                      editIntegracao.catalogo_campos_alteracao || [];
+                    const catalogoCorr: IntegracaoMergeFieldOption[] =
+                      editIntegracao.catalogo_campos_correspondencia || [];
+                    const camposCondicaoUnificados: IntegracaoMergeFieldOption[] = [
+                      ...catalogoAlt,
+                      ...catalogoCorr.filter(
+                        (cc) => !catalogoAlt.some((ca) => ca.campo === cc.campo)
+                      ),
+                    ];
+                    const regrasAutomaticas =
+                      editIntegracao.config_merge?.regras_automaticas || [];
 
-                    {/* Comportamento sem equivalência de id_externo */}
-                    <div className="space-y-2">
-                      <Label className="text-xs font-semibold text-foreground">
-                        Quando não houver equivalência por ID Externo:
-                      </Label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateMergeMode("INCLUIR_DIRETO")}
-                          className={`rounded-lg border p-3 text-left transition-all cursor-pointer ${
-                            (editIntegracao.config_merge?.modo_sem_equivalencia || "INCLUIR_DIRETO") === "INCLUIR_DIRETO"
-                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
-                              : "border-border bg-background hover:bg-muted/40"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-foreground">
-                              Inclusão Direta (Padrão)
-                            </span>
-                            {(editIntegracao.config_merge?.modo_sem_equivalencia || "INCLUIR_DIRETO") === "INCLUIR_DIRETO" && (
-                              <Badge variant="default" className="text-[10px] py-0">Ativo</Badge>
+                    return (
+                      <div className="space-y-4 pt-3 border-t border-border/60">
+                        <div>
+                          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                            <GitMerge className="size-4 text-primary" />
+                            Modo de Sincronização, Alteração e Regras Automáticas
+                          </h3>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Escolha como a API trata registros novos e existentes, quais campos podem ser atualizados e defina regras automáticas de preenchimento.
+                          </p>
+                        </div>
+
+                        {/* 3.1 Modo de Sincronização */}
+                        <div className="space-y-2">
+                          <Label className="text-xs font-semibold text-foreground">
+                            1. Modo de Sincronização:
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateMergeMode("INCLUIR_DIRETO")}
+                              className={`rounded-lg border p-3.5 text-left transition-all cursor-pointer ${
+                                !isFluxoConfirmacao
+                                  ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                                  : "border-border bg-background hover:bg-muted/40"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-foreground">
+                                  Inclusão / Atualização Direta (Padrão)
+                                </span>
+                                {!isFluxoConfirmacao && (
+                                  <Badge variant="default" className="text-[10px] py-0">
+                                    Ativo
+                                  </Badge>
+                                )}
+                              </div>
+                              <ul className="text-[11px] text-muted-foreground mt-1.5 space-y-1 leading-relaxed list-disc pl-4">
+                                <li>
+                                  <strong>Sem ID Externo no sistema:</strong> inclui direto, sem buscar possíveis correspondências.
+                                </li>
+                                <li>
+                                  <strong>Com ID Externo encontrado:</strong> atualiza <strong>apenas os campos permitidos</strong> abaixo (sem tela de confirmação).
+                                </li>
+                              </ul>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateMergeMode("FLUXO_CONFIRMACAO")}
+                              className={`rounded-lg border p-3.5 text-left transition-all cursor-pointer ${
+                                isFluxoConfirmacao
+                                  ? "border-primary bg-primary/10 ring-1 ring-primary/30"
+                                  : "border-border bg-background hover:bg-muted/40"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-foreground">
+                                  Fluxo de Confirmação (Conciliação / Merge)
+                                </span>
+                                {isFluxoConfirmacao && (
+                                  <Badge variant="default" className="text-[10px] py-0">
+                                    Ativo
+                                  </Badge>
+                                )}
+                              </div>
+                              <ul className="text-[11px] text-muted-foreground mt-1.5 space-y-1 leading-relaxed list-disc pl-4">
+                                <li>
+                                  <strong>Todos os itens</strong> (com ou sem ID Externo) passam pela tela de confirmação.
+                                </li>
+                                <li>
+                                  Usa os <strong>campos de correspondência</strong> para sugerir vínculos (inclusive cadastros manuais) e permite escolher <strong>Incluir</strong>, <strong>Merge</strong> ou <strong>Descartar</strong>.
+                                </li>
+                              </ul>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 3.2 Campos de Correspondência — exibido SOMENTE no Fluxo de Confirmação */}
+                        {isFluxoConfirmacao && catalogoCorr.length > 0 && (
+                          <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-foreground">
+                                    2. Campos para Buscar Possível Correspondência
+                                  </span>
+                                  <Badge variant="outline" className="text-[10px] py-0 border-primary/40 text-primary">
+                                    Exclusivo do Fluxo de Confirmação
+                                  </Badge>
+                                </div>
+                                <span className="text-[11px] text-muted-foreground block mt-0.5">
+                                  Quando um item da API não tiver ID Externo igual no sistema, estes campos serão cruzados para sugerir vinculação com cadastros manuais ou divergentes.
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetAllMergeFields(
+                                      "campos_correspondencia",
+                                      catalogoCorr.map((c) => c.campo)
+                                    )
+                                  }
+                                  className="text-primary hover:underline font-medium cursor-pointer"
+                                >
+                                  Marcar todos
+                                </button>
+                                <span className="text-muted-foreground">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetAllMergeFields("campos_correspondencia", [])}
+                                  className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                                >
+                                  Limpar
+                                </button>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+                              {catalogoCorr.map((c) => {
+                                const checked = (
+                                  editIntegracao.config_merge?.campos_correspondencia || []
+                                ).includes(c.campo);
+                                return (
+                                  <label
+                                    key={c.campo}
+                                    className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
+                                      checked
+                                        ? "border-primary/50 bg-primary/10 text-foreground font-medium"
+                                        : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
+                                    }`}
+                                  >
+                                    <Checkbox
+                                      checked={checked}
+                                      onCheckedChange={() =>
+                                        handleToggleMergeField("campos_correspondencia", c.campo)
+                                      }
+                                    />
+                                    <span className="truncate">{c.rotulo}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 3.3 Campos Permitidos na Alteração (vale em ambos os modos) */}
+                        {catalogoAlt.length > 0 && (
+                          <div className="space-y-2 rounded-lg border border-border/80 bg-muted/15 p-3.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-foreground">
+                                    {isFluxoConfirmacao ? "3." : "2."} Campos Permitidos na Alteração
+                                  </span>
+                                  <Badge variant="outline" className="text-[10px] py-0 border-emerald-500/40 text-emerald-700 dark:text-emerald-300">
+                                    {isFluxoConfirmacao ? "Merge / Confirmação" : "Atualização Direta e Merge"}
+                                  </Badge>
+                                </div>
+                                <span className="text-[11px] text-muted-foreground block mt-0.5">
+                                  {isFluxoConfirmacao
+                                    ? "Apenas os campos marcados poderão ser atualizados no Merge. Campos desmarcados aparecem somente para conferência (alterações em campos monitorados no Log exigem justificativa)."
+                                    : "Quando o ID Externo já existir no sistema, apenas os campos marcados serão atualizados. Campos desmarcados são preservados intactos."}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetAllMergeFields(
+                                      "campos_alteracao_permitidos",
+                                      catalogoAlt.map((c) => c.campo)
+                                    )
+                                  }
+                                  className="text-primary hover:underline font-medium cursor-pointer"
+                                >
+                                  Marcar todos
+                                </button>
+                                <span className="text-muted-foreground">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetAllMergeFields("campos_alteracao_permitidos", [])
+                                  }
+                                  className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                                >
+                                  Limpar
+                                </button>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
+                              {catalogoAlt.map((c) => {
+                                const checked = (
+                                  editIntegracao.config_merge?.campos_alteracao_permitidos || []
+                                ).includes(c.campo);
+                                return (
+                                  <label
+                                    key={c.campo}
+                                    className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
+                                      checked
+                                        ? "border-emerald-500/50 bg-emerald-500/10 text-foreground font-medium"
+                                        : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
+                                    }`}
+                                  >
+                                    <Checkbox
+                                      checked={checked}
+                                      onCheckedChange={() =>
+                                        handleToggleMergeField("campos_alteracao_permitidos", c.campo)
+                                      }
+                                    />
+                                    <span className="truncate">{c.rotulo}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 3.4 Regras Automáticas de Preenchimento / Alteração (SE ... ENTÃO ...) */}
+                        {catalogoAlt.length > 0 && (
+                          <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3.5">
+                            <div className="flex items-start justify-between gap-2 flex-wrap">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <Zap className="size-3.5 text-amber-600 dark:text-amber-400" />
+                                  <span className="text-xs font-bold text-foreground">
+                                    {isFluxoConfirmacao ? "4." : "3."} Regras Automáticas de Alteração (SE ... ENTÃO ...)
+                                  </span>
+                                  {regrasAutomaticas.length > 0 && (
+                                    <Badge variant="secondary" className="text-[10px] py-0">
+                                      {regrasAutomaticas.filter((r) => r.ativa).length} ativa(s)
+                                    </Badge>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-muted-foreground block mt-0.5">
+                                  Defina condições para alterar campos automaticamente durante a integração (ex.: <em>SE Data de Colheita Real ≤ HOJE ENTÃO Status = Colhido</em>). Regras são avaliadas de cima para baixo; para o mesmo campo de destino, a primeira regra atendida tem prioridade.
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {editIntegracao.entidade === "planejamento" &&
+                                  regrasAutomaticas.length === 0 && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 text-[11px] gap-1 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
+                                      onClick={() =>
+                                        handleAddRegraAutomatica({
+                                          nome: "Marcar como Colhido quando Colheita Real ≤ Hoje",
+                                          aplicar_em: "AMBOS",
+                                          condicoes: [
+                                            {
+                                              campo: "data_colheita_real",
+                                              operador: "MENOR_IGUAL",
+                                              valor_tipo: "HOJE",
+                                              valor: "",
+                                            },
+                                          ],
+                                          campo_destino: "status",
+                                          valor_destino: "COLHIDO",
+                                        })
+                                      }
+                                    >
+                                      <Sparkles className="size-3" />
+                                      Exemplo: Colheita Real ≤ Hoje
+                                    </Button>
+                                  )}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-[11px] gap-1"
+                                  onClick={() => handleAddRegraAutomatica()}
+                                >
+                                  <Plus className="size-3" />
+                                  Nova Regra
+                                </Button>
+                              </div>
+                            </div>
+
+                            {regrasAutomaticas.length === 0 ? (
+                              <div className="rounded-md border border-dashed border-border/80 bg-background/60 px-3 py-4 text-center text-[11px] text-muted-foreground">
+                                Nenhuma regra automática configurada para esta integração. Clique em <strong>Nova Regra</strong> para criar regras condicionais.
+                              </div>
+                            ) : (
+                              <div className="space-y-2.5">
+                                {regrasAutomaticas.map((regra, rIdx) => {
+                                  const destMeta = catalogoAlt.find(
+                                    (c) => c.campo === regra.campo_destino
+                                  );
+                                  return (
+                                    <div
+                                      key={regra.id}
+                                      className={`rounded-lg border p-3 space-y-2.5 transition-colors ${
+                                        regra.ativa
+                                          ? "border-border bg-background"
+                                          : "border-border/60 bg-muted/30 opacity-75"
+                                      }`}
+                                    >
+                                      {/* Cabeçalho da Regra */}
+                                      <div className="flex flex-wrap items-center gap-2 justify-between">
+                                        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                                          <Badge
+                                            variant="outline"
+                                            className="text-[10px] font-mono px-1.5 py-0 shrink-0"
+                                          >
+                                            #{rIdx + 1}
+                                          </Badge>
+                                          <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer select-none shrink-0">
+                                            <Checkbox
+                                              checked={regra.ativa}
+                                              onCheckedChange={(v) =>
+                                                handleUpdateRegraAutomatica(regra.id, {
+                                                  ativa: Boolean(v),
+                                                })
+                                              }
+                                            />
+                                            Ativa
+                                          </label>
+                                          <Input
+                                            value={regra.nome}
+                                            onChange={(e) =>
+                                              handleUpdateRegraAutomatica(regra.id, {
+                                                nome: e.target.value,
+                                              })
+                                            }
+                                            placeholder="Descrição opcional da regra (ex.: Marcar Colhido)"
+                                            className="h-7 text-xs flex-1"
+                                          />
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <select
+                                            value={regra.aplicar_em}
+                                            onChange={(e) =>
+                                              handleUpdateRegraAutomatica(regra.id, {
+                                                aplicar_em: e.target
+                                                  .value as IntegracaoRegraAplicarEm,
+                                              })
+                                            }
+                                            className="h-7 rounded-md border border-input bg-background px-2 text-[11px] font-medium text-foreground"
+                                            title="Em qual operação esta regra deve ser executada"
+                                          >
+                                            <option value="AMBOS">Merge e Inclusão</option>
+                                            <option value="MERGE">Apenas Alteração / Merge</option>
+                                            <option value="INCLUSAO">Apenas Inclusão</option>
+                                          </select>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7"
+                                            disabled={rIdx === 0}
+                                            onClick={() => handleMoveRegraAutomatica(rIdx, -1)}
+                                            title="Aumentar prioridade (mover para cima)"
+                                          >
+                                            <ArrowUp className="size-3.5" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7"
+                                            disabled={rIdx === regrasAutomaticas.length - 1}
+                                            onClick={() => handleMoveRegraAutomatica(rIdx, 1)}
+                                            title="Reduzir prioridade (mover para baixo)"
+                                          >
+                                            <ArrowDown className="size-3.5" />
+                                          </Button>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 text-destructive hover:text-destructive"
+                                            onClick={() => handleRemoveRegraAutomatica(regra.id)}
+                                            title="Remover regra"
+                                          >
+                                            <Trash2 className="size-3.5" />
+                                          </Button>
+                                        </div>
+                                      </div>
+
+                                      {/* Bloco SE (Condições) */}
+                                      <div className="space-y-1.5 pl-1">
+                                        {(regra.condicoes || []).map((cond, cIdx) => {
+                                          const cMeta = camposCondicaoUnificados.find(
+                                            (f) => f.campo === cond.campo
+                                          );
+                                          const isUnary =
+                                            cond.operador === "PREENCHIDO" ||
+                                            cond.operador === "VAZIO";
+                                          const isDateField = cMeta?.tipo === "date";
+                                          const isNumField = cMeta?.tipo === "number";
+                                          return (
+                                            <div
+                                              key={`${regra.id}-c-${cIdx}`}
+                                              className="flex flex-wrap items-center gap-1.5"
+                                            >
+                                              <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-muted text-muted-foreground w-8 text-center shrink-0">
+                                                {cIdx === 0 ? "SE" : "E"}
+                                              </span>
+                                              <select
+                                                value={cond.campo}
+                                                onChange={(e) => {
+                                                  const novoCampo = e.target.value;
+                                                  const novaMeta = camposCondicaoUnificados.find(
+                                                    (f) => f.campo === novoCampo
+                                                  );
+                                                  const nextTipo: IntegracaoRegraValorTipo =
+                                                    cond.valor_tipo === "HOJE" &&
+                                                    novaMeta?.tipo !== "date"
+                                                      ? "FIXO"
+                                                      : cond.valor_tipo;
+                                                  handleUpdateCondicaoRegra(regra.id, cIdx, {
+                                                    campo: novoCampo,
+                                                    valor_tipo: nextTipo,
+                                                    valor:
+                                                      novaMeta?.opcoes && nextTipo === "FIXO"
+                                                        ? novaMeta.opcoes[0]?.valor || ""
+                                                        : cond.valor,
+                                                  });
+                                                }}
+                                                className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground min-w-[165px]"
+                                              >
+                                                {camposCondicaoUnificados.map((f) => (
+                                                  <option key={f.campo} value={f.campo}>
+                                                    {f.rotulo}
+                                                  </option>
+                                                ))}
+                                              </select>
+
+                                              <select
+                                                value={cond.operador}
+                                                onChange={(e) =>
+                                                  handleUpdateCondicaoRegra(regra.id, cIdx, {
+                                                    operador: e.target
+                                                      .value as IntegracaoRegraOperador,
+                                                  })
+                                                }
+                                                className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                                              >
+                                                <option value="PREENCHIDO">está preenchido</option>
+                                                <option value="VAZIO">está vazio</option>
+                                                <option value="IGUAL">= (igual a)</option>
+                                                <option value="DIFERENTE">≠ (diferente de)</option>
+                                                <option value="MENOR">&lt; (menor que)</option>
+                                                <option value="MENOR_IGUAL">≤ (menor ou igual)</option>
+                                                <option value="MAIOR">&gt; (maior que)</option>
+                                                <option value="MAIOR_IGUAL">≥ (maior ou igual)</option>
+                                                <option value="CONTEM">contém</option>
+                                              </select>
+
+                                              {!isUnary && (
+                                                <>
+                                                  <select
+                                                    value={cond.valor_tipo}
+                                                    onChange={(e) => {
+                                                      const vt = e.target
+                                                        .value as IntegracaoRegraValorTipo;
+                                                      handleUpdateCondicaoRegra(regra.id, cIdx, {
+                                                        valor_tipo: vt,
+                                                        valor:
+                                                          vt === "HOJE"
+                                                            ? ""
+                                                            : vt === "CAMPO"
+                                                              ? camposCondicaoUnificados[0]?.campo ||
+                                                                ""
+                                                              : cMeta?.opcoes?.[0]?.valor || "",
+                                                      });
+                                                    }}
+                                                    className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                                                  >
+                                                    {isDateField && (
+                                                      <option value="HOJE">HOJE (data atual)</option>
+                                                    )}
+                                                    <option value="FIXO">Valor fixo</option>
+                                                    <option value="CAMPO">Outro campo</option>
+                                                  </select>
+
+                                                  {cond.valor_tipo === "CAMPO" && (
+                                                    <select
+                                                      value={cond.valor}
+                                                      onChange={(e) =>
+                                                        handleUpdateCondicaoRegra(regra.id, cIdx, {
+                                                          valor: e.target.value,
+                                                        })
+                                                      }
+                                                      className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground min-w-[150px]"
+                                                    >
+                                                      {camposCondicaoUnificados.map((f) => (
+                                                        <option key={f.campo} value={f.campo}>
+                                                          {f.rotulo}
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                  )}
+
+                                                  {cond.valor_tipo === "FIXO" &&
+                                                    (cMeta?.opcoes ? (
+                                                      <select
+                                                        value={cond.valor}
+                                                        onChange={(e) =>
+                                                          handleUpdateCondicaoRegra(
+                                                            regra.id,
+                                                            cIdx,
+                                                            { valor: e.target.value }
+                                                          )
+                                                        }
+                                                        className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground min-w-[130px]"
+                                                      >
+                                                        {cMeta.opcoes.map((op) => (
+                                                          <option key={op.valor} value={op.valor}>
+                                                            {op.rotulo}
+                                                          </option>
+                                                        ))}
+                                                      </select>
+                                                    ) : (
+                                                      <Input
+                                                        type={
+                                                          isDateField
+                                                            ? "date"
+                                                            : isNumField
+                                                              ? "number"
+                                                              : "text"
+                                                        }
+                                                        step={isNumField ? "any" : undefined}
+                                                        value={cond.valor}
+                                                        onChange={(e) =>
+                                                          handleUpdateCondicaoRegra(
+                                                            regra.id,
+                                                            cIdx,
+                                                            { valor: e.target.value }
+                                                          )
+                                                        }
+                                                        placeholder="Valor..."
+                                                        className="h-7 text-xs w-[140px]"
+                                                      />
+                                                    ))}
+                                                </>
+                                              )}
+
+                                              {(regra.condicoes || []).length > 1 && (
+                                                <Button
+                                                  type="button"
+                                                  variant="ghost"
+                                                  size="icon"
+                                                  className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                                                  onClick={() =>
+                                                    handleRemoveCondicaoRegra(regra.id, cIdx)
+                                                  }
+                                                  title="Remover condição"
+                                                >
+                                                  <Trash2 className="size-3" />
+                                                </Button>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAddCondicaoRegra(regra.id)}
+                                          className="text-[11px] text-primary hover:underline font-medium inline-flex items-center gap-1 ml-9 cursor-pointer"
+                                        >
+                                          <Plus className="size-3" />
+                                          Adicionar condição (E)
+                                        </button>
+                                      </div>
+
+                                      {/* Bloco ENTÃO (Ação) */}
+                                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60 pl-1">
+                                        <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 shrink-0">
+                                          ENTÃO
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                          Alterar
+                                        </span>
+                                        <select
+                                          value={regra.campo_destino}
+                                          onChange={(e) => {
+                                            const novoDest = e.target.value;
+                                            const novoMeta = catalogoAlt.find(
+                                              (c) => c.campo === novoDest
+                                            );
+                                            handleUpdateRegraAutomatica(regra.id, {
+                                              campo_destino: novoDest,
+                                              valor_destino: novoMeta?.opcoes?.[0]?.valor || "",
+                                            });
+                                          }}
+                                          className="h-7 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground min-w-[165px]"
+                                        >
+                                          {catalogoAlt.map((c) => (
+                                            <option key={c.campo} value={c.campo}>
+                                              {c.rotulo}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <span className="text-xs text-muted-foreground">para</span>
+                                        {destMeta?.opcoes ? (
+                                          <select
+                                            value={regra.valor_destino}
+                                            onChange={(e) =>
+                                              handleUpdateRegraAutomatica(regra.id, {
+                                                valor_destino: e.target.value,
+                                              })
+                                            }
+                                            className="h-7 rounded-md border border-amber-500/40 bg-amber-500/5 px-2 text-xs font-semibold text-foreground min-w-[140px]"
+                                          >
+                                            {destMeta.opcoes.map((op) => (
+                                              <option key={op.valor} value={op.valor}>
+                                                {op.rotulo}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        ) : (
+                                          <Input
+                                            type={
+                                              destMeta?.tipo === "date"
+                                                ? "date"
+                                                : destMeta?.tipo === "number"
+                                                  ? "number"
+                                                  : "text"
+                                            }
+                                            step={destMeta?.tipo === "number" ? "any" : undefined}
+                                            value={regra.valor_destino}
+                                            onChange={(e) =>
+                                              handleUpdateRegraAutomatica(regra.id, {
+                                                valor_destino: e.target.value,
+                                              })
+                                            }
+                                            placeholder="Novo valor..."
+                                            className="h-7 text-xs w-[170px] border-amber-500/40"
+                                          />
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             )}
                           </div>
-                          <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                            Abre na aba de Inclusão direta (comportamento tradicional). A aba de Alteração / Merge continua disponível sob demanda.
-                          </p>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateMergeMode("FLUXO_CONFIRMACAO")}
-                          className={`rounded-lg border p-3 text-left transition-all cursor-pointer ${
-                            editIntegracao.config_merge?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO"
-                              ? "border-primary bg-primary/10 ring-1 ring-primary/30"
-                              : "border-border bg-background hover:bg-muted/40"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-foreground">
-                              Fluxo de Confirmação (Conciliação / Merge)
-                            </span>
-                            {editIntegracao.config_merge?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" && (
-                              <Badge variant="default" className="text-[10px] py-0">Ativo</Badge>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                            Abre diretamente no fluxo assistido onde o usuário decide item a item entre <strong>Incluir</strong>, <strong>Fazer Merge / Atualizar</strong> ou <strong>Descartar</strong>.
-                          </p>
-                        </button>
+                        )}
                       </div>
-                    </div>
-
-                    {/* Campos usados para buscar correspondência */}
-                    {(editIntegracao.catalogo_campos_correspondencia?.length || 0) > 0 && (
-                      <div className="space-y-2 rounded-lg border border-border/80 bg-muted/15 p-3.5">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div>
-                            <span className="text-xs font-bold text-foreground block">
-                              Campos para Buscar Possível Correspondência
-                            </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              Usados para encontrar equivalências e sugerir vínculo com cadastros manuais quando não houver match exato por ID Externo.
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleSetAllMergeFields(
-                                  "campos_correspondencia",
-                                  (editIntegracao.catalogo_campos_correspondencia || []).map((c) => c.campo)
-                                )
-                              }
-                              className="text-primary hover:underline font-medium cursor-pointer"
-                            >
-                              Marcar todos
-                            </button>
-                            <span className="text-muted-foreground">·</span>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllMergeFields("campos_correspondencia", [])}
-                              className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                            >
-                              Limpar
-                            </button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
-                          {(editIntegracao.catalogo_campos_correspondencia || []).map((c) => {
-                            const checked = (editIntegracao.config_merge?.campos_correspondencia || []).includes(c.campo);
-                            return (
-                              <label
-                                key={c.campo}
-                                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
-                                  checked
-                                    ? "border-primary/50 bg-primary/10 text-foreground font-medium"
-                                    : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
-                                }`}
-                              >
-                                <Checkbox
-                                  checked={checked}
-                                  onCheckedChange={() =>
-                                    handleToggleMergeField("campos_correspondencia", c.campo)
-                                  }
-                                />
-                                <span className="truncate">{c.rotulo}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Campos permitidos na alteração (Merge) */}
-                    {(editIntegracao.catalogo_campos_alteracao?.length || 0) > 0 && (
-                      <div className="space-y-2 rounded-lg border border-border/80 bg-muted/15 p-3.5">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div>
-                            <span className="text-xs font-bold text-foreground block">
-                              Campos Permitidos na Alteração (Merge)
-                            </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              Apenas os campos marcados poderão ser atualizados durante a conciliação. Campos desmarcados ficam somente-leitura para conferência.
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleSetAllMergeFields(
-                                  "campos_alteracao_permitidos",
-                                  (editIntegracao.catalogo_campos_alteracao || []).map((c) => c.campo)
-                                )
-                              }
-                              className="text-primary hover:underline font-medium cursor-pointer"
-                            >
-                              Marcar todos
-                            </button>
-                            <span className="text-muted-foreground">·</span>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllMergeFields("campos_alteracao_permitidos", [])}
-                              className="text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                            >
-                              Limpar
-                            </button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5">
-                          {(editIntegracao.catalogo_campos_alteracao || []).map((c) => {
-                            const checked = (editIntegracao.config_merge?.campos_alteracao_permitidos || []).includes(c.campo);
-                            return (
-                              <label
-                                key={c.campo}
-                                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer select-none transition-colors ${
-                                  checked
-                                    ? "border-emerald-500/50 bg-emerald-500/10 text-foreground font-medium"
-                                    : "border-border/70 bg-background text-muted-foreground hover:bg-muted/40"
-                                }`}
-                              >
-                                <Checkbox
-                                  checked={checked}
-                                  onCheckedChange={() =>
-                                    handleToggleMergeField("campos_alteracao_permitidos", c.campo)
-                                  }
-                                />
-                                <span className="truncate">{c.rotulo}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
 

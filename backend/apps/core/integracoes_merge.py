@@ -65,6 +65,89 @@ STATUS_PLANO_LABELS: Dict[str, str] = {
     "CANCELADO": "Cancelado",
 }
 
+STATUS_PLANO_OPCOES: List[Dict[str, str]] = [
+    {"valor": k, "rotulo": v} for k, v in STATUS_PLANO_LABELS.items()
+]
+
+REGRA_APLICAR_EM_VALIDOS = {"MERGE", "INCLUSAO", "AMBOS"}
+REGRA_OPERADORES_VALIDOS = {
+    "PREENCHIDO",
+    "VAZIO",
+    "IGUAL",
+    "DIFERENTE",
+    "MENOR",
+    "MENOR_IGUAL",
+    "MAIOR",
+    "MAIOR_IGUAL",
+    "CONTEM",
+}
+REGRA_VALOR_TIPOS_VALIDOS = {"FIXO", "HOJE", "CAMPO"}
+
+REGRA_OPERADOR_ROTULOS: Dict[str, str] = {
+    "PREENCHIDO": "está preenchido",
+    "VAZIO": "está vazio",
+    "IGUAL": "=",
+    "DIFERENTE": "≠",
+    "MENOR": "<",
+    "MENOR_IGUAL": "≤",
+    "MAIOR": ">",
+    "MAIOR_IGUAL": "≥",
+    "CONTEM": "contém",
+}
+
+CAMPO_MERGE_PARA_DADOS_API: Dict[str, Dict[str, str]] = {
+    "fazendas": {"filial": "filial", "nome": "nome"},
+    "talhoes_fisicos": {
+        "codigo": "codigo",
+        "descricao": "descricao",
+        "area_ha": "area_ha",
+        "fazenda": "fazenda_id_externo",
+    },
+    "talhoes": {
+        "codigo": "codigo",
+        "descricao": "descricao",
+        "area_ha": "area_ha",
+        "pivo_fisico": "id_externo_fisico",
+        "fazenda": "fazenda_id_externo",
+    },
+    "safras": {
+        "nome": "nome",
+        "descricao": "descricao",
+        "data_inicio": "data_inicio",
+        "data_fim": "data_fim",
+    },
+    "culturas": {
+        "descricao": "descricao",
+        "descricao_abreviada": "descricao_abreviada",
+        "dias_ciclo": "dias_ciclo",
+    },
+    "variedades": {
+        "descricao": "descricao",
+        "cultura": "cultura_id_externo",
+        "dias_ciclo": "dias_ciclo",
+    },
+    "parceiros": {
+        "nome": "nome",
+        "cpf_cnpj": "cpf_cnpj",
+        "descricao": "descricao",
+    },
+    "planejamento": {
+        "safra": "safra_id_externo",
+        "ciclo": "ciclo_numero",
+        "cultura": "cultura_id_externo",
+        "variedade": "variedade_id_externo",
+        "parceiro": "parceiro_id_externo",
+        "pivo_talhao": "pivo_talhao_codigo",
+        "data_plantio": "data_plantio",
+        "data_colheita_prevista": "data_colheita_prevista",
+        "data_plantio_real": "data_plantio_real",
+        "data_colheita_real": "data_colheita_real",
+        "area_planejada_ha": "area_planejada_ha",
+        "status": "status",
+        "observacoes": "observacoes",
+    },
+}
+
 MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
     "fazendas": {
         "tabela_auditoria": "Fazenda",
@@ -73,8 +156,8 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "nome", "rotulo": "Nome da Fazenda", "padrao": True},
         ],
         "campos_alteracao": [
-            {"campo": "filial", "rotulo": "Código da Fazenda (6 dígitos)", "padrao": True},
-            {"campo": "nome", "rotulo": "Nome da Fazenda", "padrao": True},
+            {"campo": "filial", "rotulo": "Código da Fazenda (6 dígitos)", "padrao": True, "tipo": "text"},
+            {"campo": "nome", "rotulo": "Nome da Fazenda", "padrao": True, "tipo": "text"},
         ],
     },
     "talhoes_fisicos": {
@@ -85,10 +168,10 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "descricao", "rotulo": "Descrição / Nome", "padrao": False},
         ],
         "campos_alteracao": [
-            {"campo": "codigo", "rotulo": "Código do Talhão Físico", "padrao": False},
-            {"campo": "descricao", "rotulo": "Descrição / Nome", "padrao": True},
-            {"campo": "area_ha", "rotulo": "Área Produtiva (ha)", "padrao": True},
-            {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False},
+            {"campo": "codigo", "rotulo": "Código do Talhão Físico", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição / Nome", "padrao": True, "tipo": "text"},
+            {"campo": "area_ha", "rotulo": "Área Produtiva (ha)", "padrao": True, "tipo": "number"},
+            {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False, "tipo": "text"},
         ],
     },
     "talhoes": {
@@ -100,11 +183,11 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "descricao", "rotulo": "Descrição", "padrao": False},
         ],
         "campos_alteracao": [
-            {"campo": "codigo", "rotulo": "Código do Talhão", "padrao": False},
-            {"campo": "descricao", "rotulo": "Descrição", "padrao": True},
-            {"campo": "area_ha", "rotulo": "Área (ha)", "padrao": True},
-            {"campo": "pivo_fisico", "rotulo": "Talhão Físico Pai", "padrao": False},
-            {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False},
+            {"campo": "codigo", "rotulo": "Código do Talhão", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True, "tipo": "text"},
+            {"campo": "area_ha", "rotulo": "Área (ha)", "padrao": True, "tipo": "number"},
+            {"campo": "pivo_fisico", "rotulo": "Talhão Físico Pai", "padrao": False, "tipo": "text"},
+            {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False, "tipo": "text"},
         ],
     },
     "safras": {
@@ -115,10 +198,10 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "data_inicio", "rotulo": "Data de Início", "padrao": False},
         ],
         "campos_alteracao": [
-            {"campo": "nome", "rotulo": "Safra (AA/AA)", "padrao": False},
-            {"campo": "descricao", "rotulo": "Descrição da Safra", "padrao": True},
-            {"campo": "data_inicio", "rotulo": "Data de Início", "padrao": True},
-            {"campo": "data_fim", "rotulo": "Data de Término", "padrao": True},
+            {"campo": "nome", "rotulo": "Safra (AA/AA)", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição da Safra", "padrao": True, "tipo": "text"},
+            {"campo": "data_inicio", "rotulo": "Data de Início", "padrao": True, "tipo": "date"},
+            {"campo": "data_fim", "rotulo": "Data de Término", "padrao": True, "tipo": "date"},
         ],
     },
     "culturas": {
@@ -128,9 +211,9 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "descricao_abreviada", "rotulo": "Descrição Abreviada", "padrao": True},
         ],
         "campos_alteracao": [
-            {"campo": "descricao", "rotulo": "Descrição Completa", "padrao": True},
-            {"campo": "descricao_abreviada", "rotulo": "Descrição Abreviada", "padrao": True},
-            {"campo": "dias_ciclo", "rotulo": "Dias de Ciclo", "padrao": True},
+            {"campo": "descricao", "rotulo": "Descrição Completa", "padrao": True, "tipo": "text"},
+            {"campo": "descricao_abreviada", "rotulo": "Descrição Abreviada", "padrao": True, "tipo": "text"},
+            {"campo": "dias_ciclo", "rotulo": "Dias de Ciclo", "padrao": True, "tipo": "number"},
         ],
     },
     "variedades": {
@@ -140,9 +223,9 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "cultura", "rotulo": "Cultura", "padrao": True},
         ],
         "campos_alteracao": [
-            {"campo": "descricao", "rotulo": "Descrição da Variedade", "padrao": True},
-            {"campo": "cultura", "rotulo": "Cultura", "padrao": False},
-            {"campo": "dias_ciclo", "rotulo": "Dias de Ciclo", "padrao": True},
+            {"campo": "descricao", "rotulo": "Descrição da Variedade", "padrao": True, "tipo": "text"},
+            {"campo": "cultura", "rotulo": "Cultura", "padrao": False, "tipo": "text"},
+            {"campo": "dias_ciclo", "rotulo": "Dias de Ciclo", "padrao": True, "tipo": "number"},
         ],
     },
     "parceiros": {
@@ -152,9 +235,9 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "nome", "rotulo": "Nome / Razão Social", "padrao": True},
         ],
         "campos_alteracao": [
-            {"campo": "nome", "rotulo": "Nome / Razão Social", "padrao": True},
-            {"campo": "cpf_cnpj", "rotulo": "CPF / CNPJ", "padrao": True},
-            {"campo": "descricao", "rotulo": "Descrição / Observações", "padrao": True},
+            {"campo": "nome", "rotulo": "Nome / Razão Social", "padrao": True, "tipo": "text"},
+            {"campo": "cpf_cnpj", "rotulo": "CPF / CNPJ", "padrao": True, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição / Observações", "padrao": True, "tipo": "text"},
         ],
     },
     "planejamento": {
@@ -169,19 +252,25 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "data_plantio", "rotulo": "Data de Plantio Prevista", "padrao": True},
         ],
         "campos_alteracao": [
-            {"campo": "safra", "rotulo": "Safra", "padrao": False},
-            {"campo": "ciclo", "rotulo": "Ciclo de Produção", "padrao": True},
-            {"campo": "cultura", "rotulo": "Cultura", "padrao": False},
-            {"campo": "variedade", "rotulo": "Variedade", "padrao": True},
-            {"campo": "parceiro", "rotulo": "Parceiro", "padrao": True},
-            {"campo": "pivo_talhao", "rotulo": "Subdivisão / Talhão", "padrao": False},
-            {"campo": "data_plantio", "rotulo": "Data de Plantio Prevista", "padrao": True},
-            {"campo": "data_colheita_prevista", "rotulo": "Previsão de Colheita", "padrao": True},
-            {"campo": "data_plantio_real", "rotulo": "Data de Plantio Real", "padrao": True},
-            {"campo": "data_colheita_real", "rotulo": "Data de Colheita Real", "padrao": True},
-            {"campo": "area_planejada_ha", "rotulo": "Área Planejada (ha)", "padrao": False},
-            {"campo": "status", "rotulo": "Status do Plano", "padrao": True},
-            {"campo": "observacoes", "rotulo": "Observações", "padrao": True},
+            {"campo": "safra", "rotulo": "Safra", "padrao": False, "tipo": "text"},
+            {"campo": "ciclo", "rotulo": "Ciclo de Produção", "padrao": True, "tipo": "text"},
+            {"campo": "cultura", "rotulo": "Cultura", "padrao": False, "tipo": "text"},
+            {"campo": "variedade", "rotulo": "Variedade", "padrao": True, "tipo": "text"},
+            {"campo": "parceiro", "rotulo": "Parceiro", "padrao": True, "tipo": "text"},
+            {"campo": "pivo_talhao", "rotulo": "Subdivisão / Talhão", "padrao": False, "tipo": "text"},
+            {"campo": "data_plantio", "rotulo": "Data de Plantio Prevista", "padrao": True, "tipo": "date"},
+            {"campo": "data_colheita_prevista", "rotulo": "Previsão de Colheita", "padrao": True, "tipo": "date"},
+            {"campo": "data_plantio_real", "rotulo": "Data de Plantio Real", "padrao": True, "tipo": "date"},
+            {"campo": "data_colheita_real", "rotulo": "Data de Colheita Real", "padrao": True, "tipo": "date"},
+            {"campo": "area_planejada_ha", "rotulo": "Área Planejada (ha)", "padrao": False, "tipo": "number"},
+            {
+                "campo": "status",
+                "rotulo": "Status do Plano",
+                "padrao": True,
+                "tipo": "status",
+                "opcoes": STATUS_PLANO_OPCOES,
+            },
+            {"campo": "observacoes", "rotulo": "Observações", "padrao": True, "tipo": "text"},
         ],
     },
 }
@@ -198,6 +287,7 @@ def _default_merge_config_entidade(entidade: str) -> Dict[str, Any]:
         "modo_sem_equivalencia": MODO_INCLUIR_DIRETO,
         "campos_correspondencia": corr_default,
         "campos_alteracao_permitidos": alt_default,
+        "regras_automaticas": [],
     }
 
 
@@ -210,6 +300,84 @@ def _carregar_todas_configs_merge() -> Dict[str, Any]:
         return parsed if isinstance(parsed, dict) else {}
     except Exception:
         return {}
+
+
+def _sanitizar_regras_automaticas(entidade: str, raw_regras: Any) -> List[Dict[str, Any]]:
+    meta = MERGE_ENTIDADES_CATALOGO.get(entidade) or {}
+    valid_alt = {c["campo"] for c in meta.get("campos_alteracao", [])}
+    valid_cond_fields = valid_alt | {c["campo"] for c in meta.get("campos_correspondencia", [])}
+    if not isinstance(raw_regras, list):
+        return []
+
+    regras_clean: List[Dict[str, Any]] = []
+    seen_ids: Set[str] = set()
+
+    for idx, r in enumerate(raw_regras[:50]):
+        if not isinstance(r, dict):
+            continue
+        campo_destino = str(r.get("campo_destino") or "").strip()
+        if campo_destino not in valid_alt:
+            continue
+
+        raw_conds = r.get("condicoes")
+        if not isinstance(raw_conds, list) or len(raw_conds) == 0:
+            continue
+
+        conds_clean: List[Dict[str, str]] = []
+        for cond in raw_conds[:10]:
+            if not isinstance(cond, dict):
+                continue
+            c_campo = str(cond.get("campo") or "").strip()
+            c_op = str(cond.get("operador") or "").strip().upper()
+            c_tipo = str(cond.get("valor_tipo") or "FIXO").strip().upper()
+            c_val = str(cond.get("valor") if cond.get("valor") is not None else "").strip()
+
+            if c_campo not in valid_cond_fields or c_op not in REGRA_OPERADORES_VALIDOS:
+                continue
+            if c_tipo not in REGRA_VALOR_TIPOS_VALIDOS:
+                c_tipo = "FIXO"
+            if c_op in ("PREENCHIDO", "VAZIO"):
+                c_tipo = "FIXO"
+                c_val = ""
+            elif c_tipo == "HOJE":
+                c_val = ""
+            elif c_tipo == "CAMPO" and c_val not in valid_cond_fields:
+                continue
+
+            conds_clean.append({
+                "campo": c_campo,
+                "operador": c_op,
+                "valor_tipo": c_tipo,
+                "valor": c_val[:200],
+            })
+
+        if not conds_clean:
+            continue
+
+        aplicar_em = str(r.get("aplicar_em") or "AMBOS").strip().upper()
+        if aplicar_em not in REGRA_APLICAR_EM_VALIDOS:
+            aplicar_em = "AMBOS"
+
+        regra_id = str(r.get("id") or f"regra-{idx + 1}").strip()[:64] or f"regra-{idx + 1}"
+        while regra_id in seen_ids:
+            regra_id = f"{regra_id}-{idx + 1}"[:64]
+        seen_ids.add(regra_id)
+
+        valor_destino = str(r.get("valor_destino") if r.get("valor_destino") is not None else "").strip()[:255]
+        if campo_destino == "status" and entidade == "planejamento":
+            valor_destino = valor_destino.upper()
+
+        regras_clean.append({
+            "id": regra_id,
+            "nome": str(r.get("nome") or "").strip()[:120],
+            "ativa": bool(r.get("ativa", True)),
+            "aplicar_em": aplicar_em,
+            "condicoes": conds_clean,
+            "campo_destino": campo_destino,
+            "valor_destino": valor_destino,
+        })
+
+    return regras_clean
 
 
 def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
@@ -237,10 +405,13 @@ def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
     else:
         alt_clean = default_cfg["campos_alteracao_permitidos"]
 
+    regras_clean = _sanitizar_regras_automaticas(entidade, raw.get("regras_automaticas"))
+
     return {
         "modo_sem_equivalencia": modo,
         "campos_correspondencia": corr_clean,
         "campos_alteracao_permitidos": alt_clean,
+        "regras_automaticas": regras_clean,
     }
 
 
@@ -249,17 +420,25 @@ def get_merge_config_entidade(entidade: str) -> Dict[str, Any]:
     return _sanitizar_merge_config_entidade(entidade, all_cfgs.get(entidade))
 
 
-def get_catalogo_merge_entidade(entidade: str) -> Dict[str, List[Dict[str, str]]]:
+def get_catalogo_merge_entidade(entidade: str) -> Dict[str, List[Dict[str, Any]]]:
     meta = MERGE_ENTIDADES_CATALOGO.get(entidade) or {}
+    campos_alt_out: List[Dict[str, Any]] = []
+    for c in meta.get("campos_alteracao", []):
+        entry: Dict[str, Any] = {
+            "campo": c["campo"],
+            "rotulo": c["rotulo"],
+            "tipo": c.get("tipo", "text"),
+        }
+        if c.get("opcoes"):
+            entry["opcoes"] = c["opcoes"]
+        campos_alt_out.append(entry)
+
     return {
         "catalogo_campos_correspondencia": [
             {"campo": c["campo"], "rotulo": c["rotulo"]}
             for c in meta.get("campos_correspondencia", [])
         ],
-        "catalogo_campos_alteracao": [
-            {"campo": c["campo"], "rotulo": c["rotulo"]}
-            for c in meta.get("campos_alteracao", [])
-        ],
+        "catalogo_campos_alteracao": campos_alt_out,
     }
 
 
@@ -693,6 +872,455 @@ def _classificar_correspondencia_item(
 
 
 # -----------------------------------------------------------------------------
+# MOTOR DE REGRAS AUTOMÁTICAS (SE ... ENTÃO ...)
+# -----------------------------------------------------------------------------
+def _obter_tipo_campo_entidade(entidade: str, campo: str) -> str:
+    meta = MERGE_ENTIDADES_CATALOGO.get(entidade) or {}
+    for c in meta.get("campos_alteracao", []):
+        if c["campo"] == campo:
+            return str(c.get("tipo") or "text")
+    if campo in ("data_plantio", "data_inicio", "data_fim", "data_colheita_prevista", "data_plantio_real", "data_colheita_real"):
+        return "date"
+    if campo in ("area_ha", "area_planejada_ha", "dias_ciclo"):
+        return "number"
+    if campo == "status" and entidade == "planejamento":
+        return "status"
+    return "text"
+
+
+def _obter_rotulo_campo_entidade(entidade: str, campo: str) -> str:
+    meta = MERGE_ENTIDADES_CATALOGO.get(entidade) or {}
+    for c in meta.get("campos_alteracao", []):
+        if c["campo"] == campo:
+            return str(c.get("rotulo") or campo)
+    for c in meta.get("campos_correspondencia", []):
+        if c["campo"] == campo:
+            return str(c.get("rotulo") or campo)
+    return campo
+
+
+def _to_float_opt(val: Any) -> Optional[float]:
+    if val in (None, ""):
+        return None
+    try:
+        return float(str(val).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def _avaliar_condicao_regra(
+    entidade: str,
+    cond: Dict[str, str],
+    valores: Dict[str, Any],
+    hoje_iso: str,
+) -> bool:
+    campo = cond.get("campo") or ""
+    operador = str(cond.get("operador") or "").upper()
+    valor_tipo = str(cond.get("valor_tipo") or "FIXO").upper()
+    valor_ref = cond.get("valor") or ""
+
+    left_raw = valores.get(campo)
+    left_str = "" if left_raw is None else str(left_raw).strip()
+
+    if operador == "PREENCHIDO":
+        return bool(left_str)
+    if operador == "VAZIO":
+        return not bool(left_str)
+
+    if valor_tipo == "HOJE":
+        right_str = hoje_iso
+    elif valor_tipo == "CAMPO":
+        rv = valores.get(valor_ref)
+        right_str = "" if rv is None else str(rv).strip()
+    else:
+        right_str = str(valor_ref).strip()
+
+    tipo = _obter_tipo_campo_entidade(entidade, campo)
+
+    if operador in ("MENOR", "MENOR_IGUAL", "MAIOR", "MAIOR_IGUAL"):
+        if not left_str or not right_str:
+            return False
+        if tipo == "date":
+            l_dt = _normalizar_data_integracao(left_str)
+            r_dt = _normalizar_data_integracao(right_str)
+            if not l_dt or not r_dt:
+                return False
+            if operador == "MENOR":
+                return l_dt < r_dt
+            if operador == "MENOR_IGUAL":
+                return l_dt <= r_dt
+            if operador == "MAIOR":
+                return l_dt > r_dt
+            return l_dt >= r_dt
+        if tipo == "number":
+            l_num = _to_float_opt(left_str)
+            r_num = _to_float_opt(right_str)
+            if l_num is None or r_num is None:
+                return False
+            if operador == "MENOR":
+                return l_num < r_num
+            if operador == "MENOR_IGUAL":
+                return l_num <= r_num
+            if operador == "MAIOR":
+                return l_num > r_num
+            return l_num >= r_num
+        l_txt, r_txt = _norm_text(left_str), _norm_text(right_str)
+        if operador == "MENOR":
+            return l_txt < r_txt
+        if operador == "MENOR_IGUAL":
+            return l_txt <= r_txt
+        if operador == "MAIOR":
+            return l_txt > r_txt
+        return l_txt >= r_txt
+
+    if operador == "CONTEM":
+        l_txt, r_txt = _norm_text(left_str), _norm_text(right_str)
+        return bool(r_txt) and (r_txt in l_txt)
+
+    if operador in ("IGUAL", "DIFERENTE"):
+        if tipo == "date":
+            l_cmp = _normalizar_data_integracao(left_str) or ""
+            r_cmp = _normalizar_data_integracao(right_str) or ""
+            iguais = l_cmp == r_cmp
+        elif tipo == "number":
+            l_num = _to_float_opt(left_str)
+            r_num = _to_float_opt(right_str)
+            iguais = (l_num == r_num) if (l_num is not None or r_num is not None) else True
+        else:
+            iguais = _norm_text(left_str) == _norm_text(right_str)
+        return iguais if operador == "IGUAL" else (not iguais)
+
+    return False
+
+
+def _formatar_resumo_regra(entidade: str, regra: Dict[str, Any]) -> str:
+    partes: List[str] = []
+    for cond in regra.get("condicoes") or []:
+        c_rot = _obter_rotulo_campo_entidade(entidade, cond.get("campo") or "")
+        op = str(cond.get("operador") or "").upper()
+        op_rot = REGRA_OPERADOR_ROTULOS.get(op, op)
+        if op in ("PREENCHIDO", "VAZIO"):
+            partes.append(f"{c_rot} {op_rot}")
+        else:
+            v_tipo = str(cond.get("valor_tipo") or "FIXO").upper()
+            if v_tipo == "HOJE":
+                v_label = "HOJE"
+            elif v_tipo == "CAMPO":
+                v_label = _obter_rotulo_campo_entidade(entidade, cond.get("valor") or "")
+            else:
+                v_raw = str(cond.get("valor") or "")
+                v_label = STATUS_PLANO_LABELS.get(v_raw.upper(), v_raw) if cond.get("campo") == "status" else v_raw
+            partes.append(f"{c_rot} {op_rot} {v_label}")
+
+    dest_rot = _obter_rotulo_campo_entidade(entidade, regra.get("campo_destino") or "")
+    dest_val = str(regra.get("valor_destino") or "")
+    if regra.get("campo_destino") == "status":
+        dest_val = STATUS_PLANO_LABELS.get(dest_val.upper(), dest_val)
+    return f"SE {' E '.join(partes)} → {dest_rot} = {dest_val}"
+
+
+def avaliar_regras_automaticas(
+    entidade: str,
+    valores_contexto: Dict[str, Any],
+    contexto_execucao: str = "MERGE",
+    regras: Optional[List[Dict[str, Any]]] = None,
+    hoje_iso: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Avalia as regras automáticas configuradas para `entidade` em ordem de prioridade (topo -> base).
+    Para o mesmo `campo_destino`, a primeira regra satisfeita vence (evitando que regras mais genéricas
+    sobrescrevam regras mais específicas, ex.: Colhido antes de Plantado).
+    Regras subsequentes que miram OUTROS campos enxergam os valores já ajustados pelas regras anteriores.
+    """
+    if not regras:
+        return {"overrides": {}, "aplicadas": {}}
+
+    ctx = str(contexto_execucao or "MERGE").strip().upper()
+    hoje = hoje_iso or timezone.localdate().isoformat()
+    valores_trabalho: Dict[str, Any] = dict(valores_contexto or {})
+
+    overrides: Dict[str, str] = {}
+    aplicadas: Dict[str, Dict[str, Any]] = {}
+    campos_resolvidos: Set[str] = set()
+
+    for regra in regras:
+        if not isinstance(regra, dict) or not regra.get("ativa", True):
+            continue
+        aplicar_em = str(regra.get("aplicar_em") or "AMBOS").strip().upper()
+        if aplicar_em != "AMBOS" and aplicar_em != ctx:
+            continue
+
+        campo_dest = str(regra.get("campo_destino") or "").strip()
+        if not campo_dest or campo_dest in campos_resolvidos:
+            continue
+
+        condicoes = regra.get("condicoes") or []
+        if not condicoes:
+            continue
+
+        if all(_avaliar_condicao_regra(entidade, c, valores_trabalho, hoje) for c in condicoes):
+            val_dest = str(regra.get("valor_destino") if regra.get("valor_destino") is not None else "").strip()
+            if campo_dest == "status" and entidade == "planejamento":
+                val_dest = val_dest.upper()
+            overrides[campo_dest] = val_dest
+            valores_trabalho[campo_dest] = val_dest
+            campos_resolvidos.add(campo_dest)
+            aplicadas[campo_dest] = {
+                "regra_id": regra.get("id") or "",
+                "regra_nome": regra.get("nome") or "",
+                "valor": val_dest,
+                "resumo": _formatar_resumo_regra(entidade, regra),
+            }
+
+    return {"overrides": overrides, "aplicadas": aplicadas}
+
+
+def _extrair_valores_merge_instancia(entidade: str, obj: Any) -> Dict[str, str]:
+    """Extrai o dicionário normalizado de campos (mesmas chaves de `campos_alteracao`) de uma instância do banco."""
+    if entidade == "fazendas":
+        return {"filial": obj.filial or "", "nome": obj.nome or ""}
+    if entidade == "talhoes_fisicos":
+        return {
+            "codigo": obj.codigo or "",
+            "descricao": obj.descricao or obj.nome or "",
+            "area_ha": _fmt_num_str(obj.area_ha),
+            "fazenda": obj.fazenda.nome if getattr(obj, "fazenda", None) else "",
+        }
+    if entidade == "talhoes":
+        return {
+            "codigo": obj.codigo or "",
+            "descricao": obj.descricao or obj.nome or "",
+            "area_ha": _fmt_num_str(obj.area_ha),
+            "pivo_fisico": obj.pivo_fisico.codigo if getattr(obj, "pivo_fisico", None) else "",
+            "fazenda": obj.fazenda.nome if getattr(obj, "fazenda", None) else "",
+        }
+    if entidade == "safras":
+        return {
+            "nome": obj.nome or "",
+            "descricao": obj.descricao or "",
+            "data_inicio": str(obj.data_inicio)[:10] if obj.data_inicio else "",
+            "data_fim": str(obj.data_fim)[:10] if obj.data_fim else "",
+        }
+    if entidade == "culturas":
+        return {
+            "descricao": obj.descricao or "",
+            "descricao_abreviada": obj.descricao_abreviada or "",
+            "dias_ciclo": _fmt_int_str(obj.dias_ciclo),
+        }
+    if entidade == "variedades":
+        return {
+            "descricao": obj.descricao or "",
+            "cultura": obj.cultura.descricao if getattr(obj, "cultura", None) else "",
+            "dias_ciclo": _fmt_int_str(obj.dias_ciclo),
+        }
+    if entidade == "parceiros":
+        return {
+            "nome": obj.nome or "",
+            "cpf_cnpj": obj.cpf_cnpj or "",
+            "descricao": obj.descricao or "",
+        }
+    if entidade == "planejamento":
+        pt_cod = obj.pivo_talhao.codigo if getattr(obj, "pivo_talhao", None) else (obj.codigo_talhao_externo or "")
+        return {
+            "fazenda": obj.fazenda.nome if getattr(obj, "fazenda", None) else "",
+            "talhao": obj.talhao.codigo if getattr(obj, "talhao", None) else "",
+            "safra": obj.safra.nome if getattr(obj, "safra", None) else "",
+            "ciclo": obj.ciclo.descricao if getattr(obj, "ciclo", None) else "",
+            "cultura": obj.cultura.descricao if getattr(obj, "cultura", None) else "",
+            "variedade": obj.variedade.descricao if getattr(obj, "variedade", None) else "",
+            "parceiro": obj.parceiro.nome if getattr(obj, "parceiro", None) else "",
+            "pivo_talhao": pt_cod,
+            "data_plantio": str(obj.data_plantio)[:10] if obj.data_plantio else "",
+            "data_colheita_prevista": str(obj.data_colheita_prevista)[:10] if obj.data_colheita_prevista else "",
+            "data_plantio_real": str(obj.data_plantio_real)[:10] if obj.data_plantio_real else "",
+            "data_colheita_real": str(obj.data_colheita_real)[:10] if obj.data_colheita_real else "",
+            "area_planejada_ha": _fmt_num_str(obj.area_planejada_ha),
+            "status": obj.status or "",
+            "observacoes": obj.observacoes or "",
+        }
+    return {}
+
+
+def _extrair_valores_merge_dados_api(entidade: str, dados_api: Dict[str, Any]) -> Dict[str, str]:
+    """Extrai valores normalizados a partir de `dados_api` nas mesmas chaves de `campos_alteracao`."""
+    mapa = CAMPO_MERGE_PARA_DADOS_API.get(entidade) or {}
+    out: Dict[str, str] = {}
+    for campo_merge, api_key in mapa.items():
+        raw = dados_api.get(api_key)
+        if raw in (None, ""):
+            out[campo_merge] = ""
+            continue
+        tipo = _obter_tipo_campo_entidade(entidade, campo_merge)
+        if tipo == "date":
+            out[campo_merge] = _normalizar_data_integracao(raw) or ""
+        elif campo_merge == "dias_ciclo":
+            out[campo_merge] = _fmt_int_str(raw)
+        elif tipo == "number":
+            out[campo_merge] = _fmt_num_str(raw)
+        elif campo_merge == "status":
+            out[campo_merge] = str(raw).strip().upper()
+        else:
+            out[campo_merge] = str(raw).strip()
+    return out
+
+
+def aplicar_regras_automaticas_em_instancia(
+    entidade: str,
+    obj: Any,
+    regras_automaticas: Optional[List[Dict[str, Any]]] = None,
+    contexto_execucao: str = "MERGE",
+) -> Dict[str, Any]:
+    """
+    Avalia as `regras_automaticas` sobre o estado atual de `obj` e aplica quaisquer overrides
+    diretamente na instância, salvando apenas se algum campo realmente mudou.
+    Usado na importação direta (`INCLUIR_DIRETO`) tanto na inclusão quanto na atualização.
+    """
+    if not regras_automaticas:
+        return {}
+
+    vals_atual = _extrair_valores_merge_instancia(entidade, obj)
+    res = avaliar_regras_automaticas(
+        entidade=entidade,
+        valores_contexto=vals_atual,
+        contexto_execucao=contexto_execucao,
+        regras=regras_automaticas,
+    )
+    overrides = res.get("overrides") or {}
+    if not overrides:
+        return {}
+
+    mudou = False
+    if entidade == "fazendas":
+        if "nome" in overrides and overrides["nome"]:
+            obj.nome = overrides["nome"][:150]
+            mudou = True
+        if "filial" in overrides and overrides["filial"]:
+            fil = _norm_digits(overrides["filial"])[:6]
+            if fil:
+                obj.filial = fil
+                mudou = True
+
+    elif entidade == "talhoes_fisicos":
+        if "codigo" in overrides and overrides["codigo"]:
+            obj.codigo = overrides["codigo"][:50]
+            mudou = True
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"][:255]
+            obj.nome = overrides["descricao"][:100]
+            mudou = True
+        if "area_ha" in overrides:
+            area = _normalizar_float_integracao(overrides["area_ha"])
+            if area > 0:
+                obj.area_ha = area
+                mudou = True
+
+    elif entidade == "talhoes":
+        if "codigo" in overrides and overrides["codigo"]:
+            obj.codigo = overrides["codigo"][:50]
+            mudou = True
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"][:255]
+            obj.nome = overrides["descricao"][:100]
+            mudou = True
+        if "area_ha" in overrides:
+            area = _normalizar_float_integracao(overrides["area_ha"])
+            if area > 0:
+                obj.area_ha = area
+                mudou = True
+
+    elif entidade == "safras":
+        if "nome" in overrides and overrides["nome"]:
+            obj.nome = overrides["nome"][:50]
+            mudou = True
+        if "descricao" in overrides:
+            obj.descricao = overrides["descricao"][:150]
+            mudou = True
+        if "data_inicio" in overrides:
+            d = _normalizar_data_integracao(overrides["data_inicio"])
+            if d:
+                obj.data_inicio = d
+                mudou = True
+        if "data_fim" in overrides:
+            d = _normalizar_data_integracao(overrides["data_fim"])
+            if d:
+                obj.data_fim = d
+                mudou = True
+
+    elif entidade == "culturas":
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"][:255]
+            mudou = True
+        if "descricao_abreviada" in overrides:
+            obj.descricao_abreviada = overrides["descricao_abreviada"][:100]
+            mudou = True
+        if "dias_ciclo" in overrides:
+            dc = _normalizar_int_positivo_integracao(overrides["dias_ciclo"])
+            if dc is not None:
+                obj.dias_ciclo = dc
+                mudou = True
+
+    elif entidade == "variedades":
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"][:255]
+            mudou = True
+        if "dias_ciclo" in overrides:
+            dc = _normalizar_int_positivo_integracao(overrides["dias_ciclo"])
+            if dc is not None:
+                obj.dias_ciclo = dc
+                mudou = True
+
+    elif entidade == "parceiros":
+        if "nome" in overrides and overrides["nome"]:
+            obj.nome = overrides["nome"][:180]
+            mudou = True
+        if "cpf_cnpj" in overrides:
+            obj.cpf_cnpj = overrides["cpf_cnpj"][:20]
+            mudou = True
+        if "descricao" in overrides:
+            obj.descricao = overrides["descricao"]
+            mudou = True
+
+    elif entidade == "planejamento":
+        if "status" in overrides:
+            st = str(overrides["status"]).strip().upper()
+            if st in STATUS_PLANO_LABELS:
+                obj.status = st
+                mudou = True
+        if "observacoes" in overrides:
+            obj.observacoes = overrides["observacoes"]
+            mudou = True
+        if "data_plantio" in overrides:
+            d = _normalizar_data_integracao(overrides["data_plantio"])
+            if d:
+                obj.data_plantio = d
+                mudou = True
+        if "data_colheita_prevista" in overrides:
+            d = _normalizar_data_integracao(overrides["data_colheita_prevista"])
+            if d:
+                obj.data_colheita_prevista = d
+                mudou = True
+        if "data_plantio_real" in overrides:
+            d = _normalizar_data_integracao(overrides["data_plantio_real"])
+            if d:
+                obj.data_plantio_real = d
+                mudou = True
+        if "data_colheita_real" in overrides:
+            d = _normalizar_data_integracao(overrides["data_colheita_real"])
+            if d:
+                obj.data_colheita_real = d
+                mudou = True
+        if "area_planejada_ha" in overrides:
+            area = _normalizar_float_integracao(overrides["area_planejada_ha"])
+            if area > 0:
+                obj.area_planejada_ha = area
+                mudou = True
+
+    if mudou:
+        obj.save()
+    return res.get("aplicadas") or {}
+
+
+# -----------------------------------------------------------------------------
 # ANÁLISE DE MERGE PARA QUALQUER ENTIDADE
 # -----------------------------------------------------------------------------
 def _get_allowed_farm_ids_for_user(user: Any) -> Optional[Set[str]]:
@@ -721,6 +1349,11 @@ def analisar_merge_entidade(
     cfg_merge = get_merge_config_entidade(entidade)
     catalogo = get_catalogo_merge_entidade(entidade)
     campos_corr = cfg_merge["campos_correspondencia"]
+    campos_alt_permitidos = set(cfg_merge["campos_alteracao_permitidos"])
+    regras_automaticas = cfg_merge.get("regras_automaticas") or []
+    has_status_rule = any(
+        r.get("ativa", True) and r.get("campo_destino") == "status" for r in regras_automaticas
+    )
     rotulos_corr = {c["campo"]: c["rotulo"] for c in catalogo["catalogo_campos_correspondencia"]}
 
     itens_api_raw = obter_itens_mapeados_integracao(entidade, filtro=filtro, limit=limit)
@@ -1113,7 +1746,7 @@ def analisar_merge_entidade(
             d_fim_r = _normalizar_data_integracao(it.get("data_colheita_real")) or ""
             area = _fmt_num_str(it.get("area_planejada_ha")) if it.get("area_planejada_ha") not in (None, "") else ""
             st_val = str(it.get("status") or "").strip().upper()
-            if not st_val and d_ini:
+            if not st_val and d_ini and not has_status_rule:
                 hoje_iso = timezone.localdate().isoformat()
                 ref_ini = d_ini_r or d_ini
                 ref_fim = d_fim_r or d_fim
@@ -1170,6 +1803,22 @@ def analisar_merge_entidade(
             rotulos_corr=rotulos_corr,
         )
 
+        # Avalia preview das regras automáticas considerando o registro sugerido (ou inclusão se sem match)
+        sug_id = match_info.get("registro_sugerido_id")
+        if sug_id:
+            loc_sug = next((l for l in locais if l["id"] == sug_id), None)
+            ctx_valores: Dict[str, Any] = dict((loc_sug or {}).get("valores") or {})
+            for k_api, v_api in valores_api.items():
+                if k_api in campos_alt_permitidos and v_api not in (None, ""):
+                    ctx_valores[k_api] = v_api
+            res_regras = avaliar_regras_automaticas(
+                entidade, ctx_valores, contexto_execucao="MERGE", regras=regras_automaticas
+            )
+        else:
+            res_regras = avaliar_regras_automaticas(
+                entidade, valores_api, contexto_execucao="INCLUSAO", regras=regras_automaticas
+            )
+
         item_key = f"{entidade}-{idx}-{id_ext or _norm_text(rotulo_api)[:32]}"
         itens_analisados.append({
             "item_key": item_key,
@@ -1178,6 +1827,7 @@ def analisar_merge_entidade(
             "subtitulo": subtitulo_api,
             "dados_api": it,
             "valores_api": valores_api,
+            "regras_automaticas_aplicadas": res_regras["aplicadas"],
             **match_info,
         })
 
@@ -1202,6 +1852,53 @@ def analisar_merge_entidade(
 # -----------------------------------------------------------------------------
 # APLICAÇÃO TRANSACIONAL DO MERGE (INCLUIR / MERGE / DESCARTAR)
 # -----------------------------------------------------------------------------
+def _preparar_dados_merge_com_regras(
+    entidade: str,
+    obj: Any,
+    dados_api: Dict[str, Any],
+    campos_selecionados: Set[str],
+    campos_permitidos_api: Set[str],
+    regras_automaticas: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[Dict[str, Any], Set[str], Dict[str, Any]]:
+    """
+    Combina os valores atuais de `obj` com os valores da API para os campos permitidos e selecionados,
+    avalia as `regras_automaticas` no contexto MERGE e retorna:
+    (dados_api_efetivo, campos_efetivos_set, regras_usadas).
+    """
+    campos_api_ok = campos_selecionados & campos_permitidos_api
+    dados_efetivos = dict(dados_api or {})
+    regras_usadas: Dict[str, Any] = {}
+
+    if not regras_automaticas:
+        return (dados_efetivos, campos_api_ok, regras_usadas)
+
+    vals_local = _extrair_valores_merge_instancia(entidade, obj)
+    vals_api = _extrair_valores_merge_dados_api(entidade, dados_efetivos)
+    vals_ctx: Dict[str, Any] = dict(vals_local)
+    for k in campos_api_ok:
+        if vals_api.get(k) not in (None, ""):
+            vals_ctx[k] = vals_api[k]
+
+    res_regras = avaliar_regras_automaticas(
+        entidade=entidade,
+        valores_contexto=vals_ctx,
+        contexto_execucao="MERGE",
+        regras=regras_automaticas,
+    )
+
+    mapa_api = CAMPO_MERGE_PARA_DADOS_API.get(entidade) or {}
+    campos_efetivos = set(campos_api_ok)
+    for campo_dest, val_dest in res_regras["overrides"].items():
+        if campo_dest in campos_selecionados:
+            api_key = mapa_api.get(campo_dest)
+            if api_key:
+                dados_efetivos[api_key] = val_dest
+            campos_efetivos.add(campo_dest)
+            regras_usadas[campo_dest] = res_regras["aplicadas"][campo_dest]
+
+    return (dados_efetivos, campos_efetivos, regras_usadas)
+
+
 def _aplicar_campos_merge_registro(
     entidade: str,
     registro_id: str,
@@ -1210,20 +1907,27 @@ def _aplicar_campos_merge_registro(
     id_externo_api: str,
     dados_api: Dict[str, Any],
     user: Any,
-) -> Tuple[Any, Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], bool]:
+    campos_permitidos_api: Optional[Set[str]] = None,
+    regras_automaticas: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[Any, Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], bool, Dict[str, Any]]:
     """
-    Aplica somente os campos em `campos_autorizados` (já filtrados pela config da API)
-    sobre o registro local informado, retornando (obj, estado_anterior, estado_novo, alteracoes, vinculou_id).
+    Aplica somente os campos autorizados (permitidos pela config da API + regras automáticas disparadas)
+    sobre o registro local informado, retornando (obj, estado_anterior, estado_novo, alteracoes, vinculou_id, regras_usadas).
     """
     from apps.operations.models import Ciclo, Cultura, Parceiro, PlanoOperacional, Safra, Variedade
     from apps.pivots.models import Fazenda, Pivo, PivoTalhao, Talhao
 
-    campos_set = set(campos_autorizados)
+    campos_sel_set = set(campos_autorizados)
+    permitidos_set = set(campos_permitidos_api) if campos_permitidos_api is not None else set(campos_sel_set)
     vinculou_id = False
+    regras_usadas: Dict[str, Any] = {}
 
     if entidade == "fazendas":
         obj = Fazenda.objects.get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "nome" in campos_set:
             val = str(dados_api.get("nome") or "").strip()
             if val:
@@ -1243,6 +1947,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "talhoes_fisicos":
         obj = Talhao.objects.select_related("fazenda").get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "codigo" in campos_set:
             val = str(dados_api.get("codigo") or "").strip()
             if val:
@@ -1271,6 +1978,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "talhoes":
         obj = PivoTalhao.objects.select_related("fazenda", "pivo_fisico").get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "codigo" in campos_set:
             val = str(dados_api.get("codigo") or "").strip()
             if val:
@@ -1305,6 +2015,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "safras":
         obj = Safra.objects.get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "nome" in campos_set:
             val = str(dados_api.get("nome") or "").strip()
             if val:
@@ -1332,6 +2045,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "culturas":
         obj = Cultura.objects.get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "descricao" in campos_set:
             val = str(dados_api.get("descricao") or "").strip()
             if val:
@@ -1355,6 +2071,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "variedades":
         obj = Variedade.objects.select_related("cultura").get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "descricao" in campos_set:
             val = str(dados_api.get("descricao") or "").strip()
             if val:
@@ -1378,6 +2097,9 @@ def _aplicar_campos_merge_registro(
     elif entidade == "parceiros":
         obj = Parceiro.objects.get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         if "nome" in campos_set:
             val = str(dados_api.get("nome") or "").strip()
             if val:
@@ -1405,6 +2127,9 @@ def _aplicar_campos_merge_registro(
             "fazenda", "talhao", "pivo_talhao", "safra", "ciclo", "cultura", "variedade", "parceiro"
         ).get(id=registro_id)
         estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
         validated_for_perm: Dict[str, Any] = {}
 
         if "safra" in campos_set:
@@ -1550,7 +2275,7 @@ def _aplicar_campos_merge_registro(
     obj.refresh_from_db()
     estado_novo = capturar_estado_instancia(obj)
     alteracoes = calcular_alteracoes(estado_ant, estado_novo, instance=obj)
-    return (obj, estado_ant, estado_novo, alteracoes, vinculou_id)
+    return (obj, estado_ant, estado_novo, alteracoes, vinculou_id, regras_usadas)
 
 
 def aplicar_merge_entidade(
@@ -1562,9 +2287,9 @@ def aplicar_merge_entidade(
     """
     Executa em transação atômica as decisões confirmadas pelo usuário no Fluxo de Conciliação:
     - INCLUIR: cria novos registros via fluxo padrão (sem exigir justificativa, obs padrão de integração)
-    - MERGE: atualiza apenas os campos confirmados ∩ campos_alteracao_permitidos (+ id_externo opcional),
-             exigindo justificativa (HTTP 428) SE algum campo alterado no Merge estiver configurado
-             no Log de Alterações para exigir justificativa.
+    - MERGE: atualiza apenas os campos confirmados ∩ (campos_alteracao_permitidos ∪ regras_automaticas)
+             (+ id_externo opcional), exigindo justificativa (HTTP 428) SE algum campo alterado no Merge
+             estiver configurado no Log de Alterações para exigir justificativa.
     - DESCARTAR: ignora o item.
     """
     if entidade not in MERGE_ENTIDADES_CATALOGO:
@@ -1584,6 +2309,12 @@ def aplicar_merge_entidade(
     tabela_auditoria = meta["tabela_auditoria"]
     cfg_merge = get_merge_config_entidade(entidade)
     campos_permitidos_api = set(cfg_merge["campos_alteracao_permitidos"])
+    regras_automaticas = cfg_merge.get("regras_automaticas") or []
+    campos_destino_regras_merge = {
+        r["campo_destino"]
+        for r in regras_automaticas
+        if r.get("ativa", True) and r.get("aplicar_em") in ("MERGE", "AMBOS")
+    }
 
     itens_para_incluir: List[Dict[str, Any]] = []
     ops_merge: List[Dict[str, Any]] = []
@@ -1609,7 +2340,9 @@ def aplicar_merge_entidade(
 
     with transaction.atomic():
         # 1. Executa operações de MERGE (atualização assistida)
-        registros_atualizados_log: List[Tuple[Any, Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], bool]] = []
+        registros_atualizados_log: List[
+            Tuple[Any, Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], bool, Dict[str, Any]]
+        ] = []
         todas_alteracoes_merge: List[Dict[str, Any]] = []
 
         for op in ops_merge:
@@ -1623,15 +2356,17 @@ def aplicar_merge_entidade(
                 erros.append({"item": str(op.get("rotulo") or "Registro"), "erro": "Nenhum registro local vinculado para merge."})
                 continue
 
-            # Interseção estrita com os campos permitidos na configuração da API
+            # Interseção estrita com os campos permitidos na configuração da API + alvos de regras ativas
             campos_autorizados = [
-                str(c).strip() for c in raw_campos if str(c).strip() in campos_permitidos_api
+                str(c).strip()
+                for c in raw_campos
+                if str(c).strip() in (campos_permitidos_api | campos_destino_regras_merge)
             ]
             if not campos_autorizados and not (vincular_id and id_ext):
                 continue
 
             try:
-                obj, est_ant, est_novo, alts, vinculou = _aplicar_campos_merge_registro(
+                obj, est_ant, est_novo, alts, vinculou, regras_usadas = _aplicar_campos_merge_registro(
                     entidade=entidade,
                     registro_id=reg_id,
                     campos_autorizados=campos_autorizados,
@@ -1639,9 +2374,11 @@ def aplicar_merge_entidade(
                     id_externo_api=id_ext,
                     dados_api=dados_api,
                     user=user,
+                    campos_permitidos_api=campos_permitidos_api,
+                    regras_automaticas=regras_automaticas,
                 )
                 if alts or vinculou:
-                    registros_atualizados_log.append((obj, est_ant, est_novo, alts, vinculou))
+                    registros_atualizados_log.append((obj, est_ant, est_novo, alts, vinculou, regras_usadas))
                     todas_alteracoes_merge.extend(alts)
                     total_atualizados += 1
                     if vinculou:
@@ -1666,7 +2403,7 @@ def aplicar_merge_entidade(
             )
 
         # 3. Grava AuditLog detalhado de cada registro atualizado via Merge
-        for obj, est_ant, est_novo, alts, vinculou in registros_atualizados_log:
+        for obj, est_ant, est_novo, alts, vinculou, regras_usadas in registros_atualizados_log:
             ent_nome = obter_identificador_entidade(obj)
             detalhes_extras: Dict[str, Any] = {
                 "origem": "MERGE_INTEGRACAO_API",
@@ -1677,6 +2414,8 @@ def aplicar_merge_entidade(
                     + (" + vínculo de ID Externo" if vinculou else "")
                 ),
             }
+            if regras_usadas:
+                detalhes_extras["regras_automaticas_aplicadas"] = regras_usadas
             if justificativa_lote:
                 detalhes_extras["justificativa_alteracao"] = justificativa_lote
             if campos_justificados_lote:
