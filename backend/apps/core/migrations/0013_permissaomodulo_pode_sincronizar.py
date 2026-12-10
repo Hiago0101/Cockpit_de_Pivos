@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0011_grupopermissao_cor"),
+        ("core", "0012_remove_userprofile_role"),
     ]
 
     operations = [
