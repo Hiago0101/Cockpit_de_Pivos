@@ -80,10 +80,24 @@ export function PlanningPermissionsModal({
     createEmptyConfig(DEFAULT_STATUS_CATALOG)
   );
 
-  // Estado da aba Alteração & Campos
+  // Estado da aba Alteração & Campos (suporta múltiplos grupos e usuários por regra)
   const [selectedEditStatus, setSelectedEditStatus] = useState<string>("RASCUNHO");
-  const [newRuleTargetType, setNewRuleTargetType] = useState<"grupo" | "usuario">("grupo");
-  const [newRuleTargetId, setNewRuleTargetId] = useState<string>("");
+  const [newRuleGrupoIds, setNewRuleGrupoIds] = useState<string[]>([]);
+  const [newRuleUsuarioIds, setNewRuleUsuarioIds] = useState<string[]>([]);
+
+  const normalizeRule = (r: PlanningEditRule): PlanningEditRule => {
+    const grupos = Array.isArray(r.grupos) ? [...r.grupos] : [];
+    const usuarios = Array.isArray(r.usuarios) ? [...r.usuarios] : [];
+    if (r.alvo_id) {
+      if (r.alvo_tipo === "grupo" && !grupos.includes(r.alvo_id)) grupos.push(r.alvo_id);
+      if (r.alvo_tipo === "usuario" && !usuarios.includes(r.alvo_id)) usuarios.push(r.alvo_id);
+    }
+    return {
+      ...r,
+      grupos,
+      usuarios,
+    };
+  };
 
   const loadConfig = async () => {
     setLoading(true);
@@ -94,7 +108,11 @@ export function PlanningPermissionsModal({
       setCatalogoCampos(res.catalogo_campos || []);
       setGrupos(res.grupos || []);
       setUsuarios(res.usuarios || []);
-      setConfig(res.config || createEmptyConfig(sts));
+      const loadedCfg = res.config || createEmptyConfig(sts);
+      setConfig({
+        ...loadedCfg,
+        regras_alteracao: (loadedCfg.regras_alteracao || []).map(normalizeRule),
+      });
       if (sts.length > 0 && !sts.some((s) => s.codigo === selectedEditStatus)) {
         setSelectedEditStatus(sts[0]!.codigo);
       }
@@ -107,7 +125,8 @@ export function PlanningPermissionsModal({
 
   useEffect(() => {
     if (open) {
-      setNewRuleTargetId("");
+      setNewRuleGrupoIds([]);
+      setNewRuleUsuarioIds([]);
       loadConfig();
     }
   }, [open]);
@@ -164,33 +183,26 @@ export function PlanningPermissionsModal({
     [config.regras_alteracao, selectedEditStatus]
   );
 
-  // Opções ainda não vinculadas no status atual para adicionar nova regra de alteração
-  const availableAlterarOptions = useMemo(() => {
-    const usedIds = new Set(
-      rulesForSelectedStatus
-        .filter((r) => r.alvo_tipo === newRuleTargetType)
-        .map((r) => r.alvo_id)
-    );
-    if (newRuleTargetType === "grupo") {
-      return toGroupFilterOptions(gruposAlterar.filter((g) => !usedIds.has(g.id)));
-    }
-    return toUserFilterOptions(usuariosAlterar.filter((u) => !usedIds.has(u.id)));
-  }, [rulesForSelectedStatus, newRuleTargetType, gruposAlterar, usuariosAlterar]);
+  const alterarGroupOptions = useMemo(
+    () => toGroupFilterOptions(gruposAlterar),
+    [gruposAlterar]
+  );
+
+  const alterarUserOptions = useMemo(
+    () => toUserFilterOptions(usuariosAlterar),
+    [usuariosAlterar]
+  );
 
   const handleAddEditRule = () => {
-    if (!newRuleTargetId) {
-      toast.warning(
-        newRuleTargetType === "grupo"
-          ? "Selecione um grupo para vincular."
-          : "Selecione um usuário para vincular."
-      );
+    if (newRuleGrupoIds.length === 0 && newRuleUsuarioIds.length === 0) {
+      toast.warning("Selecione ao menos um grupo ou usuário para criar a regra de alteração.");
       return;
     }
     const newRule: PlanningEditRule = {
       id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       status: selectedEditStatus,
-      alvo_tipo: newRuleTargetType,
-      alvo_id: newRuleTargetId,
+      grupos: [...newRuleGrupoIds],
+      usuarios: [...newRuleUsuarioIds],
       todos_campos: false,
       campos: [],
       status_destino: [],
@@ -199,7 +211,8 @@ export function PlanningPermissionsModal({
       ...prev,
       regras_alteracao: [...prev.regras_alteracao, newRule],
     }));
-    setNewRuleTargetId("");
+    setNewRuleGrupoIds([]);
+    setNewRuleUsuarioIds([]);
   };
 
   const handleRemoveEditRule = (ruleId: string) => {
@@ -247,6 +260,22 @@ export function PlanningPermissionsModal({
   };
 
   const handleSave = async () => {
+    // Valida se há regra de alteração criada sem grupo/usuário vinculado
+    const regraSemAlvo = config.regras_alteracao.find(
+      (r) => (r.grupos?.length || 0) === 0 && (r.usuarios?.length || 0) === 0
+    );
+    if (regraSemAlvo) {
+      const stLabel =
+        catalogoStatus.find((s) => s.codigo === regraSemAlvo.status)?.rotulo ||
+        regraSemAlvo.status;
+      toast.warning(
+        `Vincule ao menos um grupo ou usuário na regra de alteração do status "${stLabel}" (ou remova a regra vazia).`
+      );
+      setActiveTab("alteracao");
+      setSelectedEditStatus(regraSemAlvo.status);
+      return;
+    }
+
     // Valida se há regra de alteração criada sem nenhum campo marcado
     const regraSemCampo = config.regras_alteracao.find(
       (r) => !r.todos_campos && r.campos.length === 0
@@ -266,7 +295,10 @@ export function PlanningPermissionsModal({
     setSaving(true);
     try {
       const res = await api.updatePlanningPermissionsConfig(config);
-      setConfig(res.config);
+      setConfig({
+        ...res.config,
+        regras_alteracao: (res.config.regras_alteracao || []).map(normalizeRule),
+      });
       setGrupos(res.grupos || []);
       setUsuarios(res.usuarios || []);
       toast.success("Permissões específicas do Planejamento salvas com sucesso.");
@@ -562,7 +594,8 @@ export function PlanningPermissionsModal({
                         type="button"
                         onClick={() => {
                           setSelectedEditStatus(st.codigo);
-                          setNewRuleTargetId("");
+                          setNewRuleGrupoIds([]);
+                          setNewRuleUsuarioIds([]);
                         }}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                           isSelected
@@ -595,88 +628,66 @@ export function PlanningPermissionsModal({
                   </div>
                 ) : (
                   <>
-                    {/* Barra para adicionar nova regra ao status selecionado */}
-                    <div className="rounded-xl border border-dashed border-primary/40 bg-primary/[0.03] p-3 flex flex-col sm:flex-row sm:items-end gap-2.5">
-                      <div className="space-y-1 shrink-0">
-                        <span className="text-[11px] font-semibold text-muted-foreground block">
-                          Vincular por
-                        </span>
-                        <div className="inline-flex rounded-md border border-border bg-background p-0.5 h-9">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNewRuleTargetType("grupo");
-                              setNewRuleTargetId("");
-                            }}
-                            className={`inline-flex items-center gap-1.5 rounded px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                              newRuleTargetType === "grupo"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            <Users className="size-3.5" />
-                            Grupo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNewRuleTargetType("usuario");
-                              setNewRuleTargetId("");
-                            }}
-                            className={`inline-flex items-center gap-1.5 rounded px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                              newRuleTargetType === "usuario"
-                                ? "bg-primary text-primary-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            <UserIcon className="size-3.5" />
-                            Usuário
-                          </button>
+                    {/* Barra para adicionar nova regra ao status selecionado (multi-seleção de grupos e usuários) */}
+                    <div className="rounded-xl border border-dashed border-primary/40 bg-primary/[0.03] p-3 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="min-w-0 space-y-1">
+                          <span className="text-[11px] font-semibold text-muted-foreground block">
+                            Grupos com permissão de alteração
+                          </span>
+                          <SearchableFilterSelect
+                            label="Grupos"
+                            allLabel="Nenhum grupo selecionado"
+                            placeholder="Selecionar um ou mais grupos..."
+                            searchPlaceholder="Pesquisar grupo..."
+                            icon={<Users className="size-3.5 text-muted-foreground" />}
+                            hideAllOption={true}
+                            options={alterarGroupOptions}
+                            selectedIds={newRuleGrupoIds}
+                            onChange={setNewRuleGrupoIds}
+                            disabled={alterarGroupOptions.length === 0}
+                          />
+                        </div>
+
+                        <div className="min-w-0 space-y-1">
+                          <span className="text-[11px] font-semibold text-muted-foreground block">
+                            Usuários específicos com permissão de alteração
+                          </span>
+                          <SearchableFilterSelect
+                            label="Usuários"
+                            allLabel="Nenhum usuário selecionado"
+                            placeholder="Selecionar um ou mais usuários..."
+                            searchPlaceholder="Pesquisar usuário..."
+                            icon={<UserIcon className="size-3.5 text-muted-foreground" />}
+                            hideAllOption={true}
+                            options={alterarUserOptions}
+                            selectedIds={newRuleUsuarioIds}
+                            onChange={setNewRuleUsuarioIds}
+                            disabled={alterarUserOptions.length === 0}
+                          />
                         </div>
                       </div>
 
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <span className="text-[11px] font-semibold text-muted-foreground block">
-                          {newRuleTargetType === "grupo"
-                            ? "Selecionar Grupo com permissão de alteração"
-                            : "Selecionar Usuário com permissão de alteração"}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          Selecione um ou vários grupos e/ou usuários que compartilharão os mesmos campos editáveis nesta regra.
                         </span>
-                        <SearchableFilterSelect
-                          label={newRuleTargetType === "grupo" ? "Grupo" : "Usuário"}
-                          placeholder={
-                            availableAlterarOptions.length === 0
-                              ? "Todos os elegíveis já foram vinculados neste status"
-                              : newRuleTargetType === "grupo"
-                                ? "Escolha um grupo..."
-                                : "Escolha um usuário..."
-                          }
-                          searchPlaceholder="Pesquisar..."
-                          icon={
-                            newRuleTargetType === "grupo" ? (
-                              <Users className="size-3.5 text-muted-foreground" />
-                            ) : (
-                              <UserIcon className="size-3.5 text-muted-foreground" />
-                            )
-                          }
-                          singleSelect={true}
-                          hideAllOption={true}
-                          options={availableAlterarOptions}
-                          selectedIds={newRuleTargetId ? [newRuleTargetId] : []}
-                          onChange={(ids) => setNewRuleTargetId(ids[0] || "")}
-                          disabled={availableAlterarOptions.length === 0}
-                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={handleAddEditRule}
+                          disabled={newRuleGrupoIds.length === 0 && newRuleUsuarioIds.length === 0}
+                          className="h-8 px-3.5 gap-1.5 text-xs font-semibold cursor-pointer shrink-0"
+                        >
+                          <Plus className="size-3.5" />
+                          Adicionar Regra
+                          {newRuleGrupoIds.length + newRuleUsuarioIds.length > 0 && (
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 ml-0.5">
+                              {newRuleGrupoIds.length + newRuleUsuarioIds.length}
+                            </Badge>
+                          )}
+                        </Button>
                       </div>
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleAddEditRule}
-                        disabled={!newRuleTargetId}
-                        className="h-9 px-3.5 gap-1.5 text-xs font-semibold cursor-pointer shrink-0"
-                      >
-                        <Plus className="size-3.5" />
-                        Adicionar Regra
-                      </Button>
                     </div>
 
                     {/* Lista de Regras configuradas para o status selecionado */}
@@ -693,21 +704,10 @@ export function PlanningPermissionsModal({
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {rulesForSelectedStatus.map((rule) => {
-                          const targetGroup =
-                            rule.alvo_tipo === "grupo" ? groupById.get(rule.alvo_id) : undefined;
-                          const targetUser =
-                            rule.alvo_tipo === "usuario" ? userById.get(rule.alvo_id) : undefined;
-                          const targetName =
-                            rule.alvo_tipo === "grupo"
-                              ? targetGroup?.nome || `Grupo (${rule.alvo_id})`
-                              : targetUser?.nome || `Usuário (${rule.alvo_id})`;
-                          const targetSub =
-                            rule.alvo_tipo === "grupo"
-                              ? "Grupo de Permissões"
-                              : targetUser?.grupo_nome
-                                ? `Usuário · ${targetUser.grupo_nome}`
-                                : "Usuário";
+                        {rulesForSelectedStatus.map((rule, ruleIdx) => {
+                          const ruleGrupos = rule.grupos || [];
+                          const ruleUsuarios = rule.usuarios || [];
+                          const totalAlvos = ruleGrupos.length + ruleUsuarios.length;
                           const canChangeStatusField =
                             rule.todos_campos || rule.campos.includes("status");
 
@@ -716,33 +716,53 @@ export function PlanningPermissionsModal({
                               key={rule.id}
                               className="rounded-xl border border-border bg-background p-3.5 space-y-3 shadow-2xs"
                             >
-                              {/* Cabeçalho da Regra */}
-                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border/60">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <div
-                                    className={`grid size-8 place-items-center rounded-lg border shrink-0 ${
-                                      rule.alvo_tipo === "grupo"
-                                        ? "bg-primary/10 border-primary/20 text-primary"
-                                        : "bg-sky-500/10 border-sky-500/20 text-sky-600 dark:text-sky-400"
-                                    }`}
-                                  >
-                                    {rule.alvo_tipo === "grupo" ? (
-                                      <Users className="size-4" />
-                                    ) : (
-                                      <UserIcon className="size-4" />
-                                    )}
+                              {/* Cabeçalho da Regra com chips de grupos e usuários vinculados */}
+                              <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-border/60">
+                                <div className="space-y-1.5 min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-bold text-foreground">
+                                      Regra #{ruleIdx + 1}
+                                    </span>
+                                    <Badge variant="outline" className="text-[10px] py-0 bg-muted/40">
+                                      {totalAlvos} vínculo(s)
+                                    </Badge>
                                   </div>
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-bold text-foreground truncate">
-                                      {targetName}
-                                    </div>
-                                    <div className="text-[10px] text-muted-foreground truncate">
-                                      {targetSub}
-                                    </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {ruleGrupos.map((gid) => {
+                                      const gObj = groupById.get(gid);
+                                      return (
+                                        <Badge
+                                          key={`g-${gid}`}
+                                          variant="outline"
+                                          className="text-[11px] font-semibold bg-primary/10 text-primary border-primary/25 gap-1 py-0.5"
+                                        >
+                                          <Users className="size-3" />
+                                          {gObj?.nome || `Grupo (${gid})`}
+                                        </Badge>
+                                      );
+                                    })}
+                                    {ruleUsuarios.map((uid) => {
+                                      const uObj = userById.get(uid);
+                                      return (
+                                        <Badge
+                                          key={`u-${uid}`}
+                                          variant="outline"
+                                          className="text-[11px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25 gap-1 py-0.5"
+                                        >
+                                          <UserIcon className="size-3" />
+                                          {uObj?.nome || `Usuário (${uid})`}
+                                        </Badge>
+                                      );
+                                    })}
+                                    {totalAlvos === 0 && (
+                                      <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                        Selecione ao menos um grupo ou usuário abaixo
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 shrink-0">
                                   <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground cursor-pointer select-none bg-muted/40 border border-border rounded-md px-2.5 py-1">
                                     <Checkbox
                                       checked={rule.todos_campos}
@@ -771,6 +791,54 @@ export function PlanningPermissionsModal({
                                   >
                                     <Trash2 className="size-3.5" />
                                   </Button>
+                                </div>
+                              </div>
+
+                              {/* Edição rápida dos Grupos e Usuários vinculados nesta regra */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div className="min-w-0 space-y-1">
+                                  <span className="text-[11px] font-semibold text-muted-foreground block">
+                                    Grupos vinculados nesta regra
+                                  </span>
+                                  <SearchableFilterSelect
+                                    label="Grupos"
+                                    allLabel="Nenhum grupo"
+                                    placeholder="Selecionar grupos..."
+                                    searchPlaceholder="Pesquisar grupo..."
+                                    icon={<Users className="size-3.5 text-muted-foreground" />}
+                                    hideAllOption={true}
+                                    options={alterarGroupOptions}
+                                    selectedIds={ruleGrupos}
+                                    onChange={(ids) =>
+                                      handleUpdateEditRule(rule.id, (r) => ({
+                                        ...r,
+                                        grupos: ids,
+                                      }))
+                                    }
+                                    disabled={alterarGroupOptions.length === 0}
+                                  />
+                                </div>
+                                <div className="min-w-0 space-y-1">
+                                  <span className="text-[11px] font-semibold text-muted-foreground block">
+                                    Usuários vinculados nesta regra
+                                  </span>
+                                  <SearchableFilterSelect
+                                    label="Usuários"
+                                    allLabel="Nenhum usuário"
+                                    placeholder="Selecionar usuários..."
+                                    searchPlaceholder="Pesquisar usuário..."
+                                    icon={<UserIcon className="size-3.5 text-muted-foreground" />}
+                                    hideAllOption={true}
+                                    options={alterarUserOptions}
+                                    selectedIds={ruleUsuarios}
+                                    onChange={(ids) =>
+                                      handleUpdateEditRule(rule.id, (r) => ({
+                                        ...r,
+                                        usuarios: ids,
+                                      }))
+                                    }
+                                    disabled={alterarUserOptions.length === 0}
+                                  />
                                 </div>
                               </div>
 

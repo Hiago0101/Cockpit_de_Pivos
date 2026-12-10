@@ -54,9 +54,9 @@ export const Route = createFileRoute("/safras")({
   head: () => ({
     meta: [
       { title: "Cadastro de Safras — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas com o PIMS." },
-      { property: "og:title", content: "Cadastro de Safras — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas com o PIMS." },
+      { name: "description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas via API externa." },
+      { property: "og:title", content: "Cadastro de Safras — Cockpit Agrícola" },
+      { property: "og:description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas via API externa." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -441,7 +441,7 @@ function SafrasPage() {
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
                 {searchTerm
                   ? "Nenhum resultado corresponde aos termos da pesquisa."
-                  : "Nenhuma safra agrícola cadastrada. Cadastre a primeira safra ou sincronize diretamente do PIMS."}
+                  : "Nenhuma safra agrícola cadastrada. Cadastre a primeira safra ou sincronize via API externa."}
               </p>
               {canCreate("safras") && (
                 <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">

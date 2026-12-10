@@ -56,10 +56,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 export const Route = createFileRoute("/culturas")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Culturas — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e manutenção de culturas agrícolas e identificadores PIMS (OCUPACAO)." },
-      { property: "og:title", content: "Cadastro de Culturas — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e manutenção de culturas agrícolas e identificadores PIMS (OCUPACAO)." },
+      { title: "Cadastro de Culturas — Cockpit Agrícola" },
+      { name: "description", content: "Cadastro, edição e manutenção de culturas agrícolas e identificadores de integração externa." },
+      { property: "og:title", content: "Cadastro de Culturas — Cockpit Agrícola" },
+      { property: "og:description", content: "Cadastro, edição e manutenção de culturas agrícolas e identificadores de integração externa." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -470,7 +470,7 @@ function CulturasPage() {
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
                 {searchTerm
                   ? "Nenhum resultado corresponde aos termos da pesquisa."
-                  : "Nenhuma cultura agronômica cadastrada. Cadastre a primeira cultura ou sincronize diretamente do PIMS."}
+                  : "Nenhuma cultura agronômica cadastrada. Cadastre a primeira cultura ou sincronize via API externa."}
               </p>
               {canCreate("culturas") && (
                 <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">
