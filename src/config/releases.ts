@@ -25,6 +25,20 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "melhoria",
+        modulo: "Planejamento",
+        titulo: "Múltiplos grupos e usuários por regra nas Permissões Específicas",
+        descricao:
+          "Na aba 'Alteração & Campos' das Permissões Específicas do Planejamento, agora é possível vincular vários grupos e/ou usuários simultaneamente na mesma regra (e editar esses vínculos depois), evitando recriar a mesma configuração um por um.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Integrações API",
+        titulo: "Padronização de nomenclatura de integrações externas",
+        descricao:
+          "Removidas as menções fixas a um sistema específico nos botões, modais, avisos e textos de integração do sistema, padronizando toda a interface para 'Sincronização' e 'API externa'.",
+      },
+      {
+        categoria: "melhoria",
         modulo: "Auditoria",
         titulo: "Consulta e paginação completa sem limite nos Logs de Alterações e Acessos",
         descricao:

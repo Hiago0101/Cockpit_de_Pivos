@@ -206,29 +206,37 @@ def normalizar_config_permissoes(
         return out
 
     regras_out: List[Dict[str, Any]] = []
-    seen_rule_keys: Set[Tuple[str, str, str]] = set()
     raw_regras = raw.get("regras_alteracao") or []
     if isinstance(raw_regras, list):
         for r in raw_regras:
             if not isinstance(r, dict):
                 continue
             st = str(r.get("status") or "").strip().upper()
-            alvo_tipo = str(r.get("alvo_tipo") or "").strip().lower()
-            alvo_id = str(r.get("alvo_id") or "").strip()
-            if st not in valid_statuses or alvo_tipo not in ("grupo", "usuario") or not alvo_id:
+            if st not in valid_statuses:
                 continue
+
+            # Suporta tanto o formato novo multi-alvo (grupos/usuarios) quanto o formato legado (alvo_tipo/alvo_id)
+            raw_grupos = list(r.get("grupos") or [])
+            raw_usuarios = list(r.get("usuarios") or [])
+            legacy_tipo = str(r.get("alvo_tipo") or "").strip().lower()
+            legacy_id = str(r.get("alvo_id") or "").strip()
+            if legacy_id:
+                if legacy_tipo == "grupo" and legacy_id not in raw_grupos:
+                    raw_grupos.append(legacy_id)
+                elif legacy_tipo == "usuario" and legacy_id not in raw_usuarios:
+                    raw_usuarios.append(legacy_id)
+
+            grupos_clean = list(dict.fromkeys(str(x).strip() for x in raw_grupos if str(x).strip()))
+            usuarios_clean = list(dict.fromkeys(str(x).strip() for x in raw_usuarios if str(x).strip()))
 
             # Garante elegibilidade conforme grupo padrão (pode_alterar)
-            if alvo_tipo == "grupo" and eg_g is not None and alvo_id not in eg_g["alterar"]:
-                continue
-            if alvo_tipo == "usuario" and eg_u is not None and alvo_id not in eg_u["alterar"]:
-                continue
+            if eg_g is not None:
+                grupos_clean = [g for g in grupos_clean if g in eg_g["alterar"]]
+            if eg_u is not None:
+                usuarios_clean = [u for u in usuarios_clean if u in eg_u["alterar"]]
 
-            # Evita regras duplicadas para o mesmo (status, alvo_tipo, alvo_id)
-            rule_key = (st, alvo_tipo, alvo_id)
-            if rule_key in seen_rule_keys:
+            if not grupos_clean and not usuarios_clean:
                 continue
-            seen_rule_keys.add(rule_key)
 
             todos_campos = bool(r.get("todos_campos", False))
             raw_campos = r.get("campos") or []
@@ -258,8 +266,8 @@ def normalizar_config_permissoes(
             regras_out.append({
                 "id": rule_id,
                 "status": st,
-                "alvo_tipo": alvo_tipo,
-                "alvo_id": alvo_id,
+                "grupos": grupos_clean,
+                "usuarios": usuarios_clean,
                 "todos_campos": todos_campos,
                 "campos": campos_clean,
                 "status_destino": dest_clean,
@@ -404,15 +412,21 @@ def resolver_permissoes_planejamento_usuario(
             }
             continue
 
-        matched_rules = [
-            r
-            for r in regras_alt
-            if r.get("status") == st
-            and (
-                (r.get("alvo_tipo") == "grupo" and grupo_id_str and r.get("alvo_id") == grupo_id_str)
-                or (r.get("alvo_tipo") == "usuario" and user_id_str and r.get("alvo_id") == user_id_str)
+        def _rule_matches_user(r: Dict[str, Any]) -> bool:
+            if r.get("status") != st:
+                return False
+            r_grupos = set(str(x) for x in (r.get("grupos") or []))
+            r_usuarios = set(str(x) for x in (r.get("usuarios") or []))
+            if r.get("alvo_tipo") == "grupo" and r.get("alvo_id"):
+                r_grupos.add(str(r.get("alvo_id")))
+            elif r.get("alvo_tipo") == "usuario" and r.get("alvo_id"):
+                r_usuarios.add(str(r.get("alvo_id")))
+            return bool(
+                (grupo_id_str and grupo_id_str in r_grupos)
+                or (user_id_str and user_id_str in r_usuarios)
             )
-        ]
+
+        matched_rules = [r for r in regras_alt if _rule_matches_user(r)]
 
         if not matched_rules:
             alteracao_por_status[st] = {

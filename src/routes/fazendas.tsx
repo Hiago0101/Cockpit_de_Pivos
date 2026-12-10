@@ -649,7 +649,7 @@ function FazendasPage() {
                   maxLength={50}
                   value={formIdExterno}
                   onChange={(e) => setFormIdExterno(e.target.value)}
-                  placeholder="Ex: PIMS-SG-01"
+                  placeholder="Ex: EXT-SG-01"
                   className="h-9 text-sm"
                 />
               </div>
@@ -840,7 +840,7 @@ function FazendasPage() {
                         {viewingFarm.id_externo}
                       </Badge>
                     ) : (
-                      <span className="text-muted-foreground italic text-xs">Sem vínculo com PIMS</span>
+                      <span className="text-muted-foreground italic text-xs">Sem vínculo externo</span>
                     )}
                   </div>
                 </div>

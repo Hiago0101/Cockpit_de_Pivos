@@ -861,7 +861,7 @@ export function PlanFormModal({
                   />
                   {filteredPivotsTalhao.length === 0 && (
                     <p className="text-[10px] text-amber-600 dark:text-amber-400">
-                      Nenhum talhão cadastrado{formData.fazenda ? " nesta fazenda" : ""}. Acesse a aba Talhões para cadastrar ou sincronizar com o PIMS.
+                      Nenhum talhão cadastrado{formData.fazenda ? " nesta fazenda" : ""}. Acesse a aba Talhões para cadastrar ou sincronizar via API externa.
                     </p>
                   )}
                   {selectedPivotTalhao && (

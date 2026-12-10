@@ -1136,10 +1136,10 @@ export function BatchPivotPlanningView() {
               size="sm"
               onClick={() => setIsSyncModalOpen(true)}
               className="h-9 gap-1.5 text-xs font-semibold cursor-pointer border-primary/30 text-primary hover:bg-primary/10 shadow-xs"
-              title="Sincronizar planejamento com a API externa / PIMS"
+              title="Sincronizar planejamento via API externa"
             >
               <CloudDownload className="size-3.5" />
-              <span className="hidden sm:inline">Sincronizar PIMS</span>
+              <span className="hidden sm:inline">Sincronização</span>
             </Button>
           )}
           <Button
@@ -2882,12 +2882,12 @@ export function BatchPivotPlanningView() {
         onClose={() => setHistoryPlan(null)}
       />
 
-      {/* Modal de Sincronização de Planejamento (PIMS) */}
+      {/* Modal de Sincronização de Planejamento via API Externa */}
       <SincronizacaoModal
         open={isSyncModalOpen}
         onOpenChange={setIsSyncModalOpen}
         entidade="planejamento"
-        titulo="Sincronização de Planejamento Agrícola (PIMS)"
+        titulo="Sincronização de Planejamento Agrícola"
         descricao="Consulte e selecione os planejamentos agrícolas retornados pela API externa para importar no sistema."
         colunas={[
           {

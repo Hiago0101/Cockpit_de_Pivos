@@ -358,7 +358,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
     "planejamento": {
         "entidade": "planejamento",
         "nome": "Planejamento Agrícola",
-        "descricao": "Integração de planos operacionais, culturas por talhão e plantios agrícolas do PIMS / ERP.",
+        "descricao": "Integração de planos operacionais, culturas por talhão e plantios agrícolas via API externa / ERP.",
         "campos_sistema": [
             {
                 "campo": "id_externo",
@@ -470,7 +470,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
                 "rotulo": "Observações",
                 "obrigatorio": False,
                 "descricao": "Notas e observações complementares do planejamento",
-                "exemplo": "Planejamento importado do PIMS",
+                "exemplo": "Planejamento importado via API externa",
             },
         ],
         "mapeamento_padrao": {
@@ -507,7 +507,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "DT_COLHEITA_REAL": None,
             "QT_AREA_PROD": 103.00,
             "ST_PLANO": "PLANEJADO",
-            "OBSERVACOES": "Planejamento importado do PIMS",
+            "OBSERVACOES": "Planejamento importado via API externa",
         },
         "exemplo_payload_gravacao": {
             "id_externo": "90210",
@@ -525,7 +525,7 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "data_colheita_real": None,
             "area_planejada_ha": 103.00,
             "status": "PLANEJADO",
-            "observacoes": "Planejamento importado do PIMS",
+            "observacoes": "Planejamento importado via API externa",
         },
     },
 }
@@ -1376,7 +1376,7 @@ def executar_importacao_itens(
                             if "observacoes" in campos_permitidos_api and obs:
                                 obj.observacoes = obs
                             obj.permite_sobreposicao = True
-                            obj.justificativa_sobreposicao = "Atualizado via Integração API / PIMS"
+                            obj.justificativa_sobreposicao = "Atualizado via Integração API"
                             obj.save()
                             aplicar_regras_automaticas_em_instancia(
                                 entidade, obj, regras_automaticas, contexto_execucao="MERGE"
@@ -1437,7 +1437,7 @@ def executar_importacao_itens(
                             status=status_create or "PLANEJADO",
                             observacoes=obs,
                             permite_sobreposicao=True,
-                            justificativa_sobreposicao="Importado via Integração API / PIMS",
+                            justificativa_sobreposicao="Importado via Integração API",
                         )
                         aplicar_regras_automaticas_em_instancia(
                             entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"

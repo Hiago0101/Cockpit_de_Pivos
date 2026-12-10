@@ -681,7 +681,7 @@ function PivosTalhaoPage() {
       await loadData();
     } catch (err: any) {
       toast.error(
-        err?.message || "Falha na comunicação ao sincronizar com banco Oracle PIMS."
+        err?.message || "Falha na comunicação ao sincronizar com o sistema externo."
       );
     } finally {
       setIsSyncing(false);

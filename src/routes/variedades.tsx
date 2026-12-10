@@ -54,12 +54,12 @@ export const Route = createFileRoute("/variedades")({
       { title: "Cadastro de Variedades — Cockpit de Pivôs" },
       {
         name: "description",
-        content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores PIMS.",
+        content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores de integração externa.",
       },
       { property: "og:title", content: "Cadastro de Variedades — Cockpit de Pivôs" },
       {
         property: "og:description",
-        content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores PIMS.",
+        content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores de integração externa.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -426,7 +426,7 @@ function VariedadesPage() {
               <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-4">
                 {searchTerm || selectedCropFilters.length > 0
                   ? "Nenhum resultado corresponde aos filtros aplicados. Tente ajustar os termos."
-                  : "Nenhuma variedade cadastrada. Sincronize do PIMS ou adicione uma nova variedade."}
+                  : "Nenhuma variedade cadastrada. Sincronize via API externa ou adicione uma nova variedade."}
               </p>
               {canCreate("variedades") && (
                 <Button size="sm" onClick={handleOpenCreate} className="gap-1.5 text-xs font-semibold cursor-pointer">

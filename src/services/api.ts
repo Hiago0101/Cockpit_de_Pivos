@@ -673,8 +673,10 @@ export interface PlanningStatusTargetBinding {
 export interface PlanningEditRule {
   id: string;
   status: string;
-  alvo_tipo: "grupo" | "usuario";
-  alvo_id: string;
+  grupos: string[];
+  usuarios: string[];
+  alvo_tipo?: "grupo" | "usuario";
+  alvo_id?: string;
   todos_campos: boolean;
   campos: string[];
   status_destino: string[];
