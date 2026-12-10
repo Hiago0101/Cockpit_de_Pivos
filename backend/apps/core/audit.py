@@ -65,7 +65,12 @@ ACAO_LABELS: Dict[str, str] = {
     "SYNC_UPDATE": "Sincronização Mobile",
     "SINCRONIZACAO_SELETIVA_API": "Sincronização via API",
     "IMPORTAR_ORACLE": "Importação Oracle",
+    "CLONE_GRUPO": "Clonagem de Grupo",
     "CLONE_GRUPO_PERMISSAO": "Clonagem de Grupo",
+    "NOVA_VIGENCIA": "Nova Vigência",
+    "ENCERRAR_VIGENCIA": "Encerramento de Vigência",
+    "REATIVAR_VIGENCIA": "Reativação de Vigência",
+    "EXCLUIR_VIGENCIA": "Exclusão de Vigência",
     "CREATE_USER_365": "Cadastro de Usuário",
     "UPDATE_USER_365": "Alteração de Usuário",
     "TOGGLE_USER_ATIVO": "Ativação / Bloqueio de Usuário",
@@ -795,10 +800,14 @@ def registrar_log(
         else:
             detalhes["resumo"] = f"{acao_label} em {tabela_label}"
 
+    acao_str = str(acao or "INFO")
+    if len(acao_str) > 20:
+        detalhes.setdefault("acao_completa", acao_str)
+
     return AuditLog.objects.create(
-        tabela=tabela,
-        entidade_id=str(entidade_id),
-        acao=acao,
+        tabela=str(tabela or "")[:100],
+        entidade_id=str(entidade_id or "")[:64],
+        acao=acao_str[:20],
         detalhes=detalhes,
         usuario=user_final,
         ip_address=meta.get("ip_address"),

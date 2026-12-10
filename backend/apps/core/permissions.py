@@ -59,8 +59,34 @@ def check_user_module_permission(user, modulo_slug: str, acao: str = "acessar_te
         "incluir": perm.pode_incluir,
         "alterar": perm.pode_alterar,
         "excluir": perm.pode_excluir,
+        "sincronizar": getattr(perm, "pode_sincronizar", False),
     }
     return bool(field_map.get(acao, False))
+
+
+ENTIDADE_INTEGRACAO_MODULO = {
+    "fazendas": "fazendas",
+    "talhoes_fisicos": "talhoes",
+    "talhoes": "pivos_talhao",
+    "safras": "safras",
+    "culturas": "culturas",
+    "variedades": "variedades",
+    "parceiros": "parceiros",
+    "planejamento": "planejamento",
+}
+
+
+def check_user_sync_permission(user, entidade_ou_modulo: str) -> bool:
+    """
+    Valida se o usuário possui permissão explícita para realizar sincronização
+    (via API externa / Oracle) no módulo correspondente.
+    Administradores mantêm acesso irrestrito.
+    """
+    if is_user_admin(user):
+        return True
+    chave = (entidade_ou_modulo or "").strip().lower()
+    modulo = ENTIDADE_INTEGRACAO_MODULO.get(chave, chave)
+    return check_user_module_permission(user, modulo, "sincronizar")
 
 
 def _resolve_required_actions_for_request(request, view) -> list[str]:
@@ -79,6 +105,9 @@ def _resolve_required_actions_for_request(request, view) -> list[str]:
 
     if action in ("update", "partial_update", "transicionar_status", "toggle_ativo", "restaurar_padrao"):
         return ["alterar"]
+
+    if action in ("buscar_oracle", "importar_oracle", "sync_pims", "sync_pims_oracle"):
+        return ["sincronizar"]
 
     if action == "create":
         return ["incluir"]

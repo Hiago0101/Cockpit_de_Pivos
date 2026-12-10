@@ -19,6 +19,7 @@ export function usePermissions() {
         pode_incluir: true,
         pode_alterar: true,
         pode_excluir: true,
+        pode_sincronizar: true,
       };
     }
     const perm = user?.permissoes?.[modulo];
@@ -29,6 +30,7 @@ export function usePermissions() {
       pode_incluir: false,
       pode_alterar: false,
       pode_excluir: false,
+      pode_sincronizar: false,
     };
   };
 
@@ -37,6 +39,7 @@ export function usePermissions() {
   const canCreate = (modulo: string) => getModulePermission(modulo).pode_incluir;
   const canEdit = (modulo: string) => getModulePermission(modulo).pode_alterar;
   const canDelete = (modulo: string) => getModulePermission(modulo).pode_excluir;
+  const canSync = (modulo: string) => Boolean(getModulePermission(modulo).pode_sincronizar);
 
   return {
     user,
@@ -47,5 +50,6 @@ export function usePermissions() {
     canCreate,
     canEdit,
     canDelete,
+    canSync,
   };
 }

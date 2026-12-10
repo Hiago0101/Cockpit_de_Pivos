@@ -216,7 +216,7 @@ function ShapeThumbnail({
 }
 
 function PivosTalhaoPage() {
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [items, setItems] = useState<PivotTalhao[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [physicalPivots, setPhysicalPivots] = useState<Field[]>([]);
@@ -901,7 +901,7 @@ function PivosTalhaoPage() {
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
 
-          {(canCreate("pivos_talhao") || canCreate("talhoes")) && (
+          {canSync("pivos_talhao") && (
             <Button
               variant="outline"
               size="sm"

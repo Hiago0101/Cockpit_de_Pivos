@@ -67,6 +67,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
 import {
   api,
   getStoredUser,
@@ -88,6 +89,7 @@ import {
   type IntegracaoRegraAplicarEm,
   type IntegracaoMergeFieldOption,
   type AuditLogEntry,
+  type AuditLogSummary,
   type AuditLogFieldChange,
   type AuditJustificationConfig,
   type AuditJustificationModuleCatalog,
@@ -113,6 +115,7 @@ export interface AbaPermissaoDef {
   nome: string;
   rota: string;
   isCadastro: boolean;
+  suportaSincronizacao: boolean;
   subtitulo: string;
 }
 
@@ -122,6 +125,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Cockpit",
     rota: "/",
     isCadastro: false,
+    suportaSincronizacao: false,
     subtitulo: "Mapa interativo de pivôs, linha do tempo (data atual) e cronograma Gantt consolidado",
   },
   {
@@ -129,6 +133,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Planejamento",
     rota: "/planejamento",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Planejamento de culturas por pivô e ciclo, divisão de shapes e datas de plantio/colheita",
   },
   {
@@ -136,6 +141,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Ciclos",
     rota: "/ciclos",
     isCadastro: true,
+    suportaSincronizacao: false,
     subtitulo: "Cadastro e manutenção de ciclos de produção agrícola (1º Ciclo, 2º Ciclo, etc.)",
   },
   {
@@ -143,6 +149,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Safras",
     rota: "/safras",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Cadastro de safras agrícolas e sincronização via API externa",
   },
   {
@@ -150,6 +157,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Fazendas",
     rota: "/fazendas",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Cadastro de fazendas e sincronização via API externa",
   },
   {
@@ -157,6 +165,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Talhão Físico",
     rota: "/talhoes",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Cadastro de talhões físicos (pivôs), importação de shapes KML e sincronização via API",
   },
   {
@@ -164,6 +173,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Talhão",
     rota: "/pivos-talhao",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Cadastro de subdivisões agronômicas vinculadas a talhões físicos e ciclos",
   },
   {
@@ -171,6 +181,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Culturas",
     rota: "/culturas",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Catálogo de culturas agrícolas, cores/imagens e sincronização via API",
   },
   {
@@ -178,6 +189,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Variedades",
     rota: "/variedades",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Catálogo de variedades vinculadas às culturas e sincronização via API",
   },
   {
@@ -185,6 +197,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Parceiros",
     rota: "/parceiros",
     isCadastro: true,
+    suportaSincronizacao: true,
     subtitulo: "Cadastro de parceiros (clientes/fornecedores), CPF/CNPJ, ID Externo e importação via API",
   },
   {
@@ -192,6 +205,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     nome: "Administração",
     rota: "/configuracoes",
     isCadastro: true,
+    suportaSincronizacao: false,
     subtitulo: "Gestão de colaboradores Microsoft 365, grupos de permissões e integrações de API",
   },
 ];
@@ -455,8 +469,33 @@ function ConfiguracoesPage() {
   const [grupoIsAdmin, setGrupoIsAdmin] = useState(false);
   const [grupoPermissoes, setGrupoPermissoes] = useState<Record<string, GrupoPermissaoItem>>({});
 
-  // --- Estados de Auditoria (Log de Alterações & Log de Acesso) ---
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  // --- Estados de Auditoria (Log de Alterações & Log de Acesso — paginação no servidor) ---
+  const [logsAlteracoes, setLogsAlteracoes] = useState<AuditLogEntry[]>([]);
+  const [logAltTotal, setLogAltTotal] = useState(0);
+  const [logAltSummary, setLogAltSummary] = useState<AuditLogSummary>({
+    total: 0,
+    inclusoes: 0,
+    edicoes_status: 0,
+    exclusoes_sync: 0,
+  });
+  const [logAltPage, setLogAltPage] = useState(1);
+  const [logAltPageSize, setLogAltPageSize] = useState(50);
+  const [isLoadingLogAlt, setIsLoadingLogAlt] = useState(false);
+  const [isExportingLogAlt, setIsExportingLogAlt] = useState(false);
+
+  const [logsAcessos, setLogsAcessos] = useState<AuditLogEntry[]>([]);
+  const [logAccTotal, setLogAccTotal] = useState(0);
+  const [logAccSummary, setLogAccSummary] = useState<AuditLogSummary>({
+    total: 0,
+    login_azure_365: 0,
+    login_local_logout: 0,
+    acessos_negados: 0,
+  });
+  const [logAccPage, setLogAccPage] = useState(1);
+  const [logAccPageSize, setLogAccPageSize] = useState(50);
+  const [isLoadingLogAcc, setIsLoadingLogAcc] = useState(false);
+  const [isExportingLogAcc, setIsExportingLogAcc] = useState(false);
+
   const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLogEntry | null>(null);
 
   // Filtros: Log de Alterações
@@ -566,25 +605,100 @@ function ConfiguracoesPage() {
     }
   };
 
+  const fetchLogsAlteracoes = async (pageOverride?: number) => {
+    setIsLoadingLogAlt(true);
+    try {
+      const res = await api.getAuditLogsPaginated({
+        categoria: "ALTERACAO",
+        tabela: logAltTabela !== "TODAS" ? logAltTabela : undefined,
+        acao: logAltAcao !== "TODAS" ? logAltAcao : undefined,
+        usuario: logAltUsuario !== "TODOS" ? logAltUsuario : undefined,
+        data_inicio: logAltDataInicio || undefined,
+        data_fim: logAltDataFim || undefined,
+        search: logAltSearch.trim() || undefined,
+        page: pageOverride ?? logAltPage,
+        page_size: logAltPageSize,
+      });
+      setLogsAlteracoes(res.results || []);
+      setLogAltTotal(res.count ?? (res.results?.length || 0));
+      setLogAltSummary(
+        res.summary || {
+          total: res.count ?? 0,
+          inclusoes: 0,
+          edicoes_status: 0,
+          exclusoes_sync: 0,
+        }
+      );
+    } catch {
+      setLogsAlteracoes([]);
+    } finally {
+      setIsLoadingLogAlt(false);
+    }
+  };
+
+  const fetchLogsAcessos = async (pageOverride?: number) => {
+    setIsLoadingLogAcc(true);
+    try {
+      const res = await api.getAuditLogsPaginated({
+        categoria: "ACESSO",
+        acao: logAccAcao !== "TODAS" ? logAccAcao : undefined,
+        usuario: logAccUsuario !== "TODOS" ? logAccUsuario : undefined,
+        data_inicio: logAccDataInicio || undefined,
+        data_fim: logAccDataFim || undefined,
+        search: logAccSearch.trim() || undefined,
+        page: pageOverride ?? logAccPage,
+        page_size: logAccPageSize,
+      });
+      setLogsAcessos(res.results || []);
+      setLogAccTotal(res.count ?? (res.results?.length || 0));
+      setLogAccSummary(
+        res.summary || {
+          total: res.count ?? 0,
+          login_azure_365: 0,
+          login_local_logout: 0,
+          acessos_negados: 0,
+        }
+      );
+    } catch {
+      setLogsAcessos([]);
+    } finally {
+      setIsLoadingLogAcc(false);
+    }
+  };
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      fetchLogsAlteracoes();
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [logAltTabela, logAltAcao, logAltUsuario, logAltDataInicio, logAltDataFim, logAltSearch, logAltPage, logAltPageSize]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      fetchLogsAcessos();
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [logAccAcao, logAccUsuario, logAccDataInicio, logAccDataFim, logAccSearch, logAccPage, logAccPageSize]);
+
   const loadData = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [farmsData, gruposData, modulosData, azureCfg, integracoesData, auditLogsData, parametrosData, justRulesData] = await Promise.all([
+      const [farmsData, gruposData, modulosData, azureCfg, integracoesData, parametrosData, justRulesData] = await Promise.all([
         api.getFarms().catch(() => []),
         api.getGruposPermissao().catch(() => []),
         api.getModulosDisponiveis().catch(() => []),
         api.getAzureStatus().catch(() => null),
         api.getIntegracoesApi().catch(() => []),
-        api.getAuditLogs({ page_size: 1000 }).catch(() => []),
         api.getParametros().catch(() => []),
         api.getAuditJustificationRules().catch(() => null),
       ]);
       setFarms(farmsData);
       setGrupos(gruposData);
       setIntegracoes(integracoesData);
-      setAuditLogs(auditLogsData);
       setParametros(parametrosData);
+      fetchLogsAlteracoes();
+      fetchLogsAcessos();
       if (justRulesData) {
         setJustConfig(justRulesData);
       }
@@ -606,6 +720,10 @@ function ConfiguracoesPage() {
           ...aba,
           nome: itemBackend?.nome || aba.nome,
           isCadastro: itemBackend?.is_cadastro !== undefined ? Boolean(itemBackend.is_cadastro) : aba.isCadastro,
+          suportaSincronizacao:
+            itemBackend?.suporta_sincronizacao !== undefined
+              ? Boolean(itemBackend.suporta_sincronizacao)
+              : aba.suportaSincronizacao,
         };
       });
       setModulosDisponiveis(abasMapeadas);
@@ -921,7 +1039,7 @@ function ConfiguracoesPage() {
         setMappedResultPreview([updated.exemplo_payload_gravacao]);
       }
       setSuccessMessage(`Configuração de API e Amarra de Payload para '${updated.entidade_display}' salva com sucesso.`);
-      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => { });
+      fetchLogsAlteracoes();
     } catch (err: any) {
       setError(err?.message || "Erro ao salvar configuração de integração.");
     } finally {
@@ -945,7 +1063,7 @@ function ConfiguracoesPage() {
         restored.exemplo_payload_gravacao ? [restored.exemplo_payload_gravacao] : null
       );
       setSuccessMessage(`Mapeamento de payload padrão restaurado para '${restored.entidade_display}'.`);
-      api.getAuditLogs({ page_size: 1000 }).then(setAuditLogs).catch(() => { });
+      fetchLogsAlteracoes();
     } catch (err: any) {
       setError(err?.message || "Erro ao restaurar mapeamento padrão.");
     } finally {
@@ -1147,6 +1265,7 @@ function ConfiguracoesPage() {
         pode_incluir: false,
         pode_alterar: false,
         pode_excluir: false,
+        pode_sincronizar: false,
       };
     });
     setGrupoPermissoes(initialPerms);
@@ -1165,6 +1284,7 @@ function ConfiguracoesPage() {
     modulosDisponiveis.forEach((m) => {
       const existing = grupo.permissoes?.find((p) => p.modulo === m.codigo);
       const isCad = m.isCadastro;
+      const canSyncMod = m.suportaSincronizacao;
       const canAccess = existing ? existing.pode_acessar_tela : grupo.is_admin_padrao;
       permsMap[m.codigo] = {
         modulo: m.codigo,
@@ -1174,6 +1294,7 @@ function ConfiguracoesPage() {
         pode_incluir: isCad ? (existing ? existing.pode_incluir : grupo.is_admin_padrao) : false,
         pode_alterar: isCad ? (existing ? existing.pode_alterar : grupo.is_admin_padrao) : false,
         pode_excluir: isCad ? (existing ? existing.pode_excluir : grupo.is_admin_padrao) : false,
+        pode_sincronizar: canSyncMod ? (existing ? Boolean(existing.pode_sincronizar) : grupo.is_admin_padrao) : false,
       };
     });
     setGrupoPermissoes(permsMap);
@@ -1189,6 +1310,9 @@ function ConfiguracoesPage() {
     if (!moduloDef?.isCadastro && (field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir")) {
       return;
     }
+    if (!moduloDef?.suportaSincronizacao && field === "pode_sincronizar") {
+      return;
+    }
 
     setGrupoPermissoes((prev) => {
       const current = prev[moduloCodigo] || {
@@ -1199,6 +1323,7 @@ function ConfiguracoesPage() {
         pode_incluir: false,
         pode_alterar: false,
         pode_excluir: false,
+        pode_sincronizar: false,
       };
 
       const nextValue = !current[field];
@@ -1213,9 +1338,10 @@ function ConfiguracoesPage() {
           updated.pode_incluir = false;
           updated.pode_alterar = false;
           updated.pode_excluir = false;
+          updated.pode_sincronizar = false;
         }
       } else if (
-        (field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir") &&
+        (field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir" || field === "pode_sincronizar") &&
         nextValue
       ) {
         updated.pode_acessar_tela = true;
@@ -1232,6 +1358,7 @@ function ConfiguracoesPage() {
   const handleSetRowPreset = (moduloCodigo: string, mode: "COMPLETO" | "LEITURA" | "BLOQUEAR") => {
     const moduloDef = modulosDisponiveis.find((m) => m.codigo === moduloCodigo);
     const isCad = Boolean(moduloDef?.isCadastro);
+    const canSyncMod = Boolean(moduloDef?.suportaSincronizacao);
     setGrupoPermissoes((prev) => ({
       ...prev,
       [moduloCodigo]: {
@@ -1242,6 +1369,7 @@ function ConfiguracoesPage() {
         pode_incluir: mode === "COMPLETO" && isCad,
         pode_alterar: mode === "COMPLETO" && isCad,
         pode_excluir: mode === "COMPLETO" && isCad,
+        pode_sincronizar: mode === "COMPLETO" && canSyncMod,
       },
     }));
   };
@@ -1254,13 +1382,18 @@ function ConfiguracoesPage() {
       const next = { ...prev };
       modulosDisponiveis.forEach((m) => {
         const isWriteAction = field === "pode_incluir" || field === "pode_alterar" || field === "pode_excluir";
-        const valToSet = isWriteAction && !m.isCadastro ? false : value;
+        const isSyncAction = field === "pode_sincronizar";
+        const valToSet =
+          (isWriteAction && !m.isCadastro) || (isSyncAction && !m.suportaSincronizacao)
+            ? false
+            : value;
         const current = next[m.codigo] || {
           pode_acessar_tela: false,
           pode_visualizar_completo: false,
           pode_incluir: false,
           pode_alterar: false,
           pode_excluir: false,
+          pode_sincronizar: false,
           modulo: m.codigo,
           modulo_display: m.nome,
         };
@@ -1276,8 +1409,9 @@ function ConfiguracoesPage() {
             updated.pode_incluir = false;
             updated.pode_alterar = false;
             updated.pode_excluir = false;
+            updated.pode_sincronizar = false;
           }
-        } else if (isWriteAction && valToSet) {
+        } else if ((isWriteAction || isSyncAction) && valToSet) {
           updated.pode_acessar_tela = true;
           updated.pode_visualizar_completo = true;
         }
@@ -1302,6 +1436,7 @@ function ConfiguracoesPage() {
       const sanitizedPermissoes = modulosDisponiveis.map((m) => {
         const p = grupoPermissoes[m.codigo];
         const isCad = m.isCadastro;
+        const canSyncMod = m.suportaSincronizacao;
         const canAccess = grupoIsAdmin ? true : Boolean(p?.pode_acessar_tela);
         return {
           modulo: m.codigo,
@@ -1311,6 +1446,7 @@ function ConfiguracoesPage() {
           pode_incluir: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_incluir)) : false,
           pode_alterar: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_alterar)) : false,
           pode_excluir: isCad && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_excluir)) : false,
+          pode_sincronizar: canSyncMod && canAccess ? (grupoIsAdmin ? true : Boolean(p?.pode_sincronizar)) : false,
         };
       });
 
@@ -1476,22 +1612,6 @@ function ConfiguracoesPage() {
         "LOGIN_NEGADO_GRUPO_INATIVO",
       ]),
     []
-  );
-
-  const isAccessLogEntry = (entry: AuditLogEntry) => {
-    if (entry.categoria === "ACESSO") return true;
-    if (entry.categoria === "ALTERACAO") return false;
-    return entry.tabela === "auth" || ACCESS_ACTION_CODES.has(entry.acao);
-  };
-
-  const logsAlteracoes = useMemo(
-    () => auditLogs.filter((l) => !isAccessLogEntry(l)),
-    [auditLogs]
-  );
-
-  const logsAcessos = useMemo(
-    () => auditLogs.filter((l) => isAccessLogEntry(l)),
-    [auditLogs]
   );
 
   const formatDateTimeLog = (isoString: string) => {
@@ -1790,129 +1910,11 @@ function ConfiguracoesPage() {
     return t;
   };
 
-  const matchesDateRange = (isoDate: string, startStr: string, endStr: string) => {
-    if (!startStr && !endStr) return true;
-    const datePart = (isoDate || "").slice(0, 10);
-    if (!datePart) return false;
-    if (startStr && datePart < startStr) return false;
-    if (endStr && datePart > endStr) return false;
-    return true;
-  };
-
-  const filteredLogsAlteracoes = useMemo(() => {
-    return logsAlteracoes.filter((entry) => {
-      if (logAltTabela !== "TODAS" && normalizeTabelaKey(entry.tabela) !== logAltTabela) {
-        return false;
-      }
-
-      if (logAltAcao !== "TODAS") {
-        if (logAltAcao === "CREATE" && entry.acao !== "CREATE") return false;
-        if (
-          logAltAcao === "UPDATE" &&
-          entry.acao !== "UPDATE" &&
-          entry.acao !== "TOGGLE_ACTIVE" &&
-          entry.acao !== "RESTORE_DEFAULT"
-        )
-          return false;
-        if (logAltAcao === "DELETE" && entry.acao !== "DELETE") return false;
-        if (
-          logAltAcao === "STATUS_CHANGE" &&
-          entry.acao !== "STATUS_CHANGE" &&
-          entry.acao !== "COMANDO_OPERACIONAL"
-        )
-          return false;
-        if (logAltAcao === "SYNC" && !entry.acao.includes("SYNC")) return false;
-      }
-
-      if (logAltUsuario !== "TODOS") {
-        const uid = entry.usuario !== null && entry.usuario !== undefined ? String(entry.usuario) : "";
-        if (uid !== logAltUsuario) return false;
-      }
-
-      if (!matchesDateRange(entry.criado_em, logAltDataInicio, logAltDataFim)) {
-        return false;
-      }
-
-      if (logAltSearch.trim()) {
-        const q = logAltSearch.trim().toLowerCase();
-        const { nome, email } = getUsuarioLabelFromLog(entry);
-        const regNome = getRegistroNomeFromLog(entry);
-        const altList = extractAlteracoesFromLog(entry);
-        const altText = altList
-          .map((a) => `${a.rotulo} ${a.campo} ${a.de} ${a.para}`)
-          .join(" ")
-          .toLowerCase();
-        const resumo = String(entry.detalhes?.resumo || "").toLowerCase();
-        const justText = String(entry.detalhes?.justificativa_alteracao || "").toLowerCase();
-        const ip = getIpFromLog(entry).toLowerCase();
-        const modDisplay = String(entry.tabela_display || entry.tabela || "").toLowerCase();
-
-        const matched =
-          nome.toLowerCase().includes(q) ||
-          email.toLowerCase().includes(q) ||
-          regNome.toLowerCase().includes(q) ||
-          altText.includes(q) ||
-          resumo.includes(q) ||
-          justText.includes(q) ||
-          ip.includes(q) ||
-          modDisplay.includes(q);
-        if (!matched) return false;
-      }
-
-      return true;
-    });
-  }, [
-    logsAlteracoes,
-    logAltTabela,
-    logAltAcao,
-    logAltUsuario,
-    logAltDataInicio,
-    logAltDataFim,
-    logAltSearch,
-  ]);
-
-  const filteredLogsAcessos = useMemo(() => {
-    return logsAcessos.filter((entry) => {
-      if (logAccAcao !== "TODAS") {
-        if (logAccAcao === "LOGIN_NEGADO") {
-          if (!entry.acao.startsWith("LOGIN_NEGADO") && entry.detalhes?.status_acesso !== "NEGADO") {
-            return false;
-          }
-        } else if (entry.acao !== logAccAcao) {
-          return false;
-        }
-      }
-
-      if (logAccUsuario !== "TODOS") {
-        const uid = entry.usuario !== null && entry.usuario !== undefined ? String(entry.usuario) : "";
-        if (uid !== logAccUsuario) return false;
-      }
-
-      if (!matchesDateRange(entry.criado_em, logAccDataInicio, logAccDataFim)) {
-        return false;
-      }
-
-      if (logAccSearch.trim()) {
-        const q = logAccSearch.trim().toLowerCase();
-        const { nome, email } = getUsuarioLabelFromLog(entry);
-        const ip = getIpFromLog(entry).toLowerCase();
-        const disp = String(entry.detalhes?.dispositivo || entry.detalhes?.user_agent || "").toLowerCase();
-        const metodo = String(entry.detalhes?.metodo || "").toLowerCase();
-        const motivo = String(entry.detalhes?.motivo || entry.acao_display || "").toLowerCase();
-
-        const matched =
-          nome.toLowerCase().includes(q) ||
-          email.toLowerCase().includes(q) ||
-          ip.includes(q) ||
-          disp.includes(q) ||
-          metodo.includes(q) ||
-          motivo.includes(q);
-        if (!matched) return false;
-      }
-
-      return true;
-    });
-  }, [logsAcessos, logAccAcao, logAccUsuario, logAccDataInicio, logAccDataFim, logAccSearch]);
+  // Os filtros de Log de Alterações e Log de Acesso são executados diretamente no servidor com paginação real
+  const filteredLogsAlteracoes = logsAlteracoes;
+  const filteredLogsAcessos = logsAcessos;
+  const logAltTotalPages = Math.max(1, Math.ceil(logAltTotal / logAltPageSize));
+  const logAccTotalPages = Math.max(1, Math.ceil(logAccTotal / logAccPageSize));
 
   // Ordenação das tabelas de Configurações (Usuários, Grupos, Logs de Alterações e Logs de Acesso)
   const userSortAccessors = useMemo(
@@ -2014,99 +2016,146 @@ function ConfiguracoesPage() {
     toggleSort: toggleLogAccSort,
   } = useTableSort(filteredLogsAcessos, logAccSortAccessors);
 
-  const handleExportLogsAlteracoesCsv = () => {
-    if (filteredLogsAlteracoes.length === 0) {
+  const handleExportLogsAlteracoesCsv = async () => {
+    if (logAltTotal === 0) {
       toast.warning("Não há registros de alterações para exportar com os filtros atuais.");
       return;
     }
-    const headers = [
-      "Data/Hora",
-      "Usuario",
-      "E-mail",
-      "Modulo",
-      "Acao",
-      "Registro",
-      "O que foi alterado (De -> Para)",
-      "Justificativa",
-      "Endereco IP",
-      "Navegador / Dispositivo",
-    ];
-    const rows = filteredLogsAlteracoes.map((entry) => {
-      const { nome, email } = getUsuarioLabelFromLog(entry);
-      const regNome = getRegistroNomeFromLog(entry);
-      const altList = extractAlteracoesFromLog(entry);
-      const diffStr =
-        altList.length > 0
-          ? altList.map((a) => `${a.rotulo}: "${a.de}" -> "${a.para}"`).join(" | ")
-          : String(entry.detalhes?.resumo || "—");
-      return [
-        formatDateTimeLog(entry.criado_em),
-        nome,
-        email,
-        entry.tabela_display || entry.tabela,
-        entry.acao_display || entry.acao,
-        regNome,
-        diffStr,
-        String(entry.detalhes?.justificativa_alteracao || "—"),
-        getIpFromLog(entry) || "—",
-        String(entry.detalhes?.dispositivo || "—"),
+    setIsExportingLogAlt(true);
+    try {
+      const res = await api.getAuditLogsPaginated({
+        categoria: "ALTERACAO",
+        tabela: logAltTabela !== "TODAS" ? logAltTabela : undefined,
+        acao: logAltAcao !== "TODAS" ? logAltAcao : undefined,
+        usuario: logAltUsuario !== "TODOS" ? logAltUsuario : undefined,
+        data_inicio: logAltDataInicio || undefined,
+        data_fim: logAltDataFim || undefined,
+        search: logAltSearch.trim() || undefined,
+        page: 1,
+        page_size: 10000,
+      });
+      const exportList = res.results || [];
+      if (exportList.length === 0) {
+        toast.warning("Não há registros de alterações para exportar com os filtros atuais.");
+        return;
+      }
+      const headers = [
+        "Data/Hora",
+        "Usuario",
+        "E-mail",
+        "Modulo",
+        "Acao",
+        "Registro",
+        "O que foi alterado (De -> Para)",
+        "Justificativa",
+        "Endereco IP",
+        "Navegador / Dispositivo",
       ];
-    });
-    const csvContent =
-      "\uFEFF" +
-      [headers, ...rows]
-        .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
-        .join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `log_alteracoes_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+      const rows = exportList.map((entry) => {
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        const regNome = getRegistroNomeFromLog(entry);
+        const altList = extractAlteracoesFromLog(entry);
+        const diffStr =
+          altList.length > 0
+            ? altList.map((a) => `${a.rotulo}: "${a.de}" -> "${a.para}"`).join(" | ")
+            : String(entry.detalhes?.resumo || "—");
+        return [
+          formatDateTimeLog(entry.criado_em),
+          nome,
+          email,
+          entry.tabela_display || entry.tabela,
+          entry.acao_display || entry.acao,
+          regNome,
+          diffStr,
+          String(entry.detalhes?.justificativa_alteracao || "—"),
+          getIpFromLog(entry) || "—",
+          String(entry.detalhes?.dispositivo || "—"),
+        ];
+      });
+      const csvContent =
+        "\uFEFF" +
+        [headers, ...rows]
+          .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
+          .join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `log_alteracoes_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(`${exportList.length.toLocaleString("pt-BR")} registro(s) exportado(s) em CSV.`);
+    } catch {
+      toast.error("Não foi possível exportar o log de alterações.");
+    } finally {
+      setIsExportingLogAlt(false);
+    }
   };
 
-  const handleExportLogsAcessosCsv = () => {
-    if (filteredLogsAcessos.length === 0) {
+  const handleExportLogsAcessosCsv = async () => {
+    if (logAccTotal === 0) {
       toast.warning("Não há registros de acesso para exportar com os filtros atuais.");
       return;
     }
-    const headers = [
-      "Data/Hora",
-      "Colaborador",
-      "E-mail",
-      "Evento de Acesso",
-      "Metodo de Autenticacao",
-      "Endereco IP",
-      "Navegador / Dispositivo",
-      "Status / Motivo",
-    ];
-    const rows = filteredLogsAcessos.map((entry) => {
-      const { nome, email } = getUsuarioLabelFromLog(entry);
-      const det = entry.detalhes || {};
-      return [
-        formatDateTimeLog(entry.criado_em),
-        nome,
-        email,
-        entry.acao_display || entry.acao,
-        String(det.metodo || (entry.acao === "LOGIN_AZURE_365" ? "Microsoft 365 (SSO)" : "Credenciais Locais")),
-        getIpFromLog(entry) || "—",
-        String(det.dispositivo || det.user_agent || "—"),
-        String(det.motivo || det.status_acesso || "SUCESSO"),
+    setIsExportingLogAcc(true);
+    try {
+      const res = await api.getAuditLogsPaginated({
+        categoria: "ACESSO",
+        acao: logAccAcao !== "TODAS" ? logAccAcao : undefined,
+        usuario: logAccUsuario !== "TODOS" ? logAccUsuario : undefined,
+        data_inicio: logAccDataInicio || undefined,
+        data_fim: logAccDataFim || undefined,
+        search: logAccSearch.trim() || undefined,
+        page: 1,
+        page_size: 10000,
+      });
+      const exportList = res.results || [];
+      if (exportList.length === 0) {
+        toast.warning("Não há registros de acesso para exportar com os filtros atuais.");
+        return;
+      }
+      const headers = [
+        "Data/Hora",
+        "Colaborador",
+        "E-mail",
+        "Evento de Acesso",
+        "Metodo de Autenticacao",
+        "Endereco IP",
+        "Navegador / Dispositivo",
+        "Status / Motivo",
       ];
-    });
-    const csvContent =
-      "\uFEFF" +
-      [headers, ...rows]
-        .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
-        .join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `log_acessos_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+      const rows = exportList.map((entry) => {
+        const { nome, email } = getUsuarioLabelFromLog(entry);
+        const det = entry.detalhes || {};
+        return [
+          formatDateTimeLog(entry.criado_em),
+          nome,
+          email,
+          entry.acao_display || entry.acao,
+          String(det.metodo || (entry.acao === "LOGIN_AZURE_365" ? "Microsoft 365 (SSO)" : "Credenciais Locais")),
+          getIpFromLog(entry) || "—",
+          String(det.dispositivo || det.user_agent || "—"),
+          String(det.motivo || det.status_acesso || "SUCESSO"),
+        ];
+      });
+      const csvContent =
+        "\uFEFF" +
+        [headers, ...rows]
+          .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"))
+          .join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `log_acessos_cockpit_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success(`${exportList.length.toLocaleString("pt-BR")} evento(s) exportado(s) em CSV.`);
+    } catch {
+      toast.error("Não foi possível exportar o log de acessos.");
+    } finally {
+      setIsExportingLogAcc(false);
+    }
   };
 
   return (
@@ -3925,7 +3974,7 @@ function ConfiguracoesPage() {
                     Total de Alterações
                   </p>
                   <p className="text-2xl font-bold text-foreground mt-0.5">
-                    {filteredLogsAlteracoes.length}
+                    {(logAltSummary.total ?? logAltTotal).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
@@ -3940,7 +3989,7 @@ function ConfiguracoesPage() {
                     Inclusões
                   </p>
                   <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    {filteredLogsAlteracoes.filter((l) => l.acao === "CREATE").length}
+                    {(logAltSummary.inclusoes ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -3955,16 +4004,7 @@ function ConfiguracoesPage() {
                     Edições / Status
                   </p>
                   <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
-                    {
-                      filteredLogsAlteracoes.filter(
-                        (l) =>
-                          l.acao === "UPDATE" ||
-                          l.acao === "STATUS_CHANGE" ||
-                          l.acao === "TOGGLE_ACTIVE" ||
-                          l.acao === "RESTORE_DEFAULT" ||
-                          l.acao === "COMANDO_OPERACIONAL"
-                      ).length
-                    }
+                    {(logAltSummary.edicoes_status ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -3979,11 +4019,7 @@ function ConfiguracoesPage() {
                     Exclusões / Sinc.
                   </p>
                   <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
-                    {
-                      filteredLogsAlteracoes.filter(
-                        (l) => l.acao === "DELETE" || l.acao.includes("SYNC")
-                      ).length
-                    }
+                    {(logAltSummary.exclusoes_sync ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
@@ -4055,14 +4091,20 @@ function ConfiguracoesPage() {
                     type="text"
                     placeholder="Buscar por registro, campo alterado, valor De/Para ou usuário..."
                     value={logAltSearch}
-                    onChange={(e) => setLogAltSearch(e.target.value)}
+                    onChange={(e) => {
+                      setLogAltSearch(e.target.value);
+                      setLogAltPage(1);
+                    }}
                     className="pl-9 h-9 text-xs bg-background"
                   />
                 </div>
                 <div className="sm:col-span-3">
                   <select
                     value={logAltTabela}
-                    onChange={(e) => setLogAltTabela(e.target.value)}
+                    onChange={(e) => {
+                      setLogAltTabela(e.target.value);
+                      setLogAltPage(1);
+                    }}
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="TODAS">Todos os Módulos / Cadastros</option>
@@ -4085,7 +4127,10 @@ function ConfiguracoesPage() {
                 <div className="sm:col-span-2">
                   <select
                     value={logAltAcao}
-                    onChange={(e) => setLogAltAcao(e.target.value)}
+                    onChange={(e) => {
+                      setLogAltAcao(e.target.value);
+                      setLogAltPage(1);
+                    }}
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="TODAS">Todas as Ações</option>
@@ -4099,7 +4144,10 @@ function ConfiguracoesPage() {
                 <div className="sm:col-span-3">
                   <select
                     value={logAltUsuario}
-                    onChange={(e) => setLogAltUsuario(e.target.value)}
+                    onChange={(e) => {
+                      setLogAltUsuario(e.target.value);
+                      setLogAltPage(1);
+                    }}
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="TODOS">Todos os Colaboradores</option>
@@ -4119,7 +4167,10 @@ function ConfiguracoesPage() {
                     <Input
                       type="date"
                       value={logAltDataInicio}
-                      onChange={(e) => setLogAltDataInicio(e.target.value)}
+                      onChange={(e) => {
+                        setLogAltDataInicio(e.target.value);
+                        setLogAltPage(1);
+                      }}
                       className="h-8 text-xs w-36 bg-background"
                     />
                   </div>
@@ -4128,7 +4179,10 @@ function ConfiguracoesPage() {
                     <Input
                       type="date"
                       value={logAltDataFim}
-                      onChange={(e) => setLogAltDataFim(e.target.value)}
+                      onChange={(e) => {
+                        setLogAltDataFim(e.target.value);
+                        setLogAltPage(1);
+                      }}
                       className="h-8 text-xs w-36 bg-background"
                     />
                   </div>
@@ -4149,6 +4203,7 @@ function ConfiguracoesPage() {
                           setLogAltUsuario("TODOS");
                           setLogAltDataInicio("");
                           setLogAltDataFim("");
+                          setLogAltPage(1);
                         }}
                         className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                       >
@@ -4161,10 +4216,11 @@ function ConfiguracoesPage() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={isExportingLogAlt}
                   onClick={handleExportLogsAlteracoesCsv}
                   className="h-8 text-xs cursor-pointer gap-1.5 font-semibold"
                 >
-                  <Download className="size-3.5" />
+                  {isExportingLogAlt ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
                   Exportar CSV
                 </Button>
               </div>
@@ -4180,23 +4236,38 @@ function ConfiguracoesPage() {
                     Histórico de Alterações no Sistema (Trilha de Auditoria)
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    {filteredLogsAlteracoes.length} registro(s) de auditoria exibido(s). Clique em{" "}
+                    {logAltTotal.toLocaleString("pt-BR")} registro(s) encontrado(s) no histórico completo. Clique em{" "}
                     <strong className="text-foreground">Ver Detalhes</strong> para inspecionar o comparativo completo de campos (Antes e Depois).
                   </CardDescription>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {isLoading ? (
+              {isLoading || isLoadingLogAlt ? (
                 <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
                   <Loader2 className="size-5 animate-spin text-primary" />
                   <span className="text-sm">Carregando trilha de auditoria...</span>
                 </div>
-              ) : filteredLogsAlteracoes.length === 0 ? (
+              ) : logsAlteracoes.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">
                   Nenhuma alteração encontrada para os filtros selecionados.
                 </div>
               ) : (
+                <>
+                <DataTablePagination
+                  currentPage={logAltPage}
+                  totalPages={logAltTotalPages}
+                  pageSize={logAltPageSize}
+                  totalItems={logAltTotal}
+                  pageSizeOptions={[25, 50, 100, 200]}
+                  onPageChange={setLogAltPage}
+                  onPageSizeChange={(size) => {
+                    setLogAltPageSize(size);
+                    setLogAltPage(1);
+                  }}
+                  itemName="alterações"
+                  position="top"
+                />
                 <div className="overflow-x-auto w-full">
                   <table className="w-full text-left text-xs min-w-[980px]">
                     <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
@@ -4342,6 +4413,21 @@ function ConfiguracoesPage() {
                     </tbody>
                   </table>
                 </div>
+                <DataTablePagination
+                  currentPage={logAltPage}
+                  totalPages={logAltTotalPages}
+                  pageSize={logAltPageSize}
+                  totalItems={logAltTotal}
+                  pageSizeOptions={[25, 50, 100, 200]}
+                  onPageChange={setLogAltPage}
+                  onPageSizeChange={(size) => {
+                    setLogAltPageSize(size);
+                    setLogAltPage(1);
+                  }}
+                  itemName="alterações"
+                  position="bottom"
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -4358,7 +4444,7 @@ function ConfiguracoesPage() {
                     Total de Eventos
                   </p>
                   <p className="text-2xl font-bold text-foreground mt-0.5">
-                    {filteredLogsAcessos.length}
+                    {(logAccSummary.total ?? logAccTotal).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
@@ -4373,7 +4459,7 @@ function ConfiguracoesPage() {
                     Logins Microsoft 365
                   </p>
                   <p className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-0.5">
-                    {filteredLogsAcessos.filter((l) => l.acao === "LOGIN_AZURE_365").length}
+                    {(logAccSummary.login_azure_365 ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -4388,11 +4474,7 @@ function ConfiguracoesPage() {
                     Logins Locais / Logouts
                   </p>
                   <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    {
-                      filteredLogsAcessos.filter(
-                        (l) => l.acao === "LOGIN_SUCESSO" || l.acao === "LOGOUT"
-                      ).length
-                    }
+                    {(logAccSummary.login_local_logout ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -4407,13 +4489,7 @@ function ConfiguracoesPage() {
                     Acessos Negados
                   </p>
                   <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
-                    {
-                      filteredLogsAcessos.filter(
-                        (l) =>
-                          l.acao.startsWith("LOGIN_NEGADO") ||
-                          l.detalhes?.status_acesso === "NEGADO"
-                      ).length
-                    }
+                    {(logAccSummary.acessos_negados ?? 0).toLocaleString("pt-BR")}
                   </p>
                 </div>
                 <div className="size-9 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
@@ -4433,14 +4509,20 @@ function ConfiguracoesPage() {
                     type="text"
                     placeholder="Buscar por colaborador, e-mail, endereço IP, navegador ou motivo..."
                     value={logAccSearch}
-                    onChange={(e) => setLogAccSearch(e.target.value)}
+                    onChange={(e) => {
+                      setLogAccSearch(e.target.value);
+                      setLogAccPage(1);
+                    }}
                     className="pl-9 h-9 text-xs bg-background"
                   />
                 </div>
                 <div className="sm:col-span-3">
                   <select
                     value={logAccAcao}
-                    onChange={(e) => setLogAccAcao(e.target.value)}
+                    onChange={(e) => {
+                      setLogAccAcao(e.target.value);
+                      setLogAccPage(1);
+                    }}
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="TODAS">Todos os Eventos de Acesso</option>
@@ -4453,7 +4535,10 @@ function ConfiguracoesPage() {
                 <div className="sm:col-span-4">
                   <select
                     value={logAccUsuario}
-                    onChange={(e) => setLogAccUsuario(e.target.value)}
+                    onChange={(e) => {
+                      setLogAccUsuario(e.target.value);
+                      setLogAccPage(1);
+                    }}
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="TODOS">Todos os Colaboradores</option>
@@ -4473,7 +4558,10 @@ function ConfiguracoesPage() {
                     <Input
                       type="date"
                       value={logAccDataInicio}
-                      onChange={(e) => setLogAccDataInicio(e.target.value)}
+                      onChange={(e) => {
+                        setLogAccDataInicio(e.target.value);
+                        setLogAccPage(1);
+                      }}
                       className="h-8 text-xs w-36 bg-background"
                     />
                   </div>
@@ -4482,7 +4570,10 @@ function ConfiguracoesPage() {
                     <Input
                       type="date"
                       value={logAccDataFim}
-                      onChange={(e) => setLogAccDataFim(e.target.value)}
+                      onChange={(e) => {
+                        setLogAccDataFim(e.target.value);
+                        setLogAccPage(1);
+                      }}
                       className="h-8 text-xs w-36 bg-background"
                     />
                   </div>
@@ -4501,6 +4592,7 @@ function ConfiguracoesPage() {
                           setLogAccUsuario("TODOS");
                           setLogAccDataInicio("");
                           setLogAccDataFim("");
+                          setLogAccPage(1);
                         }}
                         className="h-8 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                       >
@@ -4513,10 +4605,11 @@ function ConfiguracoesPage() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={isExportingLogAcc}
                   onClick={handleExportLogsAcessosCsv}
                   className="h-8 text-xs cursor-pointer gap-1.5 font-semibold"
                 >
-                  <Download className="size-3.5" />
+                  {isExportingLogAcc ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
                   Exportar CSV
                 </Button>
               </div>
@@ -4532,22 +4625,37 @@ function ConfiguracoesPage() {
                     Histórico de Acessos ao Sistema
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    {filteredLogsAcessos.length} evento(s) de autenticação e sessão registrado(s) com IP e identificação de dispositivo.
+                    {logAccTotal.toLocaleString("pt-BR")} evento(s) de autenticação e sessão encontrado(s) no histórico completo.
                   </CardDescription>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {isLoading ? (
+              {isLoading || isLoadingLogAcc ? (
                 <div className="flex items-center justify-center py-12 text-muted-foreground gap-2">
                   <Loader2 className="size-5 animate-spin text-primary" />
                   <span className="text-sm">Carregando histórico de acessos...</span>
                 </div>
-              ) : filteredLogsAcessos.length === 0 ? (
+              ) : logsAcessos.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-sm">
                   Nenhum evento de acesso encontrado com os filtros selecionados.
                 </div>
               ) : (
+                <>
+                <DataTablePagination
+                  currentPage={logAccPage}
+                  totalPages={logAccTotalPages}
+                  pageSize={logAccPageSize}
+                  totalItems={logAccTotal}
+                  pageSizeOptions={[25, 50, 100, 200]}
+                  onPageChange={setLogAccPage}
+                  onPageSizeChange={(size) => {
+                    setLogAccPageSize(size);
+                    setLogAccPage(1);
+                  }}
+                  itemName="eventos de acesso"
+                  position="top"
+                />
                 <div className="overflow-x-auto w-full">
                   <table className="w-full text-left text-xs min-w-[960px]">
                     <thead className="bg-muted/50 text-[11px] font-semibold uppercase text-muted-foreground border-b border-border">
@@ -4650,6 +4758,21 @@ function ConfiguracoesPage() {
                     </tbody>
                   </table>
                 </div>
+                <DataTablePagination
+                  currentPage={logAccPage}
+                  totalPages={logAccTotalPages}
+                  pageSize={logAccPageSize}
+                  totalItems={logAccTotal}
+                  pageSizeOptions={[25, 50, 100, 200]}
+                  onPageChange={setLogAccPage}
+                  onPageSizeChange={(size) => {
+                    setLogAccPageSize(size);
+                    setLogAccPage(1);
+                  }}
+                  itemName="eventos de acesso"
+                  position="bottom"
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -5084,6 +5207,7 @@ function ConfiguracoesPage() {
                         handleSetAllInColumn("pode_incluir", false);
                         handleSetAllInColumn("pode_alterar", false);
                         handleSetAllInColumn("pode_excluir", false);
+                        handleSetAllInColumn("pode_sincronizar", false);
                       }}
                       className="h-7 text-[11px] cursor-pointer"
                     >
@@ -5098,6 +5222,7 @@ function ConfiguracoesPage() {
                         handleSetAllInColumn("pode_incluir", true);
                         handleSetAllInColumn("pode_alterar", true);
                         handleSetAllInColumn("pode_excluir", false);
+                        handleSetAllInColumn("pode_sincronizar", false);
                       }}
                       className="h-7 text-[11px] cursor-pointer"
                     >
@@ -5112,6 +5237,7 @@ function ConfiguracoesPage() {
                         handleSetAllInColumn("pode_incluir", true);
                         handleSetAllInColumn("pode_alterar", true);
                         handleSetAllInColumn("pode_excluir", true);
+                        handleSetAllInColumn("pode_sincronizar", true);
                       }}
                       className="h-7 text-[11px] cursor-pointer"
                     >
@@ -5176,6 +5302,16 @@ function ConfiguracoesPage() {
                             Excluir
                           </button>
                         </th>
+                        <th className="py-2.5 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllInColumn("pode_sincronizar", true)}
+                            className="hover:underline font-bold text-cyan-700 dark:text-cyan-400 cursor-pointer"
+                            title="Marcar sincronização em todas as telas com integração API"
+                          >
+                            Sincronizar
+                          </button>
+                        </th>
                         <th className="py-2.5 px-3 text-right">Atalho por Tela</th>
                       </tr>
                     </thead>
@@ -5188,9 +5324,11 @@ function ConfiguracoesPage() {
                           pode_incluir: false,
                           pode_alterar: false,
                           pode_excluir: false,
+                          pode_sincronizar: false,
                         };
 
                         const isCadastro = m.isCadastro;
+                        const suportaSync = m.suportaSincronizacao;
 
                         return (
                           <tr key={m.codigo} className="hover:bg-muted/20 transition-colors">
@@ -5254,6 +5392,21 @@ function ConfiguracoesPage() {
                                   checked={perm.pode_excluir}
                                   onChange={() => handleTogglePermissao(m.codigo, "pode_excluir")}
                                   className="size-4 rounded border-input text-rose-600 focus:ring-rose-600 cursor-pointer"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/40 font-mono text-xs select-none">
+                                  —
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              {suportaSync ? (
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(perm.pode_sincronizar)}
+                                  onChange={() => handleTogglePermissao(m.codigo, "pode_sincronizar")}
+                                  className="size-4 rounded border-input text-cyan-600 focus:ring-cyan-600 cursor-pointer"
+                                  title="Permite executar sincronização via API externa nesta tela"
                                 />
                               ) : (
                                 <span className="text-muted-foreground/40 font-mono text-xs select-none">

@@ -24,6 +24,7 @@ class PermissaoModuloSerializer(serializers.ModelSerializer):
             "pode_incluir",
             "pode_alterar",
             "pode_excluir",
+            "pode_sincronizar",
         ]
 
 class GrupoPermissaoSerializer(serializers.ModelSerializer):
@@ -57,12 +58,14 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
 
         # Se não foram enviadas permissões explicitamente, cria padrão para as abas oficiais
         all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
+        sync_modules = ModuloSistema.get_modulos_com_sincronizacao()
         sent_modules = {p["modulo"]: p for p in permissoes_data}
 
         for mod in all_modules:
             p_data = sent_modules.get(mod, {})
             is_admin = grupo.is_admin_padrao
             is_cad = (mod != ModuloSistema.COCKPIT.value)
+            suporta_sync = (mod in sync_modules)
             PermissaoModulo.objects.create(
                 grupo=grupo,
                 modulo=mod,
@@ -71,6 +74,7 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
                 pode_incluir=p_data.get("pode_incluir", is_admin) if is_cad else False,
                 pode_alterar=p_data.get("pode_alterar", is_admin) if is_cad else False,
                 pode_excluir=p_data.get("pode_excluir", is_admin) if is_cad else False,
+                pode_sincronizar=p_data.get("pode_sincronizar", is_admin) if suporta_sync else False,
             )
 
         return grupo
@@ -82,11 +86,13 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
         instance.save()
 
         if permissoes_data is not None:
+            sync_modules = ModuloSistema.get_modulos_com_sincronizacao()
             for p_item in permissoes_data:
                 modulo_code = p_item.get("modulo")
                 if not modulo_code:
                     continue
                 is_cad = (modulo_code != ModuloSistema.COCKPIT.value)
+                suporta_sync = (modulo_code in sync_modules)
                 PermissaoModulo.objects.update_or_create(
                     grupo=instance,
                     modulo=modulo_code,
@@ -96,6 +102,7 @@ class GrupoPermissaoSerializer(serializers.ModelSerializer):
                         "pode_incluir": p_item.get("pode_incluir", False) if is_cad else False,
                         "pode_alterar": p_item.get("pode_alterar", False) if is_cad else False,
                         "pode_excluir": p_item.get("pode_excluir", False) if is_cad else False,
+                        "pode_sincronizar": p_item.get("pode_sincronizar", False) if suporta_sync else False,
                     }
                 )
 
@@ -159,6 +166,7 @@ class UserSerializer(serializers.ModelSerializer):
         """Retorna mapa consolidado de permissões granulares por tela e cadastro."""
         perm_map = {}
         all_modules = [m["codigo"] for m in ModuloSistema.get_abas_sistema()]
+        sync_modules = ModuloSistema.get_modulos_com_sincronizacao()
 
         # Se for superuser ou Administrador Padrão, tem acesso total irrestrito
         profile = getattr(obj, "profile", None)
@@ -173,6 +181,7 @@ class UserSerializer(serializers.ModelSerializer):
                     "pode_incluir": is_cad,
                     "pode_alterar": is_cad,
                     "pode_excluir": is_cad,
+                    "pode_sincronizar": m in sync_modules,
                 }
             return perm_map
 
@@ -185,6 +194,7 @@ class UserSerializer(serializers.ModelSerializer):
                     "pode_incluir": perm.pode_incluir if is_cad else False,
                     "pode_alterar": perm.pode_alterar if is_cad else False,
                     "pode_excluir": perm.pode_excluir if is_cad else False,
+                    "pode_sincronizar": bool(getattr(perm, "pode_sincronizar", False)) if perm.modulo in sync_modules else False,
                 }
 
         # Preenche módulos faltantes com falso por segurança
@@ -196,6 +206,7 @@ class UserSerializer(serializers.ModelSerializer):
                     "pode_incluir": False,
                     "pode_alterar": False,
                     "pode_excluir": False,
+                    "pode_sincronizar": False,
                 }
 
         return perm_map
@@ -390,12 +401,14 @@ class AuditLogSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.CharField)
     def get_acao_display(self, obj):
         from .audit import ACAO_LABELS
-        return ACAO_LABELS.get(obj.acao, obj.acao)
+        acao_efetiva = (obj.detalhes or {}).get("acao_completa") or obj.acao
+        return ACAO_LABELS.get(acao_efetiva, ACAO_LABELS.get(obj.acao, acao_efetiva))
 
     @extend_schema_field(serializers.CharField)
     def get_categoria(self, obj):
         from .audit import ACCESS_ACTIONS
-        return "ACESSO" if obj.acao in ACCESS_ACTIONS else "ALTERACAO"
+        acao_efetiva = (obj.detalhes or {}).get("acao_completa") or obj.acao
+        return "ACESSO" if (acao_efetiva in ACCESS_ACTIONS or obj.acao in ACCESS_ACTIONS) else "ALTERACAO"
 
     class Meta:
         model = AuditLog

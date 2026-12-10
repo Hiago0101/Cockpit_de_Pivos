@@ -65,7 +65,7 @@ export const Route = createFileRoute("/fazendas")({
 });
 
 function FazendasPage() {
-  const { canAccess, canViewFull, canCreate, canEdit, canDelete } = usePermissions();
+  const { canAccess, canViewFull, canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [farms, setFarms] = useState<Farm[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -396,7 +396,7 @@ function FazendasPage() {
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
 
-          {canCreate("fazendas") && (
+          {canSync("fazendas") && (
             <Button
               variant="outline"
               size="sm"

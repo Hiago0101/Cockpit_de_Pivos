@@ -69,7 +69,7 @@ export const Route = createFileRoute("/culturas")({
 
 
 function CulturasPage() {
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [crops, setCrops] = useState<Crop[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -386,7 +386,7 @@ function CulturasPage() {
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
 
-          {canCreate("culturas") && (
+          {canSync("culturas") && (
             <Button
               variant="outline"
               size="sm"

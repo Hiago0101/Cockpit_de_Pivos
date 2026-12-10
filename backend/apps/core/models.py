@@ -28,20 +28,35 @@ class ModuloSistema(models.TextChoices):
     SISTEMA = "sistema", "Status do Sistema"
 
     @classmethod
+    def get_modulos_com_sincronizacao(cls):
+        """Módulos que possuem fluxo de sincronização / importação via API externa."""
+        return {
+            cls.PLANEJAMENTO.value,
+            cls.SAFRAS.value,
+            cls.FAZENDAS.value,
+            cls.TALHOES.value,
+            cls.PIVOS_TALHAO.value,
+            cls.CULTURAS.value,
+            cls.VARIEDADES.value,
+            cls.PARCEIROS.value,
+        }
+
+    @classmethod
     def get_abas_sistema(cls):
         """Retorna apenas as abas ativas e navegáveis do sistema para a matriz de permissões."""
+        sync_mods = cls.get_modulos_com_sincronizacao()
         return [
-            {"codigo": cls.COCKPIT.value, "nome": cls.COCKPIT.label, "is_cadastro": False},
-            {"codigo": cls.PLANEJAMENTO.value, "nome": cls.PLANEJAMENTO.label, "is_cadastro": True},
-            {"codigo": cls.CICLOS.value, "nome": cls.CICLOS.label, "is_cadastro": True},
-            {"codigo": cls.SAFRAS.value, "nome": cls.SAFRAS.label, "is_cadastro": True},
-            {"codigo": cls.FAZENDAS.value, "nome": cls.FAZENDAS.label, "is_cadastro": True},
-            {"codigo": cls.TALHOES.value, "nome": cls.TALHOES.label, "is_cadastro": True},
-            {"codigo": cls.PIVOS_TALHAO.value, "nome": cls.PIVOS_TALHAO.label, "is_cadastro": True},
-            {"codigo": cls.CULTURAS.value, "nome": cls.CULTURAS.label, "is_cadastro": True},
-            {"codigo": cls.VARIEDADES.value, "nome": cls.VARIEDADES.label, "is_cadastro": True},
-            {"codigo": cls.PARCEIROS.value, "nome": cls.PARCEIROS.label, "is_cadastro": True},
-            {"codigo": cls.USUARIOS_GRUPOS.value, "nome": cls.USUARIOS_GRUPOS.label, "is_cadastro": True},
+            {"codigo": cls.COCKPIT.value, "nome": cls.COCKPIT.label, "is_cadastro": False, "suporta_sincronizacao": cls.COCKPIT.value in sync_mods},
+            {"codigo": cls.PLANEJAMENTO.value, "nome": cls.PLANEJAMENTO.label, "is_cadastro": True, "suporta_sincronizacao": cls.PLANEJAMENTO.value in sync_mods},
+            {"codigo": cls.CICLOS.value, "nome": cls.CICLOS.label, "is_cadastro": True, "suporta_sincronizacao": cls.CICLOS.value in sync_mods},
+            {"codigo": cls.SAFRAS.value, "nome": cls.SAFRAS.label, "is_cadastro": True, "suporta_sincronizacao": cls.SAFRAS.value in sync_mods},
+            {"codigo": cls.FAZENDAS.value, "nome": cls.FAZENDAS.label, "is_cadastro": True, "suporta_sincronizacao": cls.FAZENDAS.value in sync_mods},
+            {"codigo": cls.TALHOES.value, "nome": cls.TALHOES.label, "is_cadastro": True, "suporta_sincronizacao": cls.TALHOES.value in sync_mods},
+            {"codigo": cls.PIVOS_TALHAO.value, "nome": cls.PIVOS_TALHAO.label, "is_cadastro": True, "suporta_sincronizacao": cls.PIVOS_TALHAO.value in sync_mods},
+            {"codigo": cls.CULTURAS.value, "nome": cls.CULTURAS.label, "is_cadastro": True, "suporta_sincronizacao": cls.CULTURAS.value in sync_mods},
+            {"codigo": cls.VARIEDADES.value, "nome": cls.VARIEDADES.label, "is_cadastro": True, "suporta_sincronizacao": cls.VARIEDADES.value in sync_mods},
+            {"codigo": cls.PARCEIROS.value, "nome": cls.PARCEIROS.label, "is_cadastro": True, "suporta_sincronizacao": cls.PARCEIROS.value in sync_mods},
+            {"codigo": cls.USUARIOS_GRUPOS.value, "nome": cls.USUARIOS_GRUPOS.label, "is_cadastro": True, "suporta_sincronizacao": cls.USUARIOS_GRUPOS.value in sync_mods},
         ]
 
 
@@ -87,6 +102,7 @@ class PermissaoModulo(models.Model):
     pode_incluir = models.BooleanField(default=False, verbose_name="Pode Incluir")
     pode_alterar = models.BooleanField(default=False, verbose_name="Pode Alterar")
     pode_excluir = models.BooleanField(default=False, verbose_name="Pode Excluir")
+    pode_sincronizar = models.BooleanField(default=False, verbose_name="Pode Sincronizar")
 
     class Meta:
         unique_together = ("grupo", "modulo")
