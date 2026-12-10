@@ -1499,11 +1499,11 @@ export function PivotPlanningGantt({
         });
 
         const isEventVisibleInWindow = (evt: PlanCalendarEvent): boolean => {
-          const sStr = (evt.data_plantio || evt.data_plantio_real || "").slice(0, 10);
+          const sStr = (evt.data_plantio_real || evt.data_plantio || "").slice(0, 10);
           if (!sStr) return false;
           const sDate = new Date(sStr + "T00:00:00");
           if (isNaN(sDate.getTime())) return false;
-          const eStr = (evt.data_colheita_prevista || evt.data_colheita_real || sStr).slice(0, 10);
+          const eStr = (evt.data_colheita_real || evt.data_colheita_prevista || sStr).slice(0, 10);
           const parsedE = eStr ? new Date(eStr + "T00:00:00") : sDate;
           const eDate = isNaN(parsedE.getTime()) ? sDate : parsedE;
           return eDate >= windowStart && sDate <= windowEnd;
@@ -1610,11 +1610,11 @@ export function PivotPlanningGantt({
         unitTotalLanesMap.set(unit.id, Math.max(1, laneOffset));
       } else {
         const isEventVisibleInWindow = (evt: PlanCalendarEvent): boolean => {
-          const sStr = (evt.data_plantio || evt.data_plantio_real || "").slice(0, 10);
+          const sStr = (evt.data_plantio_real || evt.data_plantio || "").slice(0, 10);
           if (!sStr) return false;
           const sDate = new Date(sStr + "T00:00:00");
           if (isNaN(sDate.getTime())) return false;
-          const eStr = (evt.data_colheita_prevista || evt.data_colheita_real || sStr).slice(0, 10);
+          const eStr = (evt.data_colheita_real || evt.data_colheita_prevista || sStr).slice(0, 10);
           const parsedE = eStr ? new Date(eStr + "T00:00:00") : sDate;
           const eDate = isNaN(parsedE.getTime()) ? sDate : parsedE;
           return eDate >= windowStart && sDate <= windowEnd;
@@ -2674,8 +2674,8 @@ export function PivotPlanningGantt({
 
                                   {/* BARRAS DE CULTIVO PLANEJADO / REALIZADO (INCLUINDO HERANÇA DE CICLO DO PIVÔ PAI) */}
                                   {unitEvents.map((evt) => {
-                                    const barStartDate = evt.data_plantio || evt.data_plantio_real || "";
-                                    const barEndDate = evt.data_colheita_prevista || evt.data_colheita_real || "";
+                                    const barStartDate = evt.data_plantio_real || evt.data_plantio || "";
+                                    const barEndDate = evt.data_colheita_real || evt.data_colheita_prevista || "";
                                     const pos = calculateBarPosition(barStartDate, barEndDate, 0.8);
                                     if (!pos) return null;
 
@@ -2893,8 +2893,8 @@ export function PivotPlanningGantt({
                                                   <span className="truncate">
                                                     {isInherited
                                                       ? `Área integrada ao ${unit.pivo_fisico_codigo || "pivô"} no ${evt.ciclo_descricao || "ciclo anterior"
-                                                      } (até ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""})`
-                                                      : `${evt.data_plantio ? isoToBR(evt.data_plantio) : ""} → ${evt.data_colheita_prevista ? isoToBR(evt.data_colheita_prevista) : ""
+                                                      } (até ${barEndDate ? isoToBR(barEndDate) : ""})`
+                                                      : `${barStartDate ? isoToBR(barStartDate) : ""} → ${barEndDate ? isoToBR(barEndDate) : ""
                                                       }${evt.area_planejada_ha
                                                         ? ` · ${Number(evt.area_planejada_ha).toFixed(0)} ha`
                                                         : ""
@@ -2924,7 +2924,7 @@ export function PivotPlanningGantt({
                                                 {unit.codigo} · {evt.cultura_nome}
                                               </div>
                                               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                                Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(evt.data_plantio)} a {isoToBR(evt.data_colheita_prevista)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
+                                                Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(barStartDate)} a {isoToBR(barEndDate)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
                                               </p>
                                             </div>
                                           ) : (
