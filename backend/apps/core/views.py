@@ -925,6 +925,8 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
         esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(cfg.entidade, {})
         cfg.mapeamento_payload = dict(esquema.get("mapeamento_padrao", {}))
         cfg.save(update_fields=["mapeamento_payload", "atualizado_em"])
+        from .integracoes_merge import restaurar_merge_config_entidade
+        restaurar_merge_config_entidade(cfg.entidade, user=request.user)
         estado_novo = capturar_estado_instancia(cfg)
         registrar_log(
             tabela="ConfiguracaoIntegracaoAPI",
@@ -1105,10 +1107,12 @@ class BuscarCandidatosIntegracaoView(APIView):
 
     def post(self, request, entidade):
         from .integracoes import executar_busca_candidatos
+        from .integracoes_merge import get_merge_config_entidade
         filtro = request.data.get("filtro", "")
         limit = int(request.data.get("limit") or 300)
         try:
             resultado = executar_busca_candidatos(entidade, filtro=filtro, limit=limit)
+            resultado["config_merge"] = get_merge_config_entidade(entidade)
             return Response(resultado)
         except Exception as e:
             return Response({"sucesso": False, "detail": str(e), "itens": []}, status=status.HTTP_400_BAD_REQUEST)
@@ -1130,6 +1134,54 @@ class ImportarCandidatosIntegracaoView(APIView):
                 usuario=request.user
             )
             return Response(resultado)
+        except Exception as e:
+            return Response({"sucesso": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AnalisarMergeIntegracaoView(APIView):
+    """Analisa correspondências (Exato, Sugerido, Sem Vínculo) entre itens da API externa e registros locais."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, entidade):
+        from .integracoes_merge import analisar_merge_entidade
+        filtro = request.data.get("filtro", "")
+        limit = int(request.data.get("limit") or 300)
+        try:
+            resultado = analisar_merge_entidade(
+                entidade=entidade,
+                filtro=filtro,
+                limit=limit,
+                user=request.user,
+            )
+            return Response(resultado)
+        except Exception as e:
+            return Response({"sucesso": False, "detail": str(e), "itens": []}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AplicarMergeIntegracaoView(APIView):
+    """
+    Aplica decisões confirmadas de conciliação (INCLUIR / MERGE / DESCARTAR).
+    Deixa propagar JustificativaObrigatoriaError (HTTP 428) e PermissionDenied (HTTP 403)
+    para que o frontend acione o modal de justificativa ou exiba o erro de permissão.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, entidade):
+        from rest_framework.exceptions import PermissionDenied
+        from .audit import JustificativaObrigatoriaError
+        from .integracoes_merge import aplicar_merge_entidade
+
+        operacoes = request.data.get("operacoes", [])
+        try:
+            resultado = aplicar_merge_entidade(
+                entidade=entidade,
+                operacoes=operacoes,
+                user=request.user,
+                request=request,
+            )
+            return Response(resultado)
+        except (JustificativaObrigatoriaError, PermissionDenied):
+            raise
         except Exception as e:
             return Response({"sucesso": False, "detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

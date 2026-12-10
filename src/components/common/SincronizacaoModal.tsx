@@ -10,9 +10,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { CloudDownload, Search, RefreshCw, Loader2, Check } from "lucide-react";
+import { CloudDownload, Search, RefreshCw, Loader2, Check, GitMerge, PlusCircle } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/services/api";
+import { api, type IntegracaoMergeConfig } from "@/services/api";
+import { SyncMergePanel } from "@/components/common/SyncMergePanel";
 import {
   SortableTh,
   useTableSort,
@@ -64,12 +65,20 @@ export function SincronizacaoModal({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [overwriteExisting, setOverwriteExisting] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
+  const [syncMode, setSyncMode] = useState<"inclusao" | "merge">("inclusao");
+  const [mergeConfig, setMergeConfig] = useState<IntegracaoMergeConfig | null>(null);
 
-  const fetchCandidates = async (filtroTexto: string) => {
+  const fetchCandidates = async (filtroTexto: string, autoSwitchMode = false) => {
     setIsLoading(true);
     try {
       const res = await api.consultarCandidatosIntegracao(entidade, filtroTexto.trim());
       setCandidates(res.itens || []);
+      if (res.config_merge) {
+        setMergeConfig(res.config_merge);
+        if (autoSwitchMode && res.config_merge.modo_sem_equivalencia === "FLUXO_CONFIRMACAO") {
+          setSyncMode("merge");
+        }
+      }
     } catch (err: any) {
       toast.error(err?.message || `Erro ao consultar candidatos de ${titulo}.`);
     } finally {
@@ -81,7 +90,8 @@ export function SincronizacaoModal({
     if (open) {
       setSelectedKeys(new Set());
       setQueryInput("");
-      fetchCandidates("");
+      setSyncMode("inclusao");
+      fetchCandidates("", true);
     }
   }, [open, entidade]);
 
@@ -187,8 +197,12 @@ export function SincronizacaoModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl w-[95vw] rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-card flex flex-col max-h-[85vh]">
-        <DialogHeader className="p-4 sm:p-5 border-b border-border/80 bg-muted/20 shrink-0">
+      <DialogContent
+        className={`${
+          syncMode === "merge" ? "max-w-5xl" : "max-w-4xl"
+        } w-[95vw] rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-card flex flex-col max-h-[88vh]`}
+      >
+        <DialogHeader className="p-4 sm:p-5 border-b border-border/80 bg-muted/20 shrink-0 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
               <DialogTitle className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
@@ -200,8 +214,56 @@ export function SincronizacaoModal({
               </DialogDescription>
             </div>
           </div>
+
+          {/* Seletor de Modo: Inclusão vs Alteração (Merge / Conciliação) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+              <button
+                type="button"
+                onClick={() => setSyncMode("inclusao")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  syncMode === "inclusao"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <PlusCircle className="size-3.5" />
+                Inclusão
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncMode("merge")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  syncMode === "merge"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <GitMerge className="size-3.5" />
+                Alteração / Merge
+              </button>
+            </div>
+
+            {mergeConfig?.modo_sem_equivalencia === "FLUXO_CONFIRMACAO" && (
+              <Badge
+                variant="outline"
+                className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/30"
+              >
+                Fluxo de Confirmação ativo nesta API
+              </Badge>
+            )}
+          </div>
         </DialogHeader>
 
+        {syncMode === "merge" ? (
+          <SyncMergePanel
+            entidade={entidade}
+            titulo={titulo}
+            onClose={() => onOpenChange(false)}
+            onSuccess={onSuccess}
+          />
+        ) : (
+        <>
         <div className="p-4 sm:p-5 space-y-3.5 overflow-hidden flex-1 flex flex-col">
           {/* Barra de Busca e Filtro */}
           <div className="flex items-center gap-2">
@@ -399,6 +461,8 @@ export function SincronizacaoModal({
             Importar Selecionados ({selectedKeys.size})
           </Button>
         </DialogFooter>
+        </>
+        )}
       </DialogContent>
     </Dialog>
   );
