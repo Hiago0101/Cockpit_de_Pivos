@@ -421,6 +421,7 @@ export function SyncMergePanel({
       {
         linkedLocal: IntegracaoMergeLocalRecord | undefined;
         liveRuleHits: Record<string, IntegracaoRegraAplicadaPreview>;
+        changedRuleHits: Record<string, IntegracaoRegraAplicadaPreview>;
         allowedChanges: {
           campo: string;
           rotulo: string;
@@ -517,9 +518,22 @@ export function SyncMergePanel({
         dec.registroLocalId && dec.registroLocalId !== item.registro_sugerido_id
       );
 
+      const changedRuleHits: Record<string, IntegracaoRegraAplicadaPreview> = {};
+      for (const [campo, hit] of Object.entries(liveRuleHits)) {
+        if (!linkedLocal || dec.acao === "INCLUIR") {
+          changedRuleHits[campo] = hit;
+        } else {
+          const locVal = (linkedLocal.valores?.[campo] || "").trim();
+          if (normCompareVal(hit.valor) !== normCompareVal(locVal)) {
+            changedRuleHits[campo] = hit;
+          }
+        }
+      }
+
       map.set(item.item_key, {
         linkedLocal,
         liveRuleHits,
+        changedRuleHits,
         allowedChanges,
         allDivFields,
         needsIdLink,
@@ -916,7 +930,8 @@ export function SyncMergePanel({
               const linkedLocal = meta?.linkedLocal;
               const isExpanded = expandedKeys.has(item.item_key);
               const liveRuleHits = meta?.liveRuleHits || {};
-              const liveRuleEntries = Object.entries(liveRuleHits);
+              const changedRuleHits = meta?.changedRuleHits || {};
+              const changedRuleEntries = Object.entries(changedRuleHits);
               const allowedChanges = meta?.allowedChanges || [];
               const allDivFields = meta?.allDivFields || [];
               const needsIdLink = Boolean(meta?.needsIdLink);
@@ -983,16 +998,16 @@ export function SyncMergePanel({
                           </code>
                         )}
 
-                        {liveRuleEntries.length > 0 && dec.acao !== "DESCARTAR" && (
+                        {changedRuleEntries.length > 0 && dec.acao !== "DESCARTAR" && (
                           <Badge
                             variant="outline"
                             className="text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40 gap-1"
-                            title={liveRuleEntries.map(([, h]) => h.resumo).join("\n")}
+                            title={changedRuleEntries.map(([, h]) => h.resumo).join("\n")}
                           >
                             <Zap className="size-2.5" />
-                            {liveRuleEntries.length === 1
-                              ? `Regra: ${catalogLabelByCampo.get(liveRuleEntries[0][0]) || liveRuleEntries[0][0]} → ${formatDisplayVal(liveRuleEntries[0][0], liveRuleEntries[0][1].valor)}`
-                              : `${liveRuleEntries.length} regras automáticas`}
+                            {changedRuleEntries.length === 1
+                              ? `Regra: ${catalogLabelByCampo.get(changedRuleEntries[0][0]) || changedRuleEntries[0][0]} → ${formatDisplayVal(changedRuleEntries[0][0], changedRuleEntries[0][1].valor)}`
+                              : `${changedRuleEntries.length} regras automáticas`}
                           </Badge>
                         )}
                       </div>
@@ -1243,9 +1258,10 @@ export function SyncMergePanel({
                               <tbody className="divide-y divide-border/70">
                                 {(analysis.catalogo_campos_alteracao || []).map((cDef) => {
                                   const locVal = linkedLocal.valores?.[cDef.campo] || "";
-                                  const ruleHit = liveRuleHits[cDef.campo];
-                                  const apiVal = ruleHit
-                                    ? ruleHit.valor
+                                  const rawRuleHit = liveRuleHits[cDef.campo];
+                                  const ruleHit = changedRuleHits[cDef.campo];
+                                  const apiVal = rawRuleHit
+                                    ? rawRuleHit.valor
                                     : item.valores_api?.[cDef.campo] || "";
                                   const isDifferent =
                                     Boolean(apiVal || locVal) &&
