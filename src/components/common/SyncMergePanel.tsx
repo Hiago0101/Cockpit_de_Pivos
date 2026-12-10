@@ -31,6 +31,8 @@ import {
   ArrowRight,
   Sparkles,
   Zap,
+  Filter,
+  X,
 } from "lucide-react";
 
 interface SyncMergePanelProps {
@@ -306,6 +308,7 @@ export function SyncMergePanel({
   const [filterType, setFilterType] = useState<
     "PENDENTES" | "NOVOS" | "ALTERADOS" | "SUGERIDO" | "IGUAIS" | "TODOS"
   >("PENDENTES");
+  const [selectedFieldFilter, setSelectedFieldFilter] = useState<string | null>(null);
   const [decisionsByKey, setDecisionsByKey] = useState<Record<string, ItemDecision>>({});
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
 
@@ -372,6 +375,7 @@ export function SyncMergePanel({
 
       setDecisionsByKey(initDecisions);
       setExpandedKeys(autoExpand);
+      setSelectedFieldFilter(null);
     } catch (err: any) {
       toast.error(err?.message || `Erro ao analisar conciliação de ${titulo}.`);
     } finally {
@@ -556,6 +560,57 @@ export function SyncMergePanel({
     allCatalogFieldCodes,
   ]);
 
+  // Indicador agregado de quais campos serão alterados + quantidade de registros por campo
+  const changedFieldsSummary = useMemo(() => {
+    const byCampo = new Map<
+      string,
+      { campo: string; rotulo: string; total: number; viaRegra: number }
+    >();
+    let totalVincularId = 0;
+
+    for (const item of analysis?.itens || []) {
+      const meta = itemMetaByKey.get(item.item_key);
+      if (!meta) continue;
+      const dec = decisionsByKey[item.item_key];
+      const isActiveMerge = dec?.acao === "MERGE";
+
+      if (meta.needsIdLink && (!dec || (isActiveMerge && dec.vincularIdExterno))) {
+        totalVincularId += 1;
+      }
+
+      for (const ch of meta.allowedChanges) {
+        // Conta registros onde o campo tem alteração pendente (e não foi descartado explicitamente)
+        if (dec && dec.acao === "DESCARTAR") continue;
+        if (dec && isActiveMerge && !dec.camposEscolhidosApi.includes(ch.campo)) continue;
+        const curr = byCampo.get(ch.campo);
+        if (curr) {
+          curr.total += 1;
+          if (ch.isRule) curr.viaRegra += 1;
+        } else {
+          byCampo.set(ch.campo, {
+            campo: ch.campo,
+            rotulo: ch.rotulo,
+            total: 1,
+            viaRegra: ch.isRule ? 1 : 0,
+          });
+        }
+      }
+    }
+
+    const list = Array.from(byCampo.values()).sort(
+      (a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo, "pt-BR")
+    );
+    if (totalVincularId > 0) {
+      list.push({
+        campo: "__vincular_id__",
+        rotulo: "Vínculo de ID Externo",
+        total: totalVincularId,
+        viaRegra: 0,
+      });
+    }
+    return list;
+  }, [analysis?.itens, itemMetaByKey, decisionsByKey]);
+
   const visibleItems = useMemo(() => {
     const items = analysis?.itens || [];
     const q = queryInput.trim().toLowerCase();
@@ -578,6 +633,14 @@ export function SyncMergePanel({
         if (!haystack.includes(q)) return false;
       }
 
+      if (selectedFieldFilter) {
+        if (selectedFieldFilter === "__vincular_id__") {
+          if (!meta?.needsIdLink) return false;
+        } else if (!meta?.allowedChanges.some((c) => c.campo === selectedFieldFilter)) {
+          return false;
+        }
+      }
+
       if (filterType === "PENDENTES") return Boolean(meta?.isPending);
       if (filterType === "NOVOS") return Boolean(meta?.isNew);
       if (filterType === "ALTERADOS") return Boolean(meta?.hasAllowedChanges);
@@ -585,7 +648,7 @@ export function SyncMergePanel({
       if (filterType === "IGUAIS") return Boolean(meta?.isUnchanged);
       return true;
     });
-  }, [analysis?.itens, queryInput, filterType, itemMetaByKey]);
+  }, [analysis?.itens, queryInput, filterType, selectedFieldFilter, itemMetaByKey]);
 
   const updateDecision = (itemKey: string, patch: Partial<ItemDecision>) => {
     setDecisionsByKey((prev) => {
@@ -879,6 +942,75 @@ export function SyncMergePanel({
             </div>
           )}
         </div>
+
+        {/* Indicador interativo de Campos que serão alterados (clique para filtrar) */}
+        {analysis && changedFieldsSummary.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 shrink-0">
+            <span className="text-[11px] font-semibold text-muted-foreground inline-flex items-center gap-1 mr-1">
+              <Filter className="size-3 text-primary" />
+              Campos a alterar (clique para filtrar):
+            </span>
+            {changedFieldsSummary.map((entry) => {
+              const isActive = selectedFieldFilter === entry.campo;
+              const isLinkEntry = entry.campo === "__vincular_id__";
+              return (
+                <button
+                  key={entry.campo}
+                  type="button"
+                  onClick={() => {
+                    const next = isActive ? null : entry.campo;
+                    setSelectedFieldFilter(next);
+                    if (next && (filterType === "NOVOS" || filterType === "IGUAIS")) {
+                      setFilterType("PENDENTES");
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                    isActive
+                      ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                      : entry.viaRegra > 0
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20"
+                        : isLinkEntry
+                          ? "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-200 hover:bg-sky-500/20"
+                          : "border-primary/30 bg-background text-foreground hover:bg-primary/10 hover:border-primary/50"
+                  }`}
+                  title={
+                    isActive
+                      ? "Clique para remover o filtro deste campo"
+                      : `Filtrar os ${entry.total} registro(s) com alteração em "${entry.rotulo}"`
+                  }
+                >
+                  {entry.viaRegra > 0 && (
+                    <Zap className={`size-2.5 shrink-0 ${isActive ? "text-primary-foreground" : "text-amber-600"}`} />
+                  )}
+                  {isLinkEntry && (
+                    <Link2 className={`size-2.5 shrink-0 ${isActive ? "text-primary-foreground" : "text-sky-600"}`} />
+                  )}
+                  <span>{entry.rotulo}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0 font-mono text-[10px] font-bold ${
+                      isActive
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-muted text-foreground"
+                    }`}
+                  >
+                    {entry.total}
+                  </span>
+                </button>
+              );
+            })}
+            {selectedFieldFilter && (
+              <button
+                type="button"
+                onClick={() => setSelectedFieldFilter(null)}
+                className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground ml-1 cursor-pointer"
+                title="Limpar filtro de campo"
+              >
+                <X className="size-3" />
+                Limpar
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Lista de Conciliação */}
         <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">

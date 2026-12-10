@@ -35,7 +35,7 @@ export const APP_RELEASES: ReleaseEntry[] = [
         modulo: "Integrações API",
         titulo: "Visualização mais clara de novos registros e alterações no Merge",
         descricao:
-          "A tela de conciliação agora abre filtrada apenas nos itens pendentes (novos, alterados e possíveis vínculos), exibe selos claros indicando se o registro é novo ou já existe e mostra diretamente no card o resumo De → Para de cada campo alterado.",
+          "A tela de conciliação foi ampliada, abre filtrada nos itens pendentes (novos, alterados e possíveis vínculos), exibe indicadores clicáveis de quais campos serão alterados com suas quantidades, mostra o resumo De → Para direto no card e oculta selos de regras automáticas quando o valor já coincide com o cadastro.",
       },
       {
         categoria: "novidade",
