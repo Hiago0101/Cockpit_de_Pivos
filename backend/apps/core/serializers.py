@@ -424,6 +424,7 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
     exemplo_payload_recebimento = serializers.SerializerMethodField()
     exemplo_payload_gravacao = serializers.SerializerMethodField()
     config_merge = serializers.JSONField(required=False)
+    parametros_query = serializers.JSONField(required=False)
     catalogo_campos_correspondencia = serializers.SerializerMethodField()
     catalogo_campos_alteracao = serializers.SerializerMethodField()
 
@@ -440,6 +441,7 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
             "header_autenticacao",
             "token_autenticacao",
             "headers_requisicao",
+            "parametros_query",
             "caminho_lista_json",
             "mapeamento_payload",
             "ativo",
@@ -465,16 +467,25 @@ class ConfiguracaoIntegracaoAPISerializer(serializers.ModelSerializer):
                 ret["headers_requisicao"] = [{"chave": h_nome or "client_id", "valor": t_val}]
             else:
                 ret["headers_requisicao"] = []
-        ret["config_merge"] = get_merge_config_entidade(instance.entidade)
+        cfg_merge = get_merge_config_entidade(instance.entidade)
+        ret["config_merge"] = cfg_merge
+        ret["parametros_query"] = cfg_merge.get("parametros_query") or []
         return ret
 
     def update(self, instance, validated_data):
         config_merge_payload = validated_data.pop("config_merge", None)
+        parametros_query_payload = validated_data.pop("parametros_query", None)
         instance = super().update(instance, validated_data)
-        if isinstance(config_merge_payload, dict):
+        if isinstance(config_merge_payload, dict) or isinstance(parametros_query_payload, list):
             req = self.context.get("request")
             user = getattr(req, "user", None) if req else None
-            save_merge_config_entidade(instance.entidade, config_merge_payload, user=user)
+            atual = get_merge_config_entidade(instance.entidade)
+            merged_payload = dict(atual)
+            if isinstance(config_merge_payload, dict):
+                merged_payload.update(config_merge_payload)
+            if isinstance(parametros_query_payload, list):
+                merged_payload["parametros_query"] = parametros_query_payload
+            save_merge_config_entidade(instance.entidade, merged_payload, user=user)
         return instance
 
     def get_catalogo_campos_correspondencia(self, obj):

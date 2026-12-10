@@ -12,6 +12,7 @@ from .views import (
     AzureLoginView,
     AzureLookupUserView,
     AzureConfigStatusView,
+    ConfigSincronizacaoIntegracaoView,
     BuscarCandidatosIntegracaoView,
     ImportarCandidatosIntegracaoView,
     AnalisarMergeIntegracaoView,
@@ -37,6 +38,7 @@ urlpatterns = [
     path("azure/status/", AzureConfigStatusView.as_view(), name="azure-status"),
     
     # Sincronização Seletiva e Candidatos de Integração Externa
+    path("integracoes-api/<str:entidade>/config-sincronizacao/", ConfigSincronizacaoIntegracaoView.as_view(), name="config-sincronizacao-integracao"),
     path("integracoes-api/<str:entidade>/buscar-candidatos/", BuscarCandidatosIntegracaoView.as_view(), name="buscar-candidatos-integracao"),
     path("integracoes-api/<str:entidade>/importar-selecionados/", ImportarCandidatosIntegracaoView.as_view(), name="importar-selecionados-integracao"),
     path("integracoes-api/<str:entidade>/analisar-merge/", AnalisarMergeIntegracaoView.as_view(), name="analisar-merge-integracao"),

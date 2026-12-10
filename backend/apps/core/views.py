@@ -1029,13 +1029,23 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
                 headers[header_name] = token
 
         import requests
+        from .integracoes_merge import resolver_query_params_entidade
+
+        raw_query_params = request.data.get("parametros_query")
+        query_params_runtime = request.data.get("query_params") or {}
+        query_dict = resolver_query_params_entidade(
+            cfg.entidade,
+            query_params_runtime=query_params_runtime,
+            parametros_config=raw_query_params if isinstance(raw_query_params, list) else None,
+            validar_obrigatorios=False,
+        )
 
         inicio = time.time()
         try:
             if metodo == "POST":
-                resp = requests.post(url, headers=headers, json={}, timeout=15)
+                resp = requests.post(url, headers=headers, params=query_dict or None, json={}, timeout=15)
             else:
-                resp = requests.get(url, headers=headers, timeout=15)
+                resp = requests.get(url, headers=headers, params=query_dict or None, timeout=15)
 
             tempo_ms = int((time.time() - inicio) * 1000)
             status_code = resp.status_code
@@ -1049,6 +1059,7 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
                     "mensagem": f"Erro HTTP {status_code} ({resp.reason}) retornado pela API externa.",
                     "detalhe": raw_body[:500],
                     "headers_enviados": list(headers.keys()),
+                    "query_params_enviados": query_dict,
                 }, status=status.HTTP_200_OK)
 
             try:
@@ -1074,6 +1085,7 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
                 "amostra_recebida": itens[:3],
                 "amostra_mapeada": itens_mapeados[:3],
                 "headers_enviados": list(headers.keys()),
+                "query_params_enviados": query_dict,
             })
         except requests.exceptions.Timeout:
             tempo_ms = int((time.time() - inicio) * 1000)
@@ -1101,6 +1113,24 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
             }, status=status.HTTP_200_OK)
 
 
+class ConfigSincronizacaoIntegracaoView(APIView):
+    """Retorna rapidamente o modo de sincronização e os parâmetros Query configurados (sem chamar a API externa)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, entidade):
+        from .integracoes import obter_ou_criar_config_integracao
+        from .integracoes_merge import get_merge_config_entidade
+        cfg = obter_ou_criar_config_integracao(entidade)
+        cfg_merge = get_merge_config_entidade(entidade)
+        return Response({
+            "sucesso": True,
+            "entidade": entidade,
+            "metodo_http": cfg.metodo_http or "GET",
+            "config_merge": cfg_merge,
+            "parametros_query": cfg_merge.get("parametros_query") or [],
+        })
+
+
 class BuscarCandidatosIntegracaoView(APIView):
     """Consulta registros da API externa configurada com status se já existem ou não no sistema."""
     permission_classes = [IsAuthenticated]
@@ -1110,9 +1140,14 @@ class BuscarCandidatosIntegracaoView(APIView):
         from .integracoes_merge import get_merge_config_entidade
         filtro = request.data.get("filtro", "")
         limit = int(request.data.get("limit") or 300)
+        query_params = request.data.get("query_params") or {}
         try:
-            resultado = executar_busca_candidatos(entidade, filtro=filtro, limit=limit)
-            resultado["config_merge"] = get_merge_config_entidade(entidade)
+            resultado = executar_busca_candidatos(
+                entidade, filtro=filtro, limit=limit, query_params=query_params
+            )
+            cfg_merge = get_merge_config_entidade(entidade)
+            resultado["config_merge"] = cfg_merge
+            resultado["parametros_query"] = cfg_merge.get("parametros_query") or []
             return Response(resultado)
         except Exception as e:
             return Response({"sucesso": False, "detail": str(e), "itens": []}, status=status.HTTP_400_BAD_REQUEST)
@@ -1146,12 +1181,14 @@ class AnalisarMergeIntegracaoView(APIView):
         from .integracoes_merge import analisar_merge_entidade
         filtro = request.data.get("filtro", "")
         limit = int(request.data.get("limit") or 300)
+        query_params = request.data.get("query_params") or {}
         try:
             resultado = analisar_merge_entidade(
                 entidade=entidade,
                 filtro=filtro,
                 limit=limit,
                 user=request.user,
+                query_params=query_params,
             )
             return Response(resultado)
         except Exception as e:

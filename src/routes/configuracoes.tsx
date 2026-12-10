@@ -78,6 +78,9 @@ import {
   type GrupoPermissaoItem,
   type AzureUserInfo,
   type ConfiguracaoIntegracaoAPI,
+  type QueryParamItem,
+  type QueryParamTipoValor,
+  type QueryParamTipoDado,
   type IntegracaoRegraAutomatica,
   type IntegracaoRegraCondicao,
   type IntegracaoRegraOperador,
@@ -290,6 +293,7 @@ function ConfiguracoesPage() {
     detalhe?: string;
     amostra_recebida?: any[];
     amostra_mapeada?: any[];
+    query_params_enviados?: Record<string, string>;
   } | null>(null);
 
   const handleTestarConexaoApi = async () => {
@@ -306,6 +310,7 @@ function ConfiguracoesPage() {
         url_endpoint: editIntegracao.url_endpoint,
         metodo_http: editIntegracao.metodo_http,
         headers_requisicao: editIntegracao.headers_requisicao || [],
+        parametros_query: editIntegracao.parametros_query || [],
         caminho_lista_json: editIntegracao.caminho_lista_json,
         mapeamento_payload: editIntegracao.mapeamento_payload,
       });
@@ -358,6 +363,46 @@ function ConfiguracoesPage() {
     setEditIntegracao({
       ...editIntegracao,
       headers_requisicao: current,
+    });
+  };
+
+  const handleAddQueryParam = () => {
+    if (!editIntegracao) return;
+    const current = editIntegracao.parametros_query || [];
+    setEditIntegracao({
+      ...editIntegracao,
+      parametros_query: [
+        ...current,
+        {
+          chave: "",
+          rotulo: "",
+          tipo_valor: "FIXO",
+          tipo_dado: "text",
+          valor: "",
+          obrigatorio: false,
+        },
+      ],
+    });
+  };
+
+  const handleUpdateQueryParam = (index: number, patch: Partial<QueryParamItem>) => {
+    if (!editIntegracao) return;
+    const current = [...(editIntegracao.parametros_query || [])];
+    if (current[index]) {
+      current[index] = { ...current[index], ...patch };
+      setEditIntegracao({
+        ...editIntegracao,
+        parametros_query: current,
+      });
+    }
+  };
+
+  const handleRemoveQueryParam = (index: number) => {
+    if (!editIntegracao) return;
+    const current = (editIntegracao.parametros_query || []).filter((_, i) => i !== index);
+    setEditIntegracao({
+      ...editIntegracao,
+      parametros_query: current,
     });
   };
   const [isTestingPayload, setIsTestingPayload] = useState(false);
@@ -861,6 +906,7 @@ function ConfiguracoesPage() {
         url_endpoint: editIntegracao.url_endpoint,
         metodo_http: editIntegracao.metodo_http,
         headers_requisicao: editIntegracao.headers_requisicao || [],
+        parametros_query: editIntegracao.parametros_query || [],
         caminho_lista_json: editIntegracao.caminho_lista_json,
         mapeamento_payload: editIntegracao.mapeamento_payload,
         config_merge: editIntegracao.config_merge,
@@ -2825,6 +2871,209 @@ function ConfiguracoesPage() {
                       )}
                     </div>
 
+                    {/* Parâmetros Query da Requisição (URL Query String para GET) */}
+                    <div className="space-y-2.5 pt-3 border-t border-border/40">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                            <SlidersHorizontal className="size-3.5 text-primary" />
+                            Parâmetros de Consulta na URL (Query Params — GET)
+                          </Label>
+                          <span className="text-[11px] text-muted-foreground">
+                            Enviados na URL (ex.: <code>?safra=2526&amp;filial=010101</code>). Defina um <strong>Valor Fixo</strong> ou escolha <strong>Solicitar na sincronização</strong> para o usuário informar antes de consultar a API.
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleAddQueryParam}
+                          className="h-7 text-xs px-2.5 gap-1 cursor-pointer font-medium border-dashed text-primary hover:bg-primary/10"
+                        >
+                          <PlusCircle className="size-3.5" />
+                          Adicionar Parâmetro Query
+                        </Button>
+                      </div>
+
+                      {(!editIntegracao.parametros_query || editIntegracao.parametros_query.length === 0) ? (
+                        <div className="rounded-md border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
+                          Nenhum parâmetro Query configurado. Clique em <strong className="text-foreground">"Adicionar Parâmetro Query"</strong> para enviar filtros na URL da requisição GET.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {editIntegracao.parametros_query.map((qp, idx) => {
+                            const isSolicitar = qp.tipo_valor === "SOLICITAR";
+                            return (
+                              <div
+                                key={idx}
+                                className={`rounded-lg border p-2.5 space-y-2 ${
+                                  isSolicitar
+                                    ? "border-primary/35 bg-primary/[0.03]"
+                                    : "border-border/80 bg-muted/15"
+                                }`}
+                              >
+                                <div className="grid grid-cols-12 gap-2 items-center">
+                                  <div className="col-span-5 sm:col-span-3 space-y-0.5">
+                                    <span className="text-[10px] font-semibold text-muted-foreground block">
+                                      Parâmetro (Chave)
+                                    </span>
+                                    <Input
+                                      value={qp.chave}
+                                      onChange={(e) =>
+                                        handleUpdateQueryParam(idx, { chave: e.target.value })
+                                      }
+                                      placeholder="ex: safra"
+                                      className="h-8 text-xs font-mono"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-6 sm:col-span-3 space-y-0.5">
+                                    <span className="text-[10px] font-semibold text-muted-foreground block">
+                                      Origem do Valor
+                                    </span>
+                                    <select
+                                      value={qp.tipo_valor || "FIXO"}
+                                      onChange={(e) => {
+                                        const nextTipo = e.target.value as QueryParamTipoValor;
+                                        handleUpdateQueryParam(idx, {
+                                          tipo_valor: nextTipo,
+                                          obrigatorio:
+                                            nextTipo === "SOLICITAR"
+                                              ? Boolean(qp.obrigatorio)
+                                              : false,
+                                        });
+                                      }}
+                                      className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground"
+                                    >
+                                      <option value="FIXO">Valor Fixo</option>
+                                      <option value="SOLICITAR">Solicitar na sincronização</option>
+                                    </select>
+                                  </div>
+
+                                  {!isSolicitar ? (
+                                    <div className="col-span-11 sm:col-span-5 space-y-0.5">
+                                      <span className="text-[10px] font-semibold text-muted-foreground block">
+                                        Valor Fixo
+                                      </span>
+                                      <Input
+                                        value={qp.valor}
+                                        onChange={(e) =>
+                                          handleUpdateQueryParam(idx, { valor: e.target.value })
+                                        }
+                                        placeholder="ex: 25/26"
+                                        className="h-8 text-xs font-mono"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div className="col-span-11 sm:col-span-5 space-y-0.5">
+                                      <span className="text-[10px] font-semibold text-muted-foreground block">
+                                        Rótulo exibido na sincronização
+                                      </span>
+                                      <Input
+                                        value={qp.rotulo || ""}
+                                        onChange={(e) =>
+                                          handleUpdateQueryParam(idx, { rotulo: e.target.value })
+                                        }
+                                        placeholder="ex: Safra ou Data Inicial"
+                                        className="h-8 text-xs"
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div className="col-span-1 flex justify-center pt-4">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => handleRemoveQueryParam(idx)}
+                                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                                      title="Remover parâmetro Query"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </Button>
+                                  </div>
+                                </div>
+
+                                {isSolicitar && (
+                                  <div className="grid grid-cols-12 gap-2 items-center pt-1.5 border-t border-border/50">
+                                    <div className="col-span-5 sm:col-span-3 space-y-0.5">
+                                      <span className="text-[10px] font-semibold text-muted-foreground block">
+                                        Tipo de Campo
+                                      </span>
+                                      <select
+                                        value={qp.tipo_dado || "text"}
+                                        onChange={(e) =>
+                                          handleUpdateQueryParam(idx, {
+                                            tipo_dado: e.target.value as QueryParamTipoDado,
+                                          })
+                                        }
+                                        className="h-7.5 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                                      >
+                                        <option value="text">Texto</option>
+                                        <option value="date">Data</option>
+                                        <option value="number">Número</option>
+                                      </select>
+                                    </div>
+                                    <div className="col-span-7 sm:col-span-5 space-y-0.5">
+                                      <span className="text-[10px] font-semibold text-muted-foreground block">
+                                        Valor Padrão / Teste (opcional)
+                                      </span>
+                                      <Input
+                                        type={
+                                          qp.tipo_dado === "date"
+                                            ? "date"
+                                            : qp.tipo_dado === "number"
+                                              ? "number"
+                                              : "text"
+                                        }
+                                        value={qp.valor}
+                                        onChange={(e) =>
+                                          handleUpdateQueryParam(idx, { valor: e.target.value })
+                                        }
+                                        placeholder="Pré-preenchido na sincronização e usado no Teste..."
+                                        className="h-7.5 text-xs font-mono"
+                                      />
+                                    </div>
+                                    <div className="col-span-12 sm:col-span-4 flex items-center pt-3">
+                                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+                                        <Checkbox
+                                          checked={Boolean(qp.obrigatorio)}
+                                          onCheckedChange={(checked) =>
+                                            handleUpdateQueryParam(idx, {
+                                              obrigatorio: Boolean(checked),
+                                            })
+                                          }
+                                        />
+                                        <span>Obrigatório na sincronização</span>
+                                      </label>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {/* Prévia da Query String */}
+                          {editIntegracao.parametros_query.some((q) => q.chave.trim()) && (
+                            <div className="rounded-md bg-muted/40 border border-border/60 px-2.5 py-1.5 text-[11px] font-mono text-muted-foreground break-all">
+                              <span className="font-sans font-semibold text-foreground mr-1.5">
+                                Prévia GET:
+                              </span>
+                              ?
+                              {editIntegracao.parametros_query
+                                .filter((q) => q.chave.trim())
+                                .map((q) =>
+                                  q.tipo_valor === "SOLICITAR"
+                                    ? `${q.chave.trim()}=${q.valor.trim() || `{${q.rotulo?.trim() || q.chave.trim()}}`}`
+                                    : `${q.chave.trim()}=${q.valor.trim()}`
+                                )
+                                .join("&")}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     {apiTestResult && (
                       <div
                         className={`p-3.5 rounded-lg border text-xs space-y-1.5 transition-all ${apiTestResult.sucesso
@@ -2859,6 +3108,15 @@ function ConfiguracoesPage() {
                         <p className="text-xs text-foreground/90 font-medium">
                           {apiTestResult.mensagem}
                         </p>
+                        {apiTestResult.query_params_enviados &&
+                          Object.keys(apiTestResult.query_params_enviados).length > 0 && (
+                            <p className="text-[11px] font-mono text-muted-foreground">
+                              Query enviados:{" "}
+                              {Object.entries(apiTestResult.query_params_enviados)
+                                .map(([k, v]) => `${k}=${v}`)
+                                .join("&")}
+                            </p>
+                          )}
                         {apiTestResult.detalhe && (
                           <p className="text-[11px] font-mono text-muted-foreground bg-background/50 p-2 rounded border border-border/40">
                             {apiTestResult.detalhe}

@@ -865,6 +865,18 @@ export interface HeaderParamItem {
   valor: string;
 }
 
+export type QueryParamTipoValor = "FIXO" | "SOLICITAR";
+export type QueryParamTipoDado = "text" | "date" | "number";
+
+export interface QueryParamItem {
+  chave: string;
+  rotulo?: string;
+  tipo_valor: QueryParamTipoValor;
+  tipo_dado?: QueryParamTipoDado;
+  valor: string;
+  obrigatorio?: boolean;
+}
+
 export type ModoSemEquivalenciaIntegracao = "INCLUIR_DIRETO" | "FLUXO_CONFIRMACAO";
 
 export type IntegracaoRegraOperador =
@@ -917,6 +929,7 @@ export interface IntegracaoMergeConfig {
   campos_correspondencia: string[];
   campos_alteracao_permitidos: string[];
   regras_automaticas?: IntegracaoRegraAutomatica[];
+  parametros_query?: QueryParamItem[];
 }
 
 export interface IntegracaoMergeLocalRecord {
@@ -948,6 +961,7 @@ export interface IntegracaoMergeAnalysisResponse {
   sucesso: boolean;
   entidade: string;
   config_merge: IntegracaoMergeConfig;
+  parametros_query?: QueryParamItem[];
   catalogo_campos_alteracao: IntegracaoMergeFieldOption[];
   catalogo_campos_correspondencia: IntegracaoMergeFieldOption[];
   total: number;
@@ -988,6 +1002,7 @@ export interface ConfiguracaoIntegracaoAPI {
   header_autenticacao: string;
   token_autenticacao: string;
   headers_requisicao?: HeaderParamItem[];
+  parametros_query?: QueryParamItem[];
   caminho_lista_json: string;
   mapeamento_payload: Record<string, string>;
   ativo: boolean;
@@ -1406,6 +1421,8 @@ export const api = {
       header_autenticacao?: string;
       token_autenticacao?: string;
       headers_requisicao?: HeaderParamItem[];
+      parametros_query?: QueryParamItem[];
+      query_params?: Record<string, string>;
       caminho_lista_json?: string;
       mapeamento_payload?: Record<string, string>;
     }
@@ -1419,6 +1436,7 @@ export const api = {
     amostra_recebida?: any[];
     amostra_mapeada?: any[];
     headers_enviados?: string[];
+    query_params_enviados?: Record<string, string>;
   }> => {
     return request(`/core/integracoes-api/${id}/testar-conexao/`, {
       method: "POST",
@@ -1426,14 +1444,33 @@ export const api = {
     });
   },
 
-  consultarCandidatosIntegracao: (entidade: string, filtro?: string) =>
-    request<{ sucesso: boolean; total: number; itens: any[]; config_merge?: IntegracaoMergeConfig }>(
-      `/core/integracoes-api/${entidade}/buscar-candidatos/`,
-      {
-        method: "POST",
-        body: JSON.stringify({ filtro: filtro || "" }),
-      }
-    ),
+  getConfigSincronizacaoIntegracao: (entidade: string) =>
+    request<{
+      sucesso: boolean;
+      entidade: string;
+      metodo_http: "GET" | "POST";
+      config_merge: IntegracaoMergeConfig;
+      parametros_query: QueryParamItem[];
+    }>(`/core/integracoes-api/${entidade}/config-sincronizacao/`),
+
+  consultarCandidatosIntegracao: (
+    entidade: string,
+    filtro?: string,
+    queryParams?: Record<string, string>
+  ) =>
+    request<{
+      sucesso: boolean;
+      total: number;
+      itens: any[];
+      config_merge?: IntegracaoMergeConfig;
+      parametros_query?: QueryParamItem[];
+    }>(`/core/integracoes-api/${entidade}/buscar-candidatos/`, {
+      method: "POST",
+      body: JSON.stringify({
+        filtro: filtro || "",
+        query_params: queryParams || {},
+      }),
+    }),
 
   importarCandidatosIntegracao: (
     entidade: string,
@@ -1451,12 +1488,21 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  analisarMergeIntegracao: (entidade: string, filtro?: string, limit = 300) =>
+  analisarMergeIntegracao: (
+    entidade: string,
+    filtro?: string,
+    limit = 300,
+    queryParams?: Record<string, string>
+  ) =>
     request<IntegracaoMergeAnalysisResponse>(
       `/core/integracoes-api/${entidade}/analisar-merge/`,
       {
         method: "POST",
-        body: JSON.stringify({ filtro: filtro || "", limit }),
+        body: JSON.stringify({
+          filtro: filtro || "",
+          limit,
+          query_params: queryParams || {},
+        }),
       }
     ),
 
