@@ -33,6 +33,7 @@ import {
   Zap,
   Filter,
   X,
+  Check,
 } from "lucide-react";
 
 interface SyncMergePanelProps {
@@ -304,6 +305,8 @@ export function SyncMergePanel({
   const [queryInput, setQueryInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [applyingItemKey, setApplyingItemKey] = useState<string | null>(null);
+  const [confirmedItemKeys, setConfirmedItemKeys] = useState<Set<string>>(new Set());
   const [analysis, setAnalysis] = useState<IntegracaoMergeAnalysisResponse | null>(null);
   const [filterType, setFilterType] = useState<
     "PENDENTES" | "NOVOS" | "ALTERADOS" | "SUGERIDO" | "IGUAIS" | "TODOS"
@@ -376,6 +379,7 @@ export function SyncMergePanel({
       setDecisionsByKey(initDecisions);
       setExpandedKeys(autoExpand);
       setSelectedFieldFilter(null);
+      setConfirmedItemKeys(new Set());
     } catch (err: any) {
       toast.error(err?.message || `Erro ao analisar conciliação de ${titulo}.`);
     } finally {
@@ -513,11 +517,13 @@ export function SyncMergePanel({
         liveRuleHits
       );
       const needsIdLink = Boolean(item.id_externo && linkedLocal && !linkedLocal.id_externo);
-      const isNew = item.tipo_match === "SEM_MATCH" && !linkedLocal;
-      const isSuggested = item.tipo_match === "SUGERIDO";
-      const hasAllowedChanges = allowedChanges.length > 0;
-      const isUnchanged = item.tipo_match === "EXATO" && !hasAllowedChanges && !needsIdLink;
-      const isPending = isNew || isSuggested || hasAllowedChanges || needsIdLink;
+      const isConfirmed = confirmedItemKeys.has(item.item_key);
+      const isNew = !isConfirmed && item.tipo_match === "SEM_MATCH" && !linkedLocal;
+      const isSuggested = !isConfirmed && item.tipo_match === "SUGERIDO";
+      const hasAllowedChanges = !isConfirmed && allowedChanges.length > 0;
+      const isUnchanged =
+        !isConfirmed && item.tipo_match === "EXATO" && !hasAllowedChanges && !needsIdLink;
+      const isPending = !isConfirmed && (isNew || isSuggested || hasAllowedChanges || needsIdLink);
       const isManualLink = Boolean(
         dec.registroLocalId && dec.registroLocalId !== item.registro_sugerido_id
       );
@@ -558,6 +564,7 @@ export function SyncMergePanel({
     localById,
     allowedFieldsSet,
     allCatalogFieldCodes,
+    confirmedItemKeys,
   ]);
 
   // Indicador agregado de quais campos serão alterados + quantidade de registros por campo
@@ -569,6 +576,7 @@ export function SyncMergePanel({
     let totalVincularId = 0;
 
     for (const item of analysis?.itens || []) {
+      if (confirmedItemKeys.has(item.item_key)) continue;
       const meta = itemMetaByKey.get(item.item_key);
       if (!meta) continue;
       const dec = decisionsByKey[item.item_key];
@@ -609,7 +617,7 @@ export function SyncMergePanel({
       });
     }
     return list;
-  }, [analysis?.itens, itemMetaByKey, decisionsByKey]);
+  }, [analysis?.itens, itemMetaByKey, decisionsByKey, confirmedItemKeys]);
 
   const visibleItems = useMemo(() => {
     const items = analysis?.itens || [];
@@ -715,6 +723,7 @@ export function SyncMergePanel({
     let mergeSemVinculo = 0;
 
     for (const item of analysis?.itens || []) {
+      if (confirmedItemKeys.has(item.item_key)) continue;
       const dec = decisionsByKey[item.item_key];
       if (!dec || dec.acao === "DESCARTAR") {
         descartar += 1;
@@ -736,7 +745,79 @@ export function SyncMergePanel({
       }
     }
     return { incluir, merge, mergeCampos, descartar, mergeSemVinculo };
-  }, [analysis?.itens, decisionsByKey, localById]);
+  }, [analysis?.itens, decisionsByKey, localById, confirmedItemKeys]);
+
+  const handleConfirmSingleItem = async (item: IntegracaoMergeItem) => {
+    if (!analysis || applying || applyingItemKey) return;
+    const dec = decisionsByKey[item.item_key];
+    if (!dec || dec.acao === "DESCARTAR") return;
+
+    let op: IntegracaoMergeApplyOperation;
+    if (dec.acao === "INCLUIR") {
+      op = {
+        acao: "INCLUIR",
+        item_key: item.item_key,
+        rotulo: item.rotulo,
+        dados_api: item.dados_api,
+      };
+    } else {
+      if (!dec.registroLocalId) {
+        toast.warning("Selecione um registro local vinculado antes de confirmar o Merge.");
+        setExpandedKeys((prev) => new Set(prev).add(item.item_key));
+        return;
+      }
+      const local = localById.get(dec.registroLocalId);
+      const willLinkId = Boolean(
+        dec.vincularIdExterno && item.id_externo && local?.id_externo !== item.id_externo
+      );
+      if (dec.camposEscolhidosApi.length === 0 && !willLinkId) {
+        toast.warning("Nenhum campo selecionado para alteração neste registro.");
+        return;
+      }
+      op = {
+        acao: "MERGE",
+        item_key: item.item_key,
+        rotulo: item.rotulo,
+        registro_local_id: dec.registroLocalId,
+        vincular_id_externo: dec.vincularIdExterno,
+        id_externo: item.id_externo,
+        campos_selecionados: dec.camposEscolhidosApi,
+        dados_api: item.dados_api,
+      };
+    }
+
+    setApplyingItemKey(item.item_key);
+    try {
+      const res = await api.aplicarMergeIntegracao(entidade, [op]);
+      const errosList = Array.isArray(res.erros) ? res.erros : [];
+      if (errosList.length > 0 && res.total_incluidos === 0 && res.total_atualizados === 0) {
+        const firstErr = errosList[0];
+        const msg =
+          typeof firstErr === "string" ? firstErr : firstErr?.erro || JSON.stringify(firstErr);
+        toast.error(`Erro ao confirmar "${item.rotulo}": ${msg}`);
+        return;
+      }
+
+      setConfirmedItemKeys((prev) => new Set(prev).add(item.item_key));
+      setExpandedKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(item.item_key);
+        return next;
+      });
+      toast.success(
+        dec.acao === "INCLUIR"
+          ? `"${item.rotulo}" incluído com sucesso.`
+          : `"${item.rotulo}" atualizado via merge com sucesso.`
+      );
+      if (onSuccess) onSuccess();
+    } catch (err: any) {
+      if (err?.message && !String(err.message).toLowerCase().includes("cancelada")) {
+        toast.error(err.message);
+      }
+    } finally {
+      setApplyingItemKey(null);
+    }
+  };
 
   const handleConfirmMerge = async () => {
     if (!analysis) return;
@@ -753,6 +834,7 @@ export function SyncMergePanel({
 
     const operacoes: IntegracaoMergeApplyOperation[] = [];
     for (const item of analysis.itens) {
+      if (confirmedItemKeys.has(item.item_key)) continue;
       const dec = decisionsByKey[item.item_key];
       if (!dec || dec.acao === "DESCARTAR") {
         operacoes.push({ acao: "DESCARTAR", item_key: item.item_key, rotulo: item.rotulo });
@@ -1070,16 +1152,31 @@ export function SyncMergePanel({
               const isNew = Boolean(meta?.isNew);
               const isUnchanged = Boolean(meta?.isUnchanged);
               const isManualLink = Boolean(meta?.isManualLink);
+              const isConfirmed = confirmedItemKeys.has(item.item_key);
+              const isApplyingThis = applyingItemKey === item.item_key;
+              const canConfirmIndividual =
+                !isConfirmed &&
+                (dec.acao === "INCLUIR" ||
+                  (dec.acao === "MERGE" &&
+                    Boolean(dec.registroLocalId) &&
+                    (dec.camposEscolhidosApi.length > 0 ||
+                      Boolean(
+                        dec.vincularIdExterno &&
+                          item.id_externo &&
+                          linkedLocal?.id_externo !== item.id_externo
+                      ))));
 
               return (
                 <div
                   key={item.item_key}
                   className={`rounded-xl border transition-all overflow-hidden ${
-                    dec.acao === "DESCARTAR"
-                      ? "border-border/60 bg-muted/20 opacity-80"
-                      : dec.acao === "INCLUIR"
-                        ? "border-emerald-500/40 bg-emerald-500/[0.04]"
-                        : "border-primary/40 bg-card shadow-2xs"
+                    isConfirmed
+                      ? "border-emerald-500/40 bg-emerald-500/[0.06]"
+                      : dec.acao === "DESCARTAR"
+                        ? "border-border/60 bg-muted/20 opacity-80"
+                        : dec.acao === "INCLUIR"
+                          ? "border-emerald-500/40 bg-emerald-500/[0.04]"
+                          : "border-primary/40 bg-card shadow-2xs"
                   }`}
                 >
                   {/* Cabeçalho do Card de Conciliação */}
@@ -1209,64 +1306,105 @@ export function SyncMergePanel({
                       )}
                     </div>
 
-                    {/* Botões de Decisão (Incluir / Merge / Descartar) + Expandir */}
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
-                        <button
-                          type="button"
-                          onClick={() => updateDecision(item.item_key, { acao: "INCLUIR" })}
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                            dec.acao === "INCLUIR"
-                              ? "bg-emerald-600 text-white shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                          title="Incluir como novo registro no sistema"
+                    {/* Botões de Decisão (Incluir / Merge / Descartar) + Confirmação Individual + Expandir */}
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                      {isConfirmed ? (
+                        <Badge
+                          variant="outline"
+                          className="h-7 px-2.5 text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 gap-1"
                         >
-                          <PlusCircle className="size-3" />
-                          Incluir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateDecision(item.item_key, { acao: "MERGE" });
-                            setExpandedKeys((prev) => new Set(prev).add(item.item_key));
-                          }}
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                            dec.acao === "MERGE"
-                              ? "bg-primary text-primary-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                          title="Vincular a um registro existente e revisar campo a campo"
-                        >
-                          <GitMerge className="size-3" />
-                          Merge
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateDecision(item.item_key, { acao: "DESCARTAR" })}
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                            dec.acao === "DESCARTAR"
-                              ? "bg-slate-600 text-white shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                          title="Ignorar / descartar este registro da sincronização"
-                        >
-                          <Ban className="size-3" />
-                          Descartar
-                        </button>
-                      </div>
+                          <CheckCircle2 className="size-3.5" />
+                          Confirmado
+                        </Badge>
+                      ) : (
+                        <>
+                          <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+                            <button
+                              type="button"
+                              disabled={applying || Boolean(applyingItemKey)}
+                              onClick={() => updateDecision(item.item_key, { acao: "INCLUIR" })}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                dec.acao === "INCLUIR"
+                                  ? "bg-emerald-600 text-white shadow-2xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                              title="Incluir como novo registro no sistema"
+                            >
+                              <PlusCircle className="size-3" />
+                              Incluir
+                            </button>
+                            <button
+                              type="button"
+                              disabled={applying || Boolean(applyingItemKey)}
+                              onClick={() => {
+                                updateDecision(item.item_key, { acao: "MERGE" });
+                                setExpandedKeys((prev) => new Set(prev).add(item.item_key));
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                dec.acao === "MERGE"
+                                  ? "bg-primary text-primary-foreground shadow-2xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                              title="Vincular a um registro existente e revisar campo a campo"
+                            >
+                              <GitMerge className="size-3" />
+                              Merge
+                            </button>
+                            <button
+                              type="button"
+                              disabled={applying || Boolean(applyingItemKey)}
+                              onClick={() => updateDecision(item.item_key, { acao: "DESCARTAR" })}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                dec.acao === "DESCARTAR"
+                                  ? "bg-slate-600 text-white shadow-2xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                              title="Ignorar / descartar este registro da sincronização"
+                            >
+                              <Ban className="size-3" />
+                              Descartar
+                            </button>
+                          </div>
 
-                      {dec.acao === "MERGE" && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleExpand(item.item_key)}
-                          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
-                          title={isExpanded ? "Recolher comparação" : "Expandir comparação campo a campo"}
-                        >
-                          {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-                        </Button>
+                          {canConfirmIndividual && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={applying || Boolean(applyingItemKey)}
+                              onClick={() => handleConfirmSingleItem(item)}
+                              className={`h-7 px-2.5 text-[11px] font-semibold gap-1 cursor-pointer shadow-2xs ${
+                                dec.acao === "INCLUIR"
+                                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  : "bg-primary hover:bg-primary/90 text-primary-foreground"
+                              }`}
+                              title={
+                                dec.acao === "INCLUIR"
+                                  ? "Confirmar e incluir apenas este registro agora"
+                                  : "Confirmar e aplicar o Merge apenas neste registro agora"
+                              }
+                            >
+                              {isApplyingThis ? (
+                                <Loader2 className="size-3 animate-spin" />
+                              ) : (
+                                <Check className="size-3" />
+                              )}
+                              Confirmar
+                            </Button>
+                          )}
+
+                          {dec.acao === "MERGE" && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => toggleExpand(item.item_key)}
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                              title={isExpanded ? "Recolher comparação" : "Expandir comparação campo a campo"}
+                            >
+                              {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                            </Button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -1558,7 +1696,7 @@ export function SyncMergePanel({
             variant="outline"
             size="sm"
             onClick={onClose}
-            disabled={applying}
+            disabled={applying || Boolean(applyingItemKey)}
             className="h-9 text-xs cursor-pointer"
           >
             Cancelar
@@ -1567,7 +1705,7 @@ export function SyncMergePanel({
             type="button"
             size="sm"
             onClick={handleConfirmMerge}
-            disabled={loading || applying || (summary.incluir === 0 && summary.merge === 0)}
+            disabled={loading || applying || Boolean(applyingItemKey) || (summary.incluir === 0 && summary.merge === 0)}
             className="h-9 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
           >
             {applying ? (
