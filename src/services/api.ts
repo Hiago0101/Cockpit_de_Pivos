@@ -902,6 +902,7 @@ export interface ModuloPermissao {
   pode_incluir: boolean;
   pode_alterar: boolean;
   pode_excluir: boolean;
+  pode_sincronizar?: boolean;
 }
 
 export interface GrupoPermissaoItem {
@@ -913,6 +914,7 @@ export interface GrupoPermissaoItem {
   pode_incluir: boolean;
   pode_alterar: boolean;
   pode_excluir: boolean;
+  pode_sincronizar?: boolean;
 }
 
 export interface GrupoPermissao {
@@ -1221,7 +1223,26 @@ export interface AuditLogFilters {
   data_inicio?: string;
   data_fim?: string;
   search?: string;
+  page?: number;
   page_size?: number;
+}
+
+export interface AuditLogSummary {
+  total: number;
+  inclusoes?: number;
+  edicoes_status?: number;
+  exclusoes_sync?: number;
+  login_azure_365?: number;
+  login_local_logout?: number;
+  acessos_negados?: number;
+}
+
+export interface AuditLogPageResponse {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: AuditLogEntry[];
+  summary?: AuditLogSummary;
 }
 
 let authToken: string | null = null;
@@ -1447,7 +1468,7 @@ export const api = {
     });
   },
 
-  getModulosDisponiveis: (): Promise<{ codigo: string; nome: string; is_cadastro?: boolean }[]> => {
+  getModulosDisponiveis: (): Promise<{ codigo: string; nome: string; is_cadastro?: boolean; suporta_sincronizacao?: boolean }[]> => {
     return request<{ codigo: string; nome: string; is_cadastro?: boolean }[]>("/core/grupos-permissao/modulos_disponiveis/");
   },
 
@@ -1600,7 +1621,7 @@ export const api = {
   },
 
   // Auditoria & Logs (Alterações e Acessos)
-  getAuditLogs: async (filters?: AuditLogFilters): Promise<AuditLogEntry[]> => {
+  getAuditLogsPaginated: async (filters?: AuditLogFilters): Promise<AuditLogPageResponse> => {
     const query = new URLSearchParams();
     if (filters?.categoria && filters.categoria !== "TODAS") query.set("categoria", filters.categoria);
     if (filters?.tabela && filters.tabela !== "TODAS") query.set("tabela", filters.tabela);
@@ -1609,10 +1630,33 @@ export const api = {
     if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
     if (filters?.data_fim) query.set("data_fim", filters.data_fim);
     if (filters?.search) query.set("search", filters.search);
-    query.set("page_size", String(filters?.page_size ?? 500));
+    if (filters?.page && filters.page > 0) query.set("page", String(filters.page));
+    query.set("page_size", String(filters?.page_size ?? 50));
     const qs = query.toString() ? `?${query.toString()}` : "";
-    const res = await request<AuditLogEntry[] | { results: AuditLogEntry[] }>(`/core/audit-logs/${qs}`);
-    return Array.isArray(res) ? res : res.results;
+    const res = await request<AuditLogEntry[] | AuditLogPageResponse>(`/core/audit-logs/${qs}`);
+    if (Array.isArray(res)) {
+      return {
+        count: res.length,
+        next: null,
+        previous: null,
+        results: res,
+      };
+    }
+    return {
+      count: res.count ?? (res.results?.length || 0),
+      next: res.next ?? null,
+      previous: res.previous ?? null,
+      results: res.results || [],
+      summary: res.summary,
+    };
+  },
+
+  getAuditLogs: async (filters?: AuditLogFilters): Promise<AuditLogEntry[]> => {
+    const pageRes = await api.getAuditLogsPaginated({
+      ...filters,
+      page_size: filters?.page_size ?? 500,
+    });
+    return pageRes.results;
   },
 
   getAuditJustificationRules: (): Promise<AuditJustificationConfig> =>

@@ -471,6 +471,8 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                 acoes.append("Alterar")
             if p.pode_excluir:
                 acoes.append("Excluir")
+            if getattr(p, "pode_sincronizar", False):
+                acoes.append("Sincronizar")
             estado[f"perm_{p.modulo}"] = ", ".join(acoes) if acoes else "Bloqueado"
         return estado
 
@@ -539,6 +541,7 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                 mod_code = aba["codigo"]
                 if mod_code not in existentes:
                     is_cad = bool(aba.get("is_cadastro", True))
+                    suporta_sync = bool(aba.get("suporta_sincronizacao", False))
                     PermissaoModulo.objects.create(
                         grupo=grupo,
                         modulo=mod_code,
@@ -547,6 +550,7 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                         pode_incluir=is_admin if is_cad else False,
                         pode_alterar=is_admin if is_cad else False,
                         pode_excluir=is_admin if is_cad else False,
+                        pode_sincronizar=is_admin if suporta_sync else False,
                     )
         return super().list(request, *args, **kwargs)
 
@@ -559,12 +563,14 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
     def clonar(self, request, pk=None):
         """Clona um grupo existente com todas as suas permissões pré-configuradas."""
         grupo_origem = self.get_object()
-        novo_nome = f"{grupo_origem.nome} (Cópia)"
+        base_nome = (grupo_origem.nome or "Grupo").strip()[:85]
+        novo_nome = f"{base_nome} (Cópia)"
         
-        # Garante unicidade do nome clonado
+        # Garante unicidade do nome clonado dentro do limite de 100 caracteres
         counter = 1
         while GrupoPermissao.objects.filter(nome=novo_nome).exists():
-            novo_nome = f"{grupo_origem.nome} (Cópia {counter})"
+            sufixo = f" (Cópia {counter})"
+            novo_nome = f"{base_nome[:100 - len(sufixo)]}{sufixo}"
             counter += 1
 
         with transaction.atomic():
@@ -584,12 +590,13 @@ class GrupoPermissaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
                     pode_incluir=p.pode_incluir,
                     pode_alterar=p.pode_alterar,
                     pode_excluir=p.pode_excluir,
+                    pode_sincronizar=getattr(p, "pode_sincronizar", False),
                 )
 
         registrar_log(
             tabela="core_grupopermissao",
             entidade_id=str(novo_grupo.id),
-            acao="CLONE_GRUPO_PERMISSAO",
+            acao="CLONE_GRUPO",
             request=request,
             usuario=request.user,
             entidade_nome=novo_grupo.nome,
@@ -766,11 +773,12 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset()
         params = self.request.query_params
 
+        access_filter = Q(acao__in=ACCESS_ACTIONS) | Q(acao__startswith="LOGIN_")
         categoria = (params.get("categoria") or params.get("tipo") or "").strip().upper()
         if categoria in ("ACESSO", "ACESSOS"):
-            qs = qs.filter(acao__in=ACCESS_ACTIONS)
+            qs = qs.filter(access_filter)
         elif categoria in ("ALTERACAO", "ALTERACOES"):
-            qs = qs.exclude(acao__in=ACCESS_ACTIONS)
+            qs = qs.exclude(access_filter)
 
         tabela = (params.get("tabela") or "").strip()
         if tabela and tabela.upper() != "TODAS":
@@ -791,8 +799,8 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
                 "ciclo": ["Ciclo", "ciclo", "ciclos"],
                 "parceiro": ["Parceiro", "parceiro", "parceiros", "sincronizacao_parceiros"],
                 "parceiros": ["Parceiro", "parceiro", "parceiros", "sincronizacao_parceiros"],
-                "planooperacional": ["PlanoOperacional", "plano_operacional"],
-                "plano_operacional": ["PlanoOperacional", "plano_operacional"],
+                "planooperacional": ["PlanoOperacional", "plano_operacional", "sincronizacao_planejamento"],
+                "plano_operacional": ["PlanoOperacional", "plano_operacional", "sincronizacao_planejamento"],
                 "janelaoportunidade": ["JanelaOportunidade", "janela_oportunidade"],
                 "janela_oportunidade": ["JanelaOportunidade", "janela_oportunidade"],
                 "grupopermissao": ["GrupoPermissao", "core_grupopermissao", "grupo_permissao"],
@@ -809,9 +817,32 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
         acao = (params.get("acao") or "").strip()
         if acao and acao != "TODAS":
             if acao == "LOGIN_NEGADO":
-                qs = qs.filter(acao__startswith="LOGIN_NEGADO")
+                qs = qs.filter(Q(acao__startswith="LOGIN_NEGADO") | Q(detalhes__icontains='"NEGADO"'))
+            elif acao == "UPDATE":
+                qs = qs.filter(
+                    acao__in=[
+                        "UPDATE",
+                        "TOGGLE_ACTIVE",
+                        "RESTORE_DEFAULT",
+                        "UPDATE_USER_365",
+                        "TOGGLE_USER_ATIVO",
+                    ]
+                )
+            elif acao == "STATUS_CHANGE":
+                qs = qs.filter(
+                    acao__in=[
+                        "STATUS_CHANGE",
+                        "COMANDO_OPERACIONAL",
+                        "COMANDO_RAPIDO_SIMUL",
+                        "COMANDO_RAPIDO_SIMULADO",
+                    ]
+                )
             elif acao == "SYNC":
-                qs = qs.filter(acao__in=["SINCRONIZACAO_SELETIVA_API", "SYNC_UPDATE", "IMPORTAR_ORACLE"])
+                qs = qs.filter(
+                    Q(acao__icontains="SYNC")
+                    | Q(acao__startswith="SINCRONIZACAO")
+                    | Q(acao="IMPORTAR_ORACLE")
+                )
             else:
                 qs = qs.filter(acao=acao)
 
@@ -848,6 +879,55 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
             )
 
         return qs
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        categoria = (request.query_params.get("categoria") or request.query_params.get("tipo") or "").strip().upper()
+        total_count = queryset.count()
+
+        if categoria in ("ACESSO", "ACESSOS"):
+            summary = {
+                "total": total_count,
+                "login_azure_365": queryset.filter(acao="LOGIN_AZURE_365").count(),
+                "login_local_logout": queryset.filter(acao__in=["LOGIN_SUCESSO", "LOGOUT"]).count(),
+                "acessos_negados": queryset.filter(
+                    Q(acao__startswith="LOGIN_NEGADO") | Q(detalhes__icontains='"NEGADO"')
+                ).count(),
+            }
+        else:
+            summary = {
+                "total": total_count,
+                "inclusoes": queryset.filter(acao__in=["CREATE", "CREATE_USER_365"]).count(),
+                "edicoes_status": queryset.filter(
+                    acao__in=[
+                        "UPDATE",
+                        "STATUS_CHANGE",
+                        "TOGGLE_ACTIVE",
+                        "RESTORE_DEFAULT",
+                        "COMANDO_OPERACIONAL",
+                        "COMANDO_RAPIDO_SIMUL",
+                        "COMANDO_RAPIDO_SIMULADO",
+                        "UPDATE_USER_365",
+                        "TOGGLE_USER_ATIVO",
+                    ]
+                ).count(),
+                "exclusoes_sync": queryset.filter(
+                    Q(acao="DELETE")
+                    | Q(acao__icontains="SYNC")
+                    | Q(acao__startswith="SINCRONIZACAO")
+                    | Q(acao="IMPORTAR_ORACLE")
+                ).count(),
+            }
+
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response = self.get_paginated_response(serializer.data)
+            response.data["summary"] = summary
+            return response
+
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({"count": total_count, "next": None, "previous": None, "results": serializer.data, "summary": summary})
 
     @action(detail=False, methods=["get", "put"], url_path="regras-justificativa")
     def regras_justificativa(self, request):
@@ -1118,6 +1198,12 @@ class ConfigSincronizacaoIntegracaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, entidade):
+        from .permissions import check_user_sync_permission
+        if not check_user_sync_permission(request.user, entidade):
+            return Response(
+                {"sucesso": False, "detail": "Seu grupo de permissões não possui autorização para sincronizar este módulo."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         from .integracoes import obter_ou_criar_config_integracao
         from .integracoes_merge import get_merge_config_entidade
         cfg = obter_ou_criar_config_integracao(entidade)
@@ -1136,6 +1222,12 @@ class BuscarCandidatosIntegracaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, entidade):
+        from .permissions import check_user_sync_permission
+        if not check_user_sync_permission(request.user, entidade):
+            return Response(
+                {"sucesso": False, "detail": "Seu grupo de permissões não possui autorização para sincronizar este módulo.", "itens": []},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         from .integracoes import executar_busca_candidatos
         from .integracoes_merge import get_merge_config_entidade
         filtro = request.data.get("filtro", "")
@@ -1158,6 +1250,12 @@ class ImportarCandidatosIntegracaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, entidade):
+        from .permissions import check_user_sync_permission
+        if not check_user_sync_permission(request.user, entidade):
+            return Response(
+                {"sucesso": False, "detail": "Seu grupo de permissões não possui autorização para sincronizar este módulo."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         from .integracoes import executar_importacao_itens
         itens = request.data.get("itens", [])
         sobrescrever = bool(request.data.get("sobrescrever_existentes", True))
@@ -1178,6 +1276,12 @@ class AnalisarMergeIntegracaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, entidade):
+        from .permissions import check_user_sync_permission
+        if not check_user_sync_permission(request.user, entidade):
+            return Response(
+                {"sucesso": False, "detail": "Seu grupo de permissões não possui autorização para sincronizar este módulo.", "itens": []},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         from .integracoes_merge import analisar_merge_entidade
         filtro = request.data.get("filtro", "")
         limit = int(request.data.get("limit") or 300)
@@ -1204,6 +1308,12 @@ class AplicarMergeIntegracaoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, entidade):
+        from .permissions import check_user_sync_permission
+        if not check_user_sync_permission(request.user, entidade):
+            return Response(
+                {"sucesso": False, "detail": "Seu grupo de permissões não possui autorização para sincronizar este módulo."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         from rest_framework.exceptions import PermissionDenied
         from .audit import JustificativaObrigatoriaError
         from .integracoes_merge import aplicar_merge_entidade

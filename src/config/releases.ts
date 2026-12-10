@@ -24,6 +24,27 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Controle completo do ciclo de vida dos talhões ao longo do tempo — criação, redimensionamento, alteração de KML, novas divisões e encerramento — refletindo com fidelidade no Planejamento, Cockpit e Mapa Georreferenciado.",
     alteracoes: [
       {
+        categoria: "melhoria",
+        modulo: "Auditoria",
+        titulo: "Consulta e paginação completa sem limite nos Logs de Alterações e Acessos",
+        descricao:
+          "As abas Log de Alterações e Log de Acesso agora consultam, filtram e paginam diretamente no servidor de forma independente, exibindo os totais reais do banco nos indicadores e permitindo pesquisar qualquer período do histórico completo (removendo o limite anterior de 1.000 registros na tela).",
+      },
+      {
+        categoria: "seguranca",
+        modulo: "Administração",
+        titulo: "Permissão dedicada de Sincronização nos Grupos de Acesso",
+        descricao:
+          "A matriz de permissões por tela nos Grupos de Acesso agora conta com a coluna 'Sincronizar', permitindo liberar ou restringir individualmente quem pode executar sincronizações via API externa em Planejamento, Safras, Fazendas, Talhão Físico, Talhão, Culturas, Variedades e Parceiros (com bloqueio aplicado também no servidor).",
+      },
+      {
+        categoria: "correcao",
+        modulo: "Administração & Auditoria",
+        titulo: "Correção de erro 500 ao clonar grupos de permissão",
+        descricao:
+          "Corrigido o registro de auditoria ao copiar grupos de acesso (que excedia o limite de caracteres da coluna de ação no banco após criar o grupo), adicionando também proteção automática para evitar erros semelhantes em outros eventos de auditoria e nomes longos de cópia.",
+      },
+      {
         categoria: "correcao",
         modulo: "Cockpit",
         titulo: "Precedência das datas realizadas sobre as previstas nas barras do cronograma",

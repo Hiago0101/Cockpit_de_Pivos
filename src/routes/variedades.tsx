@@ -69,7 +69,7 @@ export const Route = createFileRoute("/variedades")({
 });
 
 function VariedadesPage() {
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [variedades, setVariedades] = useState<Variedade[]>([]);
   const [crops, setCrops] = useState<Crop[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -324,7 +324,7 @@ function VariedadesPage() {
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
 
-          {canCreate("variedades") && (
+          {canSync("variedades") && (
             <Button
               variant="outline"
               size="sm"

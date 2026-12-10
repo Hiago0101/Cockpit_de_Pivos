@@ -65,7 +65,7 @@ export const Route = createFileRoute("/safras")({
 });
 
 function SafrasPage() {
-  const { canCreate, canEdit, canDelete } = usePermissions();
+  const { canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -357,7 +357,7 @@ function SafrasPage() {
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
 
-          {canCreate("safras") && (
+          {canSync("safras") && (
             <Button
               variant="outline"
               size="sm"

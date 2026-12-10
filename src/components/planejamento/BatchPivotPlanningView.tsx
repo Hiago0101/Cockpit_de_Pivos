@@ -89,7 +89,7 @@ import {
 } from "@/lib/vigencia";
 
 export function BatchPivotPlanningView() {
-  const { isAdmin, canCreate, canEdit, canDelete } = usePermissions();
+  const { isAdmin, canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [myPlanningPerms, setMyPlanningPerms] = useState<EffectivePlanningPermissions | null>(null);
   const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
 
@@ -1130,7 +1130,7 @@ export function BatchPivotPlanningView() {
               )}
             </Button>
           )}
-          {canCreate("planejamento") && (
+          {canSync("planejamento") && (
             <Button
               variant="outline"
               size="sm"
