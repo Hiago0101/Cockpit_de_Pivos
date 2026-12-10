@@ -1477,13 +1477,32 @@ export function PivotPlanningGantt({
           return tieBreak();
         });
 
+        const isEventVisibleInWindow = (evt: PlanCalendarEvent): boolean => {
+          const sStr = (evt.data_plantio || evt.data_plantio_real || "").slice(0, 10);
+          if (!sStr) return false;
+          const sDate = new Date(sStr + "T00:00:00");
+          if (isNaN(sDate.getTime())) return false;
+          const eStr = (evt.data_colheita_prevista || evt.data_colheita_real || sStr).slice(0, 10);
+          const parsedE = eStr ? new Date(eStr + "T00:00:00") : sDate;
+          const eDate = isNaN(parsedE.getTime()) ? sDate : parsedE;
+          return eDate >= windowStart && sDate <= windowEnd;
+        };
+
         let laneOffset = 0;
         for (const [divKey, divEvents] of sortedDivisions) {
+          // Aloca faixas visuais apenas para planejamentos visíveis no período filtrado
+          // (evita que sobreposições ou divisões de anos anteriores reservem linhas vazias)
+          const visibleDivEvents = divEvents.filter(isEventVisibleInWindow);
+          if (visibleDivEvents.length === 0) {
+            continue;
+          }
+
           const divLaneEnds: Date[] = [];
           const localLaneByEvent = new Map<string, number>();
-          for (const evt of divEvents) {
+          for (const evt of visibleDivEvents) {
             const sDate = new Date(getStart(evt) + "T00:00:00");
-            const eDate = new Date(getEnd(evt) + "T00:00:00");
+            const rawEnd = new Date(getEnd(evt) + "T00:00:00");
+            const eDate = isNaN(rawEnd.getTime()) ? sDate : rawEnd;
 
             let assigned = -1;
             for (let l = 0; l < divLaneEnds.length; l++) {
@@ -1509,7 +1528,7 @@ export function PivotPlanningGantt({
           const laneRemap = new Map<number, number>();
           if (divLanes > 1 && (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva")) {
             const eventsByLocalLane: PlanCalendarEvent[][] = Array.from({ length: divLanes }, () => []);
-            for (const evt of divEvents) {
+            for (const evt of visibleDivEvents) {
               const l = localLaneByEvent.get(evt.id) ?? 0;
               eventsByLocalLane[l]?.push(evt);
             }
@@ -1524,7 +1543,7 @@ export function PivotPlanningGantt({
             laneIndices.forEach((oldIdx, newIdx) => laneRemap.set(oldIdx, newIdx));
           }
 
-          for (const evt of divEvents) {
+          for (const evt of visibleDivEvents) {
             const oldLocal = localLaneByEvent.get(evt.id) ?? 0;
             const finalLocal = laneRemap.has(oldLocal) ? laneRemap.get(oldLocal)! : oldLocal;
             eventLanesMap.set(evt.id, laneOffset + finalLocal);
@@ -1569,11 +1588,24 @@ export function PivotPlanningGantt({
         }
         unitTotalLanesMap.set(unit.id, Math.max(1, laneOffset));
       } else {
+        const isEventVisibleInWindow = (evt: PlanCalendarEvent): boolean => {
+          const sStr = (evt.data_plantio || evt.data_plantio_real || "").slice(0, 10);
+          if (!sStr) return false;
+          const sDate = new Date(sStr + "T00:00:00");
+          if (isNaN(sDate.getTime())) return false;
+          const eStr = (evt.data_colheita_prevista || evt.data_colheita_real || sStr).slice(0, 10);
+          const parsedE = eStr ? new Date(eStr + "T00:00:00") : sDate;
+          const eDate = isNaN(parsedE.getTime()) ? sDate : parsedE;
+          return eDate >= windowStart && sDate <= windowEnd;
+        };
+
+        const visibleCombinedEvents = combinedEvents.filter(isEventVisibleInWindow);
         const laneEndDates: Date[] = [];
         const localLaneByEvent = new Map<string, number>();
-        for (const evt of combinedEvents) {
+        for (const evt of visibleCombinedEvents) {
           const sDate = new Date(getStart(evt) + "T00:00:00");
-          const eDate = new Date(getEnd(evt) + "T00:00:00");
+          const rawEnd = new Date(getEnd(evt) + "T00:00:00");
+          const eDate = isNaN(rawEnd.getTime()) ? sDate : rawEnd;
 
           let assigned = -1;
           for (let l = 0; l < laneEndDates.length; l++) {
@@ -1596,7 +1628,7 @@ export function PivotPlanningGantt({
         const laneRemap = new Map<number, number>();
         if (totalLogicalLanes > 1 && (sortBy === "plantio_efetivo" || sortBy === "colheita_efetiva")) {
           const eventsByLocalLane: PlanCalendarEvent[][] = Array.from({ length: totalLogicalLanes }, () => []);
-          for (const evt of combinedEvents) {
+          for (const evt of visibleCombinedEvents) {
             const l = localLaneByEvent.get(evt.id) ?? 0;
             eventsByLocalLane[l]?.push(evt);
           }
@@ -1610,14 +1642,14 @@ export function PivotPlanningGantt({
           });
           laneIndices.forEach((oldIdx, newIdx) => laneRemap.set(oldIdx, newIdx));
         }
-        for (const evt of combinedEvents) {
+        for (const evt of visibleCombinedEvents) {
           const oldLocal = localLaneByEvent.get(evt.id) ?? 0;
           eventLanesMap.set(evt.id, laneRemap.has(oldLocal) ? laneRemap.get(oldLocal)! : oldLocal);
         }
         unitTotalLanesMap.set(unit.id, totalLogicalLanes);
 
         // Sweep-line (interval merge) para modo Talhão Lógico
-        if (combinedEvents.length > 1) {
+        if (visibleCombinedEvents.length > 0 && combinedEvents.length > 1) {
           let maxEndEvt = combinedEvents[0]!;
           let maxEndStr = getEnd(maxEndEvt);
 
@@ -1843,9 +1875,18 @@ export function PivotPlanningGantt({
   };
 
   // Utilitário para posicionamento percentual no Gantt
-  const calculateBarPosition = (startDateStr: string, endDateStr: string, minWidthPercent = 0.5) => {
-    const start = new Date(startDateStr + "T00:00:00");
-    const end = new Date(endDateStr + "T00:00:00");
+  const calculateBarPosition = (
+    startDateStr: string | null | undefined,
+    endDateStr: string | null | undefined,
+    minWidthPercent = 0.5
+  ) => {
+    if (!startDateStr) return null;
+    const start = new Date(startDateStr.slice(0, 10) + "T00:00:00");
+    if (isNaN(start.getTime())) return null;
+
+    const parsedEnd = endDateStr ? new Date(endDateStr.slice(0, 10) + "T00:00:00") : null;
+    const hasValidEnd = Boolean(parsedEnd && !isNaN(parsedEnd.getTime()));
+    const end = hasValidEnd ? parsedEnd! : start;
 
     if (end < windowStart || start > windowEnd) {
       return null;
@@ -1858,20 +1899,26 @@ export function PivotPlanningGantt({
       0,
       Math.round((effectiveStart.getTime() - windowStart.getTime()) / (1000 * 60 * 60 * 24))
     );
-    const durationDays = Math.max(
-      1,
-      Math.round((effectiveEnd.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24))
-    );
+    const durationDays = hasValidEnd
+      ? Math.max(
+          1,
+          Math.round((effectiveEnd.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24))
+        )
+      : Math.max(15, Math.round(totalWindowDays * 0.04));
 
     const leftPercent = (daysFromStart / totalWindowDays) * 100;
     const widthPercent = (durationDays / totalWindowDays) * 100;
+    const computedActualDays = hasValidEnd
+      ? Math.max(0, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)))
+      : null;
 
     return {
       left: `${Math.max(0, leftPercent)}%`,
       width: `${Math.max(minWidthPercent, Math.min(100 - leftPercent, widthPercent))}%`,
       leftPercent,
       widthPercent,
-      actualDays: Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)),
+      actualDays: computedActualDays,
+      hasValidEnd,
     };
   };
 
@@ -2586,7 +2633,9 @@ export function PivotPlanningGantt({
 
                                   {/* BARRAS DE CULTIVO PLANEJADO / REALIZADO (INCLUINDO HERANÇA DE CICLO DO PIVÔ PAI) */}
                                   {unitEvents.map((evt) => {
-                                    const pos = calculateBarPosition(evt.data_plantio, evt.data_colheita_prevista, 0.8);
+                                    const barStartDate = evt.data_plantio || evt.data_plantio_real || "";
+                                    const barEndDate = evt.data_colheita_prevista || evt.data_colheita_real || "";
+                                    const pos = calculateBarPosition(barStartDate, barEndDate, 0.8);
                                     if (!pos) return null;
 
                                     const isInherited = Boolean(evt.is_inherited_from_pivo);
@@ -2728,7 +2777,7 @@ export function PivotPlanningGantt({
                                                       </span>
                                                     )}
                                                   <span className="text-[9.5px] text-muted-foreground font-semibold shrink-0">
-                                                    {pos.actualDays}d
+                                                    {pos.actualDays !== null ? `${pos.actualDays}d` : "Sem prev."}
                                                   </span>
                                                 </div>
                                               </div>
@@ -2793,7 +2842,7 @@ export function PivotPlanningGantt({
                                                   </div>
                                                   {!isInherited && (
                                                     <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
-                                                      {pos.actualDays}d
+                                                      {pos.actualDays !== null ? `${pos.actualDays}d` : "Sem prev."}
                                                     </span>
                                                   )}
                                                 </div>
@@ -2879,7 +2928,7 @@ export function PivotPlanningGantt({
                                                 <div className="rounded-md bg-muted/40 px-2 py-1">
                                                   <span className="text-[9.5px] text-muted-foreground block">Duração</span>
                                                   <span className="font-bold text-foreground">
-                                                    {pos.actualDays} dias
+                                                    {pos.actualDays !== null ? `${pos.actualDays} dias` : "Sem previsão"}
                                                   </span>
                                                 </div>
                                               </div>
@@ -2888,7 +2937,10 @@ export function PivotPlanningGantt({
                                                 <div className="flex items-center justify-between text-muted-foreground">
                                                   <span>Previsto:</span>
                                                   <span className="font-semibold text-foreground">
-                                                    {isoToBR(evt.data_plantio)} → {isoToBR(evt.data_colheita_prevista)}
+                                                    {evt.data_plantio ? isoToBR(evt.data_plantio) : "—"} →{" "}
+                                                    {evt.data_colheita_prevista
+                                                      ? isoToBR(evt.data_colheita_prevista)
+                                                      : "Sem previsão"}
                                                   </span>
                                                 </div>
                                                 {(hasRealPlantio || hasRealColheita) && (

@@ -1022,11 +1022,22 @@ def executar_importacao_itens(
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
         elif entidade == "planejamento":
+            from datetime import date as _date, timedelta as _timedelta
+            from apps.core.models import ParametroSistema
             from apps.operations.models import PlanoOperacional, Safra, Ciclo, Cultura, Variedade, Parceiro
             from apps.pivots.models import Fazenda, Talhao, PivoTalhao, Pivo
 
             fazenda_padrao = Fazenda.objects.first()
             pivos_talhao_tocados = set()
+            dias_ciclo_padrao = 120
+            try:
+                param_ciclo = ParametroSistema.objects.filter(chave="dias_ciclo_colheita_padrao").first()
+                if param_ciclo and param_ciclo.valor:
+                    parsed_dias = int(round(float(str(param_ciclo.valor).strip().replace(",", "."))))
+                    if parsed_dias > 0:
+                        dias_ciclo_padrao = parsed_dias
+            except Exception:
+                pass
 
             for item in itens:
                 id_ext = str(item.get("id_externo") or "").strip()
@@ -1364,6 +1375,36 @@ def executar_importacao_itens(
                         else:
                             total_ignorados += 1
                     else:
+                        # Se a API não enviou data de colheita prevista na inclusão, calcula automaticamente
+                        # usando: data_colheita_real -> data_plantio + dias_ciclo (Variedade -> Cultura -> Parâmetro -> 120d)
+                        d_fim_create = d_fim
+                        if not d_fim_create:
+                            if d_fim_real:
+                                d_fim_create = d_fim_real
+                            elif d_ini:
+                                try:
+                                    dias_efetivos = (
+                                        (variedade.dias_ciclo if (variedade and variedade.dias_ciclo and variedade.dias_ciclo > 0) else None)
+                                        or (cultura.dias_ciclo if (cultura and cultura.dias_ciclo and cultura.dias_ciclo > 0) else None)
+                                        or dias_ciclo_padrao
+                                    )
+                                    d_ini_obj = _date.fromisoformat(str(d_ini)[:10])
+                                    d_fim_create = (d_ini_obj + _timedelta(days=int(dias_efetivos))).isoformat()
+                                except Exception:
+                                    d_fim_create = None
+
+                        status_create = status_plano
+                        if not status_create and not has_status_rule and d_fim_create:
+                            hoje_iso = timezone.localdate().isoformat()
+                            ref_ini = d_ini_real or d_ini
+                            ref_fim = d_fim_real or d_fim_create
+                            if ref_fim and ref_fim < hoje_iso:
+                                status_create = "COLHIDO"
+                            elif ref_ini and ref_ini <= hoje_iso:
+                                status_create = "FINALIZADO"
+                            else:
+                                status_create = "PLANEJADO"
+
                         obj = PlanoOperacional.objects.create(
                             id_externo=id_ext,
                             codigo_talhao_externo=(pivo_talhao_cod or talhao_fisico_cod)[:80],
@@ -1377,11 +1418,11 @@ def executar_importacao_itens(
                             variedade=variedade,
                             parceiro=parceiro,
                             data_plantio=d_ini,
-                            data_colheita_prevista=d_fim,
+                            data_colheita_prevista=d_fim_create,
                             data_plantio_real=d_ini_real,
                             data_colheita_real=d_fim_real,
                             area_planejada_ha=area_ha,
-                            status=status_plano or "PLANEJADO",
+                            status=status_create or "PLANEJADO",
                             observacoes=obs,
                             permite_sobreposicao=True,
                             justificativa_sobreposicao="Importado via Integração API / PIMS",
