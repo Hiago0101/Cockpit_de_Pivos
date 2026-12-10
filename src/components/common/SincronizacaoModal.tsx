@@ -293,8 +293,10 @@ export function SincronizacaoModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={`${
-          syncMode === "merge" ? "max-w-5xl" : "max-w-4xl"
-        } w-[95vw] rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-card flex flex-col max-h-[88vh]`}
+          syncMode === "merge"
+            ? "max-w-[96vw] sm:max-w-[96vw] xl:max-w-[1520px] w-[96vw] h-[92vh] max-h-[92vh]"
+            : "max-w-5xl sm:max-w-5xl w-[95vw] max-h-[90vh]"
+        } rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-card flex flex-col`}
       >
         <DialogHeader className="p-4 sm:p-5 border-b border-border/80 bg-muted/20 shrink-0 space-y-3">
           <div className="flex items-center justify-between gap-3">
