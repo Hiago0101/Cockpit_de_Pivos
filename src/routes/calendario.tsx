@@ -4,10 +4,10 @@ import { PlanningCalendar } from "@/components/planejamento/PlanningCalendar";
 export const Route = createFileRoute("/calendario")({
   head: () => ({
     meta: [
-      { title: "Calendário Operacional — Cockpit de Pivôs" },
-      { name: "description", content: "Cronograma temporal integrado de plantio e colheita dos pivôs e safras." },
-      { property: "og:title", content: "Calendário Operacional — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cronograma temporal integrado de plantio e colheita dos pivôs e safras." },
+      { title: "Calendário Operacional — Cockpit Agrícola" },
+      { name: "description", content: "Cronograma temporal integrado de plantio e colheita dos talhões e safras." },
+      { property: "og:title", content: "Calendário Operacional — Cockpit Agrícola" },
+      { property: "og:description", content: "Cronograma temporal integrado de plantio e colheita dos talhões e safras." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

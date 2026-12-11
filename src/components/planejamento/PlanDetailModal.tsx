@@ -95,7 +95,7 @@ export function PlanDetailModal({
   const talhaoCodigo = plan.pivo_talhao_codigo || plan.talhao_codigo;
   const talhaoDescricao = plan.pivo_talhao_nome || plan.talhao_nome;
   const talhaoDisplay =
-    talhaoCodigo || talhaoDescricao || (plan.pivo_codigo ? `Pivô ${plan.pivo_codigo}` : "—");
+    talhaoCodigo || talhaoDescricao || (plan.pivo_codigo ? `Talhão ${plan.pivo_codigo}` : "—");
 
   // Cálculo de progresso de ciclo em dias
   const plantDate = new Date(plan.data_plantio);
@@ -223,7 +223,7 @@ export function PlanDetailModal({
             <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                  Variedades neste Pivô ({relatedPlans.length})
+                  Variedades neste Talhão ({relatedPlans.length})
                 </span>
                 <span className="text-xs font-bold text-foreground">
                   Total: {consolidatedAreaHa.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ha

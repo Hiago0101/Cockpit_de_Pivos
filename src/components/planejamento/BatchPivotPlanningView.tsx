@@ -82,6 +82,8 @@ import {
   History,
   ShieldCheck,
   Lock,
+  Droplets,
+  Sun,
 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -472,8 +474,9 @@ export function BatchPivotPlanningView() {
   const plansByField = useMemo(() => {
     const map = new Map<string, CropPlan[]>();
     const normalizePivotNum = (code: string) => {
-      const m = (code || "").toUpperCase().match(/(?:PIVO|PV|P)\s*[-_]?\s*0*(\d+)/);
-      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : (code || "").trim().toUpperCase();
+      const clean = (code || "").trim().toUpperCase();
+      const m = clean.match(/^(?:PIVO|PIVÔ|PV|P)\s*[-_]?\s*0*([1-9]\d*)$/);
+      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : clean;
     };
 
     filteredPlans.forEach((p) => {
@@ -507,8 +510,9 @@ export function BatchPivotPlanningView() {
   const rawSafraPlansByField = useMemo(() => {
     const map = new Map<string, CropPlan[]>();
     const normalizePivotNum = (code: string) => {
-      const m = (code || "").toUpperCase().match(/(?:PIVO|PV|P)\s*[-_]?\s*0*(\d+)/);
-      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : (code || "").trim().toUpperCase();
+      const clean = (code || "").trim().toUpperCase();
+      const m = clean.match(/^(?:PIVO|PIVÔ|PV|P)\s*[-_]?\s*0*([1-9]\d*)$/);
+      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : clean;
     };
 
     plans.forEach((p) => {
@@ -542,8 +546,9 @@ export function BatchPivotPlanningView() {
   const lastPreviousPlanByField = useMemo(() => {
     const map = new Map<string, CropPlan>();
     const normalizePivotNum = (code: string) => {
-      const m = (code || "").toUpperCase().match(/(?:PIVO|PV|P)\s*[-_]?\s*0*(\d+)/);
-      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : (code || "").trim().toUpperCase();
+      const clean = (code || "").trim().toUpperCase();
+      const m = clean.match(/^(?:PIVO|PIVÔ|PV|P)\s*[-_]?\s*0*([1-9]\d*)$/);
+      return m?.[1] ? `PIVO ${parseInt(m[1], 10)}` : clean;
     };
 
     allHistoricalPlans.forEach((p) => {
@@ -812,7 +817,7 @@ export function BatchPivotPlanningView() {
           data_colheita_prevista: formDataColheita,
           status: formStatus,
           permite_sobreposicao: true,
-          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do pivô",
+          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do talhão",
         });
         toast.success("Linha de planejamento atualizada com sucesso!");
       } else {
@@ -835,17 +840,17 @@ export function BatchPivotPlanningView() {
           data_colheita_prevista: formDataColheita,
           status: formStatus,
           permite_sobreposicao: true,
-          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do pivô",
+          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do talhão",
         });
 
-        toast.success(`Cultura adicionada com sucesso ao pivô ${field.codigo}!`);
+        toast.success(`Cultura adicionada com sucesso ao talhão ${field.codigo}!`);
       }
 
       setActiveAddingFieldId(null);
       setEditingPlan(null);
       loadPlanningData(true);
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar cultura no pivô.");
+      toast.error(err?.message || "Erro ao salvar cultura no talhão.");
     } finally {
       setFormSubmitting(false);
     }
@@ -1077,14 +1082,14 @@ export function BatchPivotPlanningView() {
           data_colheita_prevista: d.dataColheita,
           status: d.status || "PLANEJADO",
           permite_sobreposicao: true,
-          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do pivô",
+          justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do talhão",
         });
 
         // Marca esta linha como já salva para nunca ser duplicada caso uma linha seguinte dê erro
         savedTempIds.add(d.tempId);
       }
 
-      toast.success(`${savedTempIds.size} cultura(s) adicionada(s) com sucesso ao pivô ${field.codigo}!`);
+      toast.success(`${savedTempIds.size} cultura(s) adicionada(s) com sucesso ao talhão ${field.codigo}!`);
       handleClearDraftsForField(field.id);
       loadPlanningData(true);
     } catch (err: any) {
@@ -1100,7 +1105,7 @@ export function BatchPivotPlanningView() {
         });
         loadPlanningData(true);
       }
-      toast.error(err?.message || "Erro ao salvar culturas no pivô.");
+      toast.error(err?.message || "Erro ao salvar culturas no talhão.");
     } finally {
       setFormSubmitting(false);
     }
@@ -1161,11 +1166,11 @@ export function BatchPivotPlanningView() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Planejamento por Pivô Físico
+                Planejamento por Talhão Físico
               </h1>
             </div>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Cadastre culturas diretamente em linha por pivô físico. Edite o shape de cada cultura no mapa com rapidez.
+              Cadastre culturas diretamente em linha por talhão físico. Edite o shape de cada cultura no mapa com rapidez.
             </p>
           </div>
         </div>
@@ -1220,7 +1225,7 @@ export function BatchPivotPlanningView() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <Input
               type="text"
-              placeholder="Pesquisar pivô por código ou nome..."
+              placeholder="Pesquisar talhão por código ou nome..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9 h-9 text-xs bg-background border-border/80 w-full shadow-xs"
@@ -1323,7 +1328,7 @@ export function BatchPivotPlanningView() {
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                Pivôs Físicos
+                Talhões Físicos
               </p>
               <h3 className="text-xl font-bold text-foreground mt-0.5">
                 {filteredFields.length}
@@ -1342,7 +1347,7 @@ export function BatchPivotPlanningView() {
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                Pivôs com Culturas
+                Talhões com Culturas
               </p>
               <h3 className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                 {fieldsWithPlanCount} / {filteredFields.length}
@@ -1398,7 +1403,7 @@ export function BatchPivotPlanningView() {
         </Card>
       </div>
 
-      {/* Lista de Pivôs Físicos com Cadastro em Linha de Culturas */}
+      {/* Lista de Talhões Físicos com Cadastro em Linha de Culturas */}
       <div className="space-y-4">
         {safraFilters.length === 0 ? (
           <div className="p-12 text-center rounded-2xl border-2 border-dashed border-primary/20 bg-primary/5 flex flex-col items-center justify-center max-w-xl mx-auto my-6 space-y-3">
@@ -1410,7 +1415,7 @@ export function BatchPivotPlanningView() {
                 Selecione uma Safra para Planejar
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-sm">
-                Selecione a safra desejada no filtro superior para carregar os pivôs físicos e gerenciar os planejamentos agrícolas.
+                Selecione a safra desejada no filtro superior para carregar os talhões físicos e gerenciar os planejamentos agrícolas.
               </p>
             </div>
             {seasons.length > 0 && (
@@ -1433,16 +1438,16 @@ export function BatchPivotPlanningView() {
         ) : isLoading ? (
           <div className="p-12 text-center text-muted-foreground flex flex-col items-center justify-center gap-2">
             <RefreshCw className="size-6 animate-spin text-primary" />
-            <p className="text-xs">Carregando pivôs físicos e planejamentos...</p>
+            <p className="text-xs">Carregando talhões físicos e planejamentos...</p>
           </div>
         ) : filteredFields.length === 0 ? (
           <div className="p-10 text-center rounded-xl border border-dashed border-border bg-card/40">
             <Layers className="size-8 mx-auto text-muted-foreground/60 mb-2" />
             <h3 className="text-sm font-semibold text-foreground">
-              Nenhum pivô físico encontrado
+              Nenhum talhão físico encontrado
             </h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
-              Nenhum pivô corresponde aos filtros selecionados. Altere ou limpe os filtros selecionados para visualizar os pivôs.
+              Nenhum talhão corresponde aos filtros selecionados. Altere ou limpe os filtros selecionados para visualizar os talhões.
             </p>
           </div>
         ) : (
@@ -1491,6 +1496,29 @@ export function BatchPivotPlanningView() {
                           <Badge variant="outline" className="text-[10px] py-0 bg-background">
                             <Building2 className="size-2.5 mr-1 text-muted-foreground" />
                             {farmObj.nome}
+                          </Badge>
+                        )}
+                        {field.condicao_irrigacao === "IRRIGADO" && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] py-0 font-semibold gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                          >
+                            <Droplets className="size-2.5" />
+                            Irrigado
+                            {field.tipo_irrigacao === "PIVO"
+                              ? " · Pivô"
+                              : field.tipo_irrigacao === "GOTEJAMENTO"
+                              ? " · Gotejamento"
+                              : ""}
+                          </Badge>
+                        )}
+                        {field.condicao_irrigacao === "SEQUEIRO" && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] py-0 font-semibold gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                          >
+                            <Sun className="size-2.5" />
+                            Sequeiro
                           </Badge>
                         )}
                         {(field.data_inicio_vigencia || field.data_fim_vigencia) && (() => {
@@ -2493,7 +2521,7 @@ export function BatchPivotPlanningView() {
                         <div className="p-3.5 rounded-xl border border-dashed border-border/80 bg-muted/20 flex items-center gap-2 text-xs text-muted-foreground">
                           <Info className="size-4 text-muted-foreground/60 shrink-0" />
                           <span>
-                            Nenhuma cultura cadastrada neste pivô ainda. Clique em <strong>+ Adicionar Cultura</strong> para planejar.
+                            Nenhuma cultura cadastrada neste talhão ainda. Clique em <strong>+ Adicionar Cultura</strong> para planejar.
                           </span>
                         </div>
                       );
@@ -2636,7 +2664,7 @@ export function BatchPivotPlanningView() {
                                           : "text-amber-600 dark:text-amber-400"
                                         }`}
                                     >
-                                      ({cyclePct}% do pivô)
+                                      ({cyclePct}% do talhão)
                                     </span>
                                   )}
                                 </div>
@@ -2748,7 +2776,7 @@ export function BatchPivotPlanningView() {
                                           {planArea.toFixed(2)} ha
                                         </div>
                                         <div className="text-[10px] text-muted-foreground">
-                                          {percentOfPivot}% do pivô
+                                          {percentOfPivot}% do talhão
                                         </div>
                                       </div>
                                     </div>
@@ -2826,7 +2854,7 @@ export function BatchPivotPlanningView() {
                                             className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                             title={
                                               canDeletePlanInStatus(plan.status)
-                                                ? "Remover cultura do pivô"
+                                                ? "Remover cultura do talhão"
                                                 : `Sem permissão para excluir planejamentos com status "${statusOptions.find((s) => s.id === plan.status)?.label || plan.status}"`
                                             }
                                           >
@@ -2912,13 +2940,13 @@ export function BatchPivotPlanningView() {
               <Trash2 className="size-5" />
             </div>
             <AlertDialogTitle className="text-lg font-bold">
-              Remover Cultura do Pivô
+              Remover Cultura do Talhão
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
               Tem certeza que deseja remover o planejamento da cultura{" "}
               <strong className="text-foreground">{planToDelete?.cultura_nome || "selecionada"}</strong>
               {planToDelete?.area_planejada_ha ? ` (${Number(planToDelete.area_planejada_ha).toFixed(2)} ha)` : ""}?
-              Essa ação removerá a alocação do pivô e limpará o sub-talhão associado se não estiver em uso.
+              Essa ação removerá a alocação do talhão e limpará o sub-talhão associado se não estiver em uso.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:gap-0">
@@ -2956,7 +2984,7 @@ export function BatchPivotPlanningView() {
         descricao="Consulte e selecione os planejamentos agrícolas retornados pela API externa para importar no sistema."
         colunas={[
           {
-            header: "Pivô / Talhão",
+            header: "Talhão",
             accessor: (it: any) => (
               <div>
                 <span className="font-semibold text-foreground">

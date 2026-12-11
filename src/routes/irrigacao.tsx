@@ -26,9 +26,9 @@ import {
 export const Route = createFileRoute("/irrigacao")({
   head: () => ({
     meta: [
-      { title: "Irrigação — Cockpit de Pivôs" },
+      { title: "Irrigação — Cockpit Agrícola" },
       { name: "description", content: "Cadastro de pivôs, apontamentos de lâmina e histórico operacional de irrigação." },
-      { property: "og:title", content: "Irrigação — Cockpit de Pivôs" },
+      { property: "og:title", content: "Irrigação — Cockpit Agrícola" },
       { property: "og:description", content: "Cadastro de pivôs, apontamentos de lâmina e histórico operacional de irrigação." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

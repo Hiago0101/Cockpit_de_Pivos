@@ -89,13 +89,13 @@ import {
 export const Route = createFileRoute("/pivos-talhao")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Talhões — Cockpit de Pivôs" },
+      { title: "Cadastro de Talhões — Cockpit Agrícola" },
       {
         name: "description",
         content:
           "Cadastro, edição e manutenção de talhões (subdivisões agronômicas) vinculados às fazendas e talhões físicos.",
       },
-      { property: "og:title", content: "Cadastro de Talhões — Cockpit de Pivôs" },
+      { property: "og:title", content: "Cadastro de Talhões — Cockpit Agrícola" },
       {
         property: "og:description",
         content:
@@ -339,7 +339,7 @@ function PivosTalhaoPage() {
       setVariedades(variedadesData);
       setCiclos(ciclosData);
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível carregar os dados de pivôs talhão.");
+      toast.error(err?.message || "Não foi possível carregar os dados de talhões.");
     } finally {
       setIsLoading(false);
     }
@@ -1590,7 +1590,7 @@ function PivosTalhaoPage() {
                 </Label>
                 <Input
                   id="descricao"
-                  placeholder="Ex: PIVÔ 1A, SETOR NORTE"
+                  placeholder="Ex: T1-A, P1A, SETOR NORTE"
                   value={formDescricao}
                   onChange={(e) => setFormDescricao(e.target.value)}
                   required
@@ -2063,7 +2063,7 @@ function PivosTalhaoPage() {
                 <div className="col-span-2 space-y-2 border-t border-border/40 pt-2.5">
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                     <Grid3x3 className="size-3.5 text-primary" />
-                    Talhão Físico (Pivô) Associado
+                    Talhão Físico Associado
                   </span>
                   {viewingItem.pivo_fisico_nome || viewingItem.pivo_fisico ? (
                     <div className="flex items-center justify-between p-2.5 rounded-lg border border-primary/20 bg-primary/5">

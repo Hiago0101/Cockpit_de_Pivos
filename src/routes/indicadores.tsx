@@ -4,10 +4,10 @@ import { PlanningIndicators } from "@/components/planejamento/PlanningIndicators
 export const Route = createFileRoute("/indicadores")({
   head: () => ({
     meta: [
-      { title: "Indicadores Agrícolas — Cockpit de Pivôs" },
-      { name: "description", content: "Indicadores analíticos de planejamento de safras e produtividade dos pivôs." },
-      { property: "og:title", content: "Indicadores Agrícolas — Cockpit de Pivôs" },
-      { property: "og:description", content: "Indicadores analíticos de planejamento de safras e produtividade dos pivôs." },
+      { title: "Indicadores Agrícolas — Cockpit Agrícola" },
+      { name: "description", content: "Indicadores analíticos de planejamento de safras e produtividade dos talhões." },
+      { property: "og:title", content: "Indicadores Agrícolas — Cockpit Agrícola" },
+      { property: "og:description", content: "Indicadores analíticos de planejamento de safras e produtividade dos talhões." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

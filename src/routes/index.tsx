@@ -24,10 +24,10 @@ import { api } from "@/services/api";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Cockpit — Cockpit de Pivôs" },
-      { name: "description", content: "Visão consolidada do planejamento agrícola, telemetria e operação irrigada de pivôs centrais." },
-      { property: "og:title", content: "Cockpit — Cockpit de Pivôs" },
-      { property: "og:description", content: "Visão consolidada do planejamento agrícola, telemetria e operação irrigada de pivôs centrais." },
+      { title: "Cockpit — Cockpit Agrícola" },
+      { name: "description", content: "Visão consolidada do planejamento agrícola, cronograma de talhões irrigados e sequeiro, mapa georreferenciado e indicadores." },
+      { property: "og:title", content: "Cockpit — Cockpit Agrícola" },
+      { property: "og:description", content: "Visão consolidada do planejamento agrícola, cronograma de talhões irrigados e sequeiro, mapa georreferenciado e indicadores." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -95,7 +95,7 @@ function CockpitPage() {
               Cockpit Operacional
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Acompanhe o cronograma dinâmico de plantio dos pivôs, mapa territorial georreferenciado e indicadores consolidados.
+              Acompanhe o cronograma dinâmico de plantio dos talhões, mapa territorial georreferenciado e indicadores consolidados.
             </p>
           </div>
         </div>

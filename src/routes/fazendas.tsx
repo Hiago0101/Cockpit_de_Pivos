@@ -53,9 +53,9 @@ import { usePermissions } from "@/hooks/usePermissions";
 export const Route = createFileRoute("/fazendas")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Fazendas — Cockpit de Pivôs" },
+      { title: "Cadastro de Fazendas — Cockpit Agrícola" },
       { name: "description", content: "Cadastro, edição e manutenção de fazendas." },
-      { property: "og:title", content: "Cadastro de Fazendas — Cockpit de Pivôs" },
+      { property: "og:title", content: "Cadastro de Fazendas — Cockpit Agrícola" },
       { property: "og:description", content: "Cadastro, edição e manutenção de fazendas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

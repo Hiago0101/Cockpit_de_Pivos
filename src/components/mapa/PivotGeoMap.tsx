@@ -3,7 +3,10 @@ import L from "leaflet";
 import { Link } from "@tanstack/react-router";
 import { api, type CropPlan, type PivotTalhao, type Field, type Crop, type Partner } from "@/services/api";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
-import { matchesIrrigationFilter } from "@/components/common/IrrigationFilterSelect";
+import {
+  IrrigationFilterSelect,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
 import {
   HierarchicalFieldFilterSelect,
   type HierarchicalFieldGroup,
@@ -223,6 +226,7 @@ export function PivotGeoMap({
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
+  const [selectedIrrigations, setSelectedIrrigations] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
   // No Mapa, o padrão é sempre "logico" para exibir as divisões reais (KML cortado) no território
   const [viewMode, setViewMode] = useState<"logico" | "fisico">("logico");
@@ -238,6 +242,7 @@ export function PivotGeoMap({
     if (isFullscreen && externalFilters) {
       setShowUnplanned(externalFilters.showUnplanned);
       setColorMode(externalFilters.colorMode);
+      setSelectedIrrigations(externalFilters.irrigationFilters || []);
     }
   }, [isFullscreen, externalFilters]);
 
@@ -600,10 +605,10 @@ export function PivotGeoMap({
   const registeredPivotMatch = useMemo(() => {
     if (!selectedPivo) return null;
     const pt = pivotsTalhao.find((p) => p.id === selectedPivo.id_talhao);
-    if (pt) return { tipo: "Pivô Talhão", codigo: pt.codigo, kml_nome: pt.kml_nome, item: pt };
+    if (pt) return { tipo: "Talhão", codigo: pt.codigo, kml_nome: pt.kml_nome, item: pt };
 
     const f = fields.find((item) => item.id === selectedPivo.id_talhao);
-    if (f) return { tipo: "Pivô Físico", codigo: f.codigo, kml_nome: f.kml_nome, item: f };
+    if (f) return { tipo: "Talhão Físico", codigo: f.codigo, kml_nome: f.kml_nome, item: f };
 
     return null;
   }, [selectedPivo, pivotsTalhao, fields]);
@@ -836,7 +841,7 @@ export function PivotGeoMap({
       return `
         <div style="font-family: inherit; line-height: 1.35; padding: 2px;">
           <div style="font-weight: 700; font-size: 13px; color: #38bdf8;">
-            Pivô ${props.pivo_talhao}${cycleLabel ? ` · ${cycleLabel}` : ""}
+            Talhão ${props.pivo_talhao}${cycleLabel ? ` · ${cycleLabel}` : ""}
           </div>
           <div style="font-size: 11px; opacity: 0.9; margin-top: 2px;">
             ${farmName} (${props.fazenda_codigo})
@@ -848,7 +853,7 @@ export function PivotGeoMap({
             isMulti
               ? `
             <div style="font-size: 11px; font-weight: 700; color: #38bdf8; margin-top: 5px; display: flex; align-items: center; gap: 4px;">
-              <span>🌱 ${activePlans.length} Culturas no Pivô (Cultivo Simultâneo)</span>
+              <span>🌱 ${activePlans.length} Culturas no Talhão (Cultivo Simultâneo)</span>
             </div>
             <div style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 4px;">
               ${activePlans.map((p) => {
@@ -1109,6 +1114,27 @@ export function PivotGeoMap({
         if (!matchPartner) return false;
       }
 
+      // 4. Filtro de Irrigação (modo autônomo / tela cheia)
+      if (selectedIrrigations.length > 0) {
+        const matchedPt = props.id_talhao
+          ? pivotsTalhao.find((pt) => String(pt.id) === String(props.id_talhao))
+          : undefined;
+        const matchedField =
+          (props.id_talhao
+            ? fields.find((f) => String(f.id) === String(props.id_talhao))
+            : undefined) ||
+          (matchedPt?.pivo_fisico
+            ? fields.find((f) => String(f.id) === String(matchedPt.pivo_fisico))
+            : undefined);
+        const cond = matchedPt?.condicao_irrigacao || matchedField?.condicao_irrigacao || "";
+        const tipo = matchedPt?.condicao_irrigacao
+          ? matchedPt.tipo_irrigacao || ""
+          : matchedField?.tipo_irrigacao || "";
+        if (!matchesIrrigationFilter(selectedIrrigations, cond, tipo)) {
+          return false;
+        }
+      }
+
       return true;
     },
     [
@@ -1118,6 +1144,7 @@ export function PivotGeoMap({
       fields,
       pivotsTalhao,
       selectedFarms,
+      selectedIrrigations,
       selectedFields,
       selectedCrops,
       selectedPartners,
@@ -1905,7 +1932,7 @@ export function PivotGeoMap({
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-lg font-bold tracking-tight text-foreground">
-                    Mapa Territorial dos Pivôs
+                    Mapa Territorial dos Talhões
                   </h2>
                   <Badge
                     variant="outline"
@@ -1957,7 +1984,7 @@ export function PivotGeoMap({
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
-                    title="Consolidar a visualização pelos polígonos dos talhões físicos (pivôs)"
+                    title="Consolidar a visualização pelos polígonos dos talhões físicos"
                   >
                     Talhão Físico
                   </button>
@@ -2001,7 +2028,7 @@ export function PivotGeoMap({
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                 <Input
                   type="text"
-                  placeholder="Buscar pivô (ex: PIVO 1-A)..."
+                  placeholder="Buscar talhão (ex: T1-A, PIVO 1-A)..."
                   value={searchTerm}
                   onChange={(e) => handleSearchPivo(e.target.value)}
                   className="h-8 pl-8 pr-2 text-xs bg-background"
@@ -2014,7 +2041,7 @@ export function PivotGeoMap({
                 size="sm"
                 onClick={handleResetView}
                 className="h-8 text-xs gap-1.5 cursor-pointer"
-                title="Enquadrar todos os pivôs vinculados e limpar filtros"
+                title="Enquadrar todos os talhões vinculados e limpar filtros"
               >
                 <Crosshair className="size-3.5 text-primary" />
                 <span className="hidden sm:inline">Visão Geral</span>
@@ -2046,7 +2073,7 @@ export function PivotGeoMap({
           {/* Linha de Filtros: exibida fora do Cockpit unificado ou quando o Mapa estiver em Tela Cheia */}
           {(!hideFilters || isFullscreen) && (
           <>
-          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
+          <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center">
             <div>
               <SearchableFilterSelect
                 label="Fazendas"
@@ -2066,6 +2093,13 @@ export function PivotGeoMap({
                 groups={hierarchicalFieldGroups}
                 selectedIds={selectedFields}
                 onChange={setSelectedFields}
+              />
+            </div>
+
+            <div>
+              <IrrigationFilterSelect
+                selectedKeys={selectedIrrigations}
+                onChange={setSelectedIrrigations}
               />
             </div>
 
@@ -2102,7 +2136,7 @@ export function PivotGeoMap({
                     ? "border-primary/60 bg-primary/10 text-primary shadow-2xs"
                     : "border-input bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 }`}
-                title="Exibir também pivôs sem planejamento na data visualizada"
+                title="Exibir também talhões sem planejamento na data visualizada"
               >
                 <span className="flex items-center gap-1.5 truncate">
                   {showUnplanned ? <Eye className="size-3.5 shrink-0" /> : <EyeOff className="size-3.5 shrink-0" />}
@@ -2119,7 +2153,7 @@ export function PivotGeoMap({
             </div>
           </div>
 
-          {(selectedFarms.length > 0 || selectedFields.length > 0 || selectedCrops.length > 0 || selectedPartners.length > 0) && (
+          {(selectedFarms.length > 0 || selectedFields.length > 0 || selectedIrrigations.length > 0 || selectedCrops.length > 0 || selectedPartners.length > 0) && (
             <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
               <span>
                 Exibindo <strong>{matchedPivosCount}</strong> de <strong>{totalPivosCount}</strong> talhões ativos na data
@@ -2129,6 +2163,7 @@ export function PivotGeoMap({
                 onClick={() => {
                   setSelectedFarms([]);
                   setSelectedFields([]);
+                  setSelectedIrrigations([]);
                   setSelectedCrops([]);
                   setSelectedPartners([]);
                 }}
@@ -2161,7 +2196,7 @@ export function PivotGeoMap({
           {loadingPlans && (
             <div className="absolute top-4 left-4 z-[500] flex items-center gap-2 bg-card/90 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-border shadow-xs text-xs text-muted-foreground">
               <div className="size-3 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              <span>Carregando pivôs vinculados...</span>
+              <span>Carregando talhões vinculados...</span>
             </div>
           )}
 
@@ -2173,7 +2208,7 @@ export function PivotGeoMap({
                 Nenhum talhão com planejamento ativo encontrado
               </h3>
               <p className="text-xs text-muted-foreground max-w-md mt-1 mb-4">
-                Cadastre planejamentos agrícolas nos pivôs ou selecione outra data na Viagem no Tempo para visualizar os perímetros no mapa.
+                Cadastre planejamentos agrícolas nos talhões ou selecione outra data na Viagem no Tempo para visualizar os perímetros no mapa.
               </p>
               <Button asChild size="sm">
                 <Link to="/planejamento">
@@ -2205,6 +2240,35 @@ export function PivotGeoMap({
                     <p className="text-[11px] text-muted-foreground truncate">
                       {FARM_CONFIG[selectedPivo.fazenda_codigo]?.name || selectedPivo.fazenda_nome}
                     </p>
+                    {(() => {
+                      const mPt = selectedPivo.id_talhao
+                        ? pivotsTalhao.find((pt) => String(pt.id) === String(selectedPivo.id_talhao))
+                        : undefined;
+                      const mFl =
+                        (selectedPivo.id_talhao
+                          ? fields.find((f) => String(f.id) === String(selectedPivo.id_talhao))
+                          : undefined) ||
+                        (mPt?.pivo_fisico
+                          ? fields.find((f) => String(f.id) === String(mPt.pivo_fisico))
+                          : undefined);
+                      const cond = mPt?.condicao_irrigacao || mFl?.condicao_irrigacao || "";
+                      const tipo = mPt?.condicao_irrigacao ? mPt.tipo_irrigacao || "" : mFl?.tipo_irrigacao || "";
+                      if (cond === "IRRIGADO") {
+                        return (
+                          <span className="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0 text-[10px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                            Irrigado{tipo === "PIVO" ? " · Pivô" : tipo === "GOTEJAMENTO" ? " · Gotejamento" : ""}
+                          </span>
+                        );
+                      }
+                      if (cond === "SEQUEIRO") {
+                        return (
+                          <span className="mt-0.5 inline-flex items-center gap-1 rounded px-1.5 py-0 text-[10px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+                            Sequeiro
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
                 <button
@@ -2357,7 +2421,7 @@ export function PivotGeoMap({
                 </div>
               ) : (
                 <div className="mt-2 rounded-lg border border-border/80 bg-muted/30 p-2 text-center text-[11px] text-muted-foreground">
-                  Sem plano ativo neste pivô em {effectiveRefDate.split("-").reverse().join("/")}
+                  Sem plano ativo neste talhão em {effectiveRefDate.split("-").reverse().join("/")}
                 </div>
               )}
               </div>

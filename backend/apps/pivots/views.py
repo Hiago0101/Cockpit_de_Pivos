@@ -375,7 +375,7 @@ class TalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewsets.Mo
             lista_objs = f" ({', '.join(pivos_nomes[:3])})" if pivos_nomes else ""
             return Response(
                 {
-                    "detail": f"Não é possível excluir o talhão '{instance.codigo}' porque existem registros vinculados a ele{lista_objs}. Desvincule ou remova os pivôs associados antes de excluir."
+                    "detail": f"Não é possível excluir o talhão '{instance.codigo}' porque existem registros vinculados a ele{lista_objs}. Desvincule ou remova os registros associados antes de excluir."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -438,14 +438,14 @@ class PivoTalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewset
         except ProtectedError:
             return Response(
                 {
-                    "detail": f"Não é possível excluir o pivô talhão '{instance.codigo}' porque existem registros vinculados a ele."
+                    "detail": f"Não é possível excluir o talhão '{instance.codigo}' porque existem registros vinculados a ele."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         except Exception:
             return Response(
                 {
-                    "detail": f"Não é possível excluir o pivô talhão '{instance.codigo}' pois existem registros vinculados a ele."
+                    "detail": f"Não é possível excluir o talhão '{instance.codigo}' pois existem registros vinculados a ele."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )

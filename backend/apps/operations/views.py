@@ -870,9 +870,55 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         dados_calendario["ultimo_fim"] = ultimo_fim
         return Response(dados_calendario)
 
+    @staticmethod
+    def _resolve_plano_irrigacao(p):
+        pt = getattr(p, "pivo_talhao", None)
+        tl = getattr(p, "talhao", None)
+        pt_cond = (getattr(pt, "condicao_irrigacao", "") or "").strip().upper() if pt else ""
+        pt_tipo = (getattr(pt, "tipo_irrigacao", "") or "").strip().upper() if pt else ""
+        tl_cond = (getattr(tl, "condicao_irrigacao", "") or "").strip().upper() if tl else ""
+        tl_tipo = (getattr(tl, "tipo_irrigacao", "") or "").strip().upper() if tl else ""
+        cond = pt_cond or tl_cond
+        tipo = pt_tipo if pt_cond else tl_tipo
+        if cond == "SEQUEIRO":
+            return ("SEQUEIRO", "", "SEQUEIRO")
+        if cond == "IRRIGADO":
+            if tipo == "PIVO":
+                return ("IRRIGADO", "PIVO", "IRRIGADO:PIVO")
+            if tipo == "GOTEJAMENTO":
+                return ("IRRIGADO", "GOTEJAMENTO", "IRRIGADO:GOTEJAMENTO")
+            return ("IRRIGADO", "", "IRRIGADO:SEM_TIPO")
+        return ("", "", "NAO_INFORMADO")
+
     @action(detail=False, methods=["get"], url_path="indicadores", permission_classes=[IsAuthenticated])
     def indicadores(self, request):
-        qs = self.filter_queryset(self.get_queryset())
+        qs = self.filter_queryset(self.get_queryset()).select_related("talhao", "pivo_talhao")
+
+        # Contagens de irrigação antes de aplicar o próprio filtro de irrigação
+        status_param = (request.query_params.get("status") or "").strip().upper()
+        requested_statuses = [s.strip() for s in status_param.split(",") if s.strip()]
+        base_para_contagem = qs if "CANCELADO" in requested_statuses else qs.exclude(status="CANCELADO")
+        contagens_irrigacao = {
+            "IRRIGADO:PIVO": 0,
+            "IRRIGADO:GOTEJAMENTO": 0,
+            "IRRIGADO:SEM_TIPO": 0,
+            "SEQUEIRO": 0,
+            "NAO_INFORMADO": 0,
+        }
+        for p in base_para_contagem:
+            _, _, key = self._resolve_plano_irrigacao(p)
+            contagens_irrigacao[key] = contagens_irrigacao.get(key, 0) + 1
+
+        # Filtro opcional por irrigação (chaves drilldown separadas por vírgula)
+        irrigacao_param = (request.query_params.get("irrigacao") or "").strip().upper()
+        requested_irrig = {k.strip() for k in irrigacao_param.split(",") if k.strip()}
+        if requested_irrig:
+            matched_ids = [
+                p.id for p in qs
+                if self._resolve_plano_irrigacao(p)[2] in requested_irrig
+            ]
+            qs = qs.filter(id__in=matched_ids)
+
         total_planos = qs.count()
 
         statuses = ["RASCUNHO", "PLANEJADO", "FINALIZADO", "COLHIDO", "EM_ANDAMENTO", "CONCLUIDO", "CANCELADO"]
@@ -883,10 +929,45 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         }
 
         # Área total planejada (exclui cancelados por padrão para não inflacionar o cálculo, exceto se filtrados explicitamente)
-        status_param = (request.query_params.get("status") or "").strip().upper()
-        requested_statuses = [s.strip() for s in status_param.split(",") if s.strip()]
         ativos_qs = qs if "CANCELADO" in requested_statuses else qs.exclude(status="CANCELADO")
         area_total_ha = float(sum(p.area_planejada_ha for p in ativos_qs))
+
+        # Distribuição por Condição / Tipo de Irrigação
+        irrig_stats = {
+            "irrigado_ha": 0.0,
+            "irrigado_planos": 0,
+            "pivo_ha": 0.0,
+            "pivo_planos": 0,
+            "gotejamento_ha": 0.0,
+            "gotejamento_planos": 0,
+            "irrigado_sem_tipo_ha": 0.0,
+            "irrigado_sem_tipo_planos": 0,
+            "sequeiro_ha": 0.0,
+            "sequeiro_planos": 0,
+            "nao_informado_ha": 0.0,
+            "nao_informado_planos": 0,
+        }
+        for p in ativos_qs:
+            area_val = float(p.area_planejada_ha or 0)
+            _, _, key = self._resolve_plano_irrigacao(p)
+            if key == "SEQUEIRO":
+                irrig_stats["sequeiro_ha"] = round(irrig_stats["sequeiro_ha"] + area_val, 2)
+                irrig_stats["sequeiro_planos"] += 1
+            elif key.startswith("IRRIGADO:"):
+                irrig_stats["irrigado_ha"] = round(irrig_stats["irrigado_ha"] + area_val, 2)
+                irrig_stats["irrigado_planos"] += 1
+                if key == "IRRIGADO:PIVO":
+                    irrig_stats["pivo_ha"] = round(irrig_stats["pivo_ha"] + area_val, 2)
+                    irrig_stats["pivo_planos"] += 1
+                elif key == "IRRIGADO:GOTEJAMENTO":
+                    irrig_stats["gotejamento_ha"] = round(irrig_stats["gotejamento_ha"] + area_val, 2)
+                    irrig_stats["gotejamento_planos"] += 1
+                else:
+                    irrig_stats["irrigado_sem_tipo_ha"] = round(irrig_stats["irrigado_sem_tipo_ha"] + area_val, 2)
+                    irrig_stats["irrigado_sem_tipo_planos"] += 1
+            else:
+                irrig_stats["nao_informado_ha"] = round(irrig_stats["nao_informado_ha"] + area_val, 2)
+                irrig_stats["nao_informado_planos"] += 1
 
         # Distribuição por cultura
         culturas_dict = {}
@@ -999,6 +1080,8 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "planos_com_parceiro_count": planos_com_parceiro_count,
             "total_parceiros_com_planejamento": len(area_por_parceiro),
             "area_por_parceiro": area_por_parceiro,
+            "area_por_irrigacao": irrig_stats,
+            "contagens_irrigacao": contagens_irrigacao,
             "proximos_plantios": proximos_plantios,
             "filtros_disponiveis": filtros_disponiveis,
         })
@@ -1063,6 +1146,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 else (p.pivo.codigo if p.pivo
                 else (p.talhao.codigo if p.talhao else cod_ext))
             )
+            cond_irr, tipo_irr, _ = self._resolve_plano_irrigacao(p)
             itens.append({
                 "id": str(p.id),
                 "id_externo": p.id_externo or "",
@@ -1076,6 +1160,8 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 "talhao_codigo": p.talhao.codigo if p.talhao else "",
                 "pivo_talhao_id": str(p.pivo_talhao_id) if p.pivo_talhao_id else None,
                 "pivo_talhao_codigo": alvo_codigo,
+                "condicao_irrigacao": cond_irr,
+                "tipo_irrigacao": tipo_irr,
                 "cultura_id": str(p.cultura_id) if p.cultura_id else None,
                 "cultura_nome": p.cultura.nome if p.cultura else "",
                 "variedade_descricao": p.variedade.descricao if getattr(p, "variedade", None) else "",

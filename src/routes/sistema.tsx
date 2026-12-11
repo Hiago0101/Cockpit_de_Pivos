@@ -364,7 +364,7 @@ function SobreENovidadesPage() {
               <Calendar className="size-3.5 text-primary shrink-0 mt-0.5" />
               <span>
                 <strong className="text-foreground">Cockpit & Mapa:</strong> cronograma Gantt de
-                pivôs, subdivisões, janelas livres e mapa georreferenciado.
+                talhões irrigados e de sequeiro, subdivisões, janelas livres e mapa georreferenciado.
               </span>
             </div>
             <div className="flex items-start gap-2">

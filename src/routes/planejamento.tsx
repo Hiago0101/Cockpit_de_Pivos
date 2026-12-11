@@ -9,13 +9,13 @@ export const Route = createFileRoute("/planejamento")({
       {
         name: "description",
         content:
-          "Módulo de planejamento de cultivo ágil por talhão físico, ciclos agronômicos e ocupação dos pivôs.",
+          "Módulo de planejamento de cultivo ágil por talhão físico, ciclos agronômicos e ocupação das áreas produtivas.",
       },
       { property: "og:title", content: "Planejamento de Cultivo — Cockpit Agrícola" },
       {
         property: "og:description",
         content:
-          "Módulo de planejamento de cultivo ágil por talhão físico, ciclos agronômicos e ocupação dos pivôs.",
+          "Módulo de planejamento de cultivo ágil por talhão físico, ciclos agronômicos e ocupação das áreas produtivas.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

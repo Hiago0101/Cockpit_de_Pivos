@@ -511,7 +511,7 @@ export function PlanFormModal({
           <DialogDescription className="text-xs">
             {isEditing
               ? "Atualize o cronograma, datas previstas e reais, área e status deste planejamento."
-              : "Defina a cultura, safra, unidade de plantio (pivô ou talhão) e os marcos cronológicos."}
+              : "Defina a cultura, safra, talhão de plantio e os marcos cronológicos."}
           </DialogDescription>
         </DialogHeader>
 

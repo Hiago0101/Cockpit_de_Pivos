@@ -595,10 +595,10 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             if qs.exists():
                 ciclo_str = f" no ciclo '{ciclo.descricao}'" if ciclo else ""
                 raise serializers.ValidationError({
-                    "codigo": f"Já existe um pivô talhão com o código '{codigo}' cadastrado nesta fazenda{ciclo_str}."
+                    "codigo": f"Já existe um talhão com o código '{codigo}' cadastrado nesta fazenda{ciclo_str}."
                 })
         elif not self.instance:
-            raise serializers.ValidationError({"codigo": "O código do pivô talhão é obrigatório."})
+            raise serializers.ValidationError({"codigo": "O código do talhão é obrigatório."})
 
         descricao = attrs.get("descricao")
         nome = attrs.get("nome")
@@ -613,11 +613,11 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             if not descricao:
                 attrs["descricao"] = nome
         elif not self.instance:
-            raise serializers.ValidationError({"descricao": "A descrição do pivô talhão é obrigatória."})
+            raise serializers.ValidationError({"descricao": "A descrição do talhão é obrigatória."})
 
         pivo_fisico = attrs.get("pivo_fisico")
         if pivo_fisico and pivo_fisico.fazenda_id != fazenda.id:
-            raise serializers.ValidationError({"pivo_fisico": "O pivô físico selecionado deve pertencer à mesma fazenda."})
+            raise serializers.ValidationError({"pivo_fisico": "O talhão físico selecionado deve pertencer à mesma fazenda."})
 
         id_externo = attrs.get("id_externo")
         if id_externo is not None:

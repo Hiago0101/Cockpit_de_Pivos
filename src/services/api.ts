@@ -490,6 +490,21 @@ export interface PlanningIndicators {
     area_ha: number;
     planos_count: number;
   }>;
+  area_por_irrigacao?: {
+    irrigado_ha: number;
+    irrigado_planos: number;
+    pivo_ha: number;
+    pivo_planos: number;
+    gotejamento_ha: number;
+    gotejamento_planos: number;
+    irrigado_sem_tipo_ha: number;
+    irrigado_sem_tipo_planos: number;
+    sequeiro_ha: number;
+    sequeiro_planos: number;
+    nao_informado_ha: number;
+    nao_informado_planos: number;
+  };
+  contagens_irrigacao?: Record<string, number>;
   filtros_disponiveis?: {
     fazendas: string[];
     safras: string[];
@@ -615,6 +630,8 @@ export interface PlanDateAlertItem {
   talhao_codigo?: string;
   pivo_talhao_id?: string | null;
   pivo_talhao_codigo: string;
+  condicao_irrigacao?: CondicaoIrrigacao;
+  tipo_irrigacao?: TipoIrrigacao;
   cultura_id?: string | null;
   cultura_nome: string;
   variedade_descricao?: string;
@@ -2256,6 +2273,7 @@ export const api = {
     cultura?: string | undefined;
     parceiro?: string | undefined;
     status?: string | undefined;
+    irrigacao?: string | undefined;
     data_inicio?: string | undefined;
     data_fim?: string | undefined;
   }) => {
@@ -2265,6 +2283,7 @@ export const api = {
     if (filters?.cultura) query.set("cultura", filters.cultura);
     if (filters?.parceiro) query.set("parceiro", filters.parceiro);
     if (filters?.status) query.set("status", filters.status);
+    if (filters?.irrigacao) query.set("irrigacao", filters.irrigacao);
     if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
     if (filters?.data_fim) query.set("data_fim", filters.data_fim);
     const qs = query.toString() ? `?${query.toString()}` : "";
