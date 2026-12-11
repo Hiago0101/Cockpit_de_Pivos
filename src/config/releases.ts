@@ -26,9 +26,9 @@ export const APP_RELEASES: ReleaseEntry[] = [
       {
         categoria: "novidade",
         modulo: "Indicadores & Alertas",
-        titulo: "Indicadores de área Irrigada × Sequeiro e filtro de irrigação em Indicadores, Alertas e Mapa",
+        titulo: "Indicadores de área Irrigada × Sequeiro, safra vigente selecionada por padrão e filtro de irrigação em Indicadores, Alertas e Mapa",
         descricao:
-          "A aba Indicadores agora traz o painel consolidado de Área Planejada por Condição e Tipo de Irrigação (Irrigado Total, Pivô, Gotejamento e Sequeiro), além do filtro drilldown de Irrigação disponível também em Indicadores, Alertas e Mapa em tela cheia, com badges de regime hídrico nos cards do Planejamento, linhas do Cockpit e detalhes do Mapa.",
+          "A aba Indicadores agora inicia automaticamente filtrada pela safra vigente (assim como Alertas), traz o painel consolidado de Área Planejada por Condição e Tipo de Irrigação (Irrigado Total, Pivô, Gotejamento e Sequeiro) e conta com o filtro drilldown de Irrigação também em Indicadores, Alertas e Mapa em tela cheia, além de badges de regime hídrico nos cards do Planejamento, linhas do Cockpit e detalhes do Mapa.",
       },
       {
         categoria: "melhoria",
