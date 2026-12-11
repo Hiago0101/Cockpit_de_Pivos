@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   api,
   type PlanningIndicators as IndicatorsType,
@@ -9,6 +9,7 @@ import {
   type Partner,
 } from "@/services/api";
 import { StatusBadge } from "./StatusBadge";
+import { getDefaultCurrentSeasonIds } from "./PlanningAlertsView";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { IrrigationFilterSelect } from "@/components/common/IrrigationFilterSelect";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -238,6 +239,8 @@ export function PlanningIndicators() {
   // Filtros com suporte a multi-seleção e nomes limpos
   const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const hasInitializedDefaultSafraRef = useRef(false);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
@@ -262,12 +265,23 @@ export function PlanningIndicators() {
       api.getFarms().catch(() => []),
       api.getCrops().catch(() => []),
       api.getPartners().catch(() => []),
-    ]).then(([sData, fData, cData, partData]) => {
-      setSeasons(sData);
-      setFarms(fData);
-      setCrops(cData);
-      setPartners(partData);
-    });
+    ])
+      .then(([sData, fData, cData, partData]) => {
+        setSeasons(sData);
+        setFarms(fData);
+        setCrops(cData);
+        setPartners(partData);
+        if (!hasInitializedDefaultSafraRef.current && sData.length > 0) {
+          hasInitializedDefaultSafraRef.current = true;
+          const defaultIds = getDefaultCurrentSeasonIds(sData);
+          if (defaultIds.length > 0) {
+            setSelectedSeasons(defaultIds);
+          }
+        }
+      })
+      .finally(() => {
+        setCatalogLoaded(true);
+      });
   }, []);
 
   // Conjuntos de IDs que possuem planejamento (retornados direto do backend sem limite de paginação)
@@ -289,17 +303,16 @@ export function PlanningIndicators() {
         .map((f) => ({ id: f.id, label: f.nome })),
     [farms, plannedSets.farmIds, selectedFarms]
   );
-  const seasonOptions = useMemo(
-    () =>
-      seasons
-        .filter((s) => plannedSets.seasonIds.has(String(s.id)) || selectedSeasons.includes(String(s.id)))
-        .map((s) => ({
-          id: s.id,
-          label: s.nome,
-          badge: s.ativa ? "Ativa" : undefined,
-        })),
-    [seasons, plannedSets.seasonIds, selectedSeasons]
-  );
+  const seasonOptions = useMemo(() => {
+    const currentIds = new Set(getDefaultCurrentSeasonIds(seasons));
+    return seasons
+      .filter((s) => plannedSets.seasonIds.has(String(s.id)) || selectedSeasons.includes(String(s.id)))
+      .map((s) => ({
+        id: s.id,
+        label: s.nome,
+        badge: currentIds.has(String(s.id)) ? "Vigente" : s.ativa ? "Ativa" : undefined,
+      }));
+  }, [seasons, plannedSets.seasonIds, selectedSeasons]);
   const cropOptions = useMemo(
     () =>
       crops
@@ -337,8 +350,9 @@ export function PlanningIndicators() {
   }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, selectedIrrigations, startDate, endDate]);
 
   useEffect(() => {
+    if (!catalogLoaded) return;
     loadIndicators();
-  }, [loadIndicators]);
+  }, [catalogLoaded, loadIndicators]);
 
   const hasActiveFilters =
     selectedFarms.length > 0 ||
