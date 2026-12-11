@@ -42,6 +42,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  IrrigationFilterSelect,
+  computeIrrigationCounts,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
 import { CultureShapeModal } from "./CultureShapeModal";
 import { PlanHistoryModal } from "./PlanHistoryModal";
 import { PlanningPermissionsModal } from "./PlanningPermissionsModal";
@@ -108,6 +113,7 @@ export function BatchPivotPlanningView() {
   const [cicloFilters, setCicloFilters] = useState<string[]>([]);
   const [culturaFilters, setCulturaFilters] = useState<string[]>([]);
   const [statusFilters, setStatusFilters] = useState<string[]>([]);
+  const [irrigationFilters, setIrrigationFilters] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState<string>("");
 
   // Dados carregados
@@ -428,6 +434,8 @@ export function BatchPivotPlanningView() {
 
   // Filtra planos conforme filtros ativos
   const filteredPlans = useMemo(() => {
+    const fieldById = new Map(fields.map((f) => [f.id, f]));
+    const ptById = new Map(pivotsTalhao.map((pt) => [pt.id, pt]));
     return plans.filter((p) => {
       if (safraFilters.length > 0 && p.safra && !safraFilters.includes(p.safra)) {
         return false;
@@ -444,9 +452,21 @@ export function BatchPivotPlanningView() {
       if (statusFilters.length > 0 && !statusFilters.includes(p.status)) {
         return false;
       }
+      if (irrigationFilters.length > 0) {
+        const pt = p.pivo_talhao ? ptById.get(p.pivo_talhao) : undefined;
+        const fieldId = p.talhao || pt?.pivo_fisico || "";
+        const fl = fieldId ? fieldById.get(fieldId) : undefined;
+        const cond = pt?.condicao_irrigacao || fl?.condicao_irrigacao || "";
+        const tipo = pt?.condicao_irrigacao
+          ? pt.tipo_irrigacao || ""
+          : fl?.tipo_irrigacao || "";
+        if (!matchesIrrigationFilter(irrigationFilters, cond, tipo)) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [plans, safraFilters, fazendaFilters, cicloFilters, culturaFilters, statusFilters]);
+  }, [plans, safraFilters, fazendaFilters, cicloFilters, culturaFilters, statusFilters, irrigationFilters, fields, pivotsTalhao]);
 
   // Agrupa planos filtrados por talhão físico
   const plansByField = useMemo(() => {
@@ -576,7 +596,31 @@ export function BatchPivotPlanningView() {
     };
   }, [seasons, safraFilters]);
 
-  // Filtra talhões físicos por vigência na safra, fazenda selecionada e termo de busca, ordenando por FAZENDA
+  // Contagens por irrigação nos talhões físicos elegíveis (antes do filtro de irrigação)
+  const irrigationCounts = useMemo(() => {
+    const base = fields.filter((f) => {
+      const hasPlansInSafra = rawSafraPlansByField.has(f.id);
+      if (!hasPlansInSafra) {
+        if (selectedSafraPeriod.inicio || selectedSafraPeriod.fim) {
+          if (!isVigenteNoPeriodo(f, selectedSafraPeriod.inicio, selectedSafraPeriod.fim)) {
+            return false;
+          }
+        } else if (computeStatusVigencia(f) === "ENCERRADO") {
+          return false;
+        }
+      }
+      if (fazendaFilters.length > 0 && !fazendaFilters.includes(f.fazenda)) {
+        return false;
+      }
+      return true;
+    });
+    return computeIrrigationCounts(base, (f) => ({
+      condicao: f.condicao_irrigacao,
+      tipo: f.tipo_irrigacao,
+    }));
+  }, [fields, fazendaFilters, rawSafraPlansByField, selectedSafraPeriod]);
+
+  // Filtra talhões físicos por vigência na safra, fazenda selecionada, irrigação e termo de busca, ordenando por FAZENDA
   const filteredFields = useMemo(() => {
     const list = fields.filter((f) => {
       const hasPlansInSafra = rawSafraPlansByField.has(f.id);
@@ -592,6 +636,16 @@ export function BatchPivotPlanningView() {
       }
       if (fazendaFilters.length > 0 && !fazendaFilters.includes(f.fazenda)) {
         return false;
+      }
+      if (irrigationFilters.length > 0) {
+        const selfMatches = matchesIrrigationFilter(
+          irrigationFilters,
+          f.condicao_irrigacao,
+          f.tipo_irrigacao
+        );
+        if (!selfMatches && !plansByField.has(f.id)) {
+          return false;
+        }
       }
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
@@ -612,7 +666,7 @@ export function BatchPivotPlanningView() {
       if (farmComp !== 0) return farmComp;
       return a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: "base" });
     });
-  }, [fields, fazendaFilters, searchTerm, farms, statusFilters, plansByField, rawSafraPlansByField, selectedSafraPeriod]);
+  }, [fields, fazendaFilters, irrigationFilters, searchTerm, farms, statusFilters, plansByField, rawSafraPlansByField, selectedSafraPeriod]);
 
   // KPIs
   const totalPhysicalAreaHa = filteredFields.reduce(
@@ -632,6 +686,7 @@ export function BatchPivotPlanningView() {
     cicloFilters.length > 0 ||
     culturaFilters.length > 0 ||
     statusFilters.length > 0 ||
+    irrigationFilters.length > 0 ||
     searchTerm.trim().length > 0;
 
   const handleClearFilters = () => {
@@ -639,6 +694,7 @@ export function BatchPivotPlanningView() {
     setCicloFilters([]);
     setCulturaFilters([]);
     setStatusFilters([]);
+    setIrrigationFilters([]);
     setSearchTerm("");
   };
 
@@ -1234,6 +1290,15 @@ export function BatchPivotPlanningView() {
               options={statusOptions}
               selectedIds={statusFilters}
               onChange={(ids) => setStatusFilters(ids)}
+            />
+          </div>
+
+          {/* Filtro Irrigação (Drilldown Condição -> Tipo) */}
+          <div className="w-full sm:w-48 shrink-0">
+            <IrrigationFilterSelect
+              selectedKeys={irrigationFilters}
+              onChange={setIrrigationFilters}
+              counts={irrigationCounts}
             />
           </div>
 

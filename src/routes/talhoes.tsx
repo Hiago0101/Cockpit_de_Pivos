@@ -58,6 +58,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  IrrigationFilterSelect,
+  computeIrrigationCounts,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
 import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { api, type Farm, type Field, type SyncPimsResponse, type StatusVigenciaTalhao, type CondicaoIrrigacao, type TipoIrrigacao } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -232,8 +237,7 @@ function TalhoesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
-  const [condicaoIrrigacaoFilter, setCondicaoIrrigacaoFilter] = useState<string>("TODOS");
-  const [tipoIrrigacaoFilter, setTipoIrrigacaoFilter] = useState<string>("TODOS");
+  const [irrigationFilters, setIrrigationFilters] = useState<string[]>([]);
   const [vigenciaFilter, setVigenciaFilter] = useState<StatusVigenciaTalhao | "TODOS">("VIGENTE");
   const [vigenciaRefDate, setVigenciaRefDate] = useState("");
   const [vigenciasModalField, setVigenciasModalField] = useState<Field | null>(null);
@@ -656,7 +660,24 @@ function TalhoesPage() {
     return areaChanged || kmlChanged;
   }, [editingField, formAreaHa, formKmlNome, formGeojsonGeometria]);
 
-  // Filtragem por fazenda, status de vigência e termo de busca
+  // Contagens por irrigação (baseado nos filtros de vigência e fazenda)
+  const irrigationCounts = useMemo(() => {
+    const base = fields.filter((f) => {
+      if (!vigenciaRefDate && vigenciaFilter !== "TODOS") {
+        if (computeStatusVigencia(f) !== vigenciaFilter) return false;
+      }
+      if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(f.fazenda)) {
+        return false;
+      }
+      return true;
+    });
+    return computeIrrigationCounts(base, (f) => ({
+      condicao: f.condicao_irrigacao,
+      tipo: f.tipo_irrigacao,
+    }));
+  }, [fields, vigenciaRefDate, vigenciaFilter, selectedFarmFilters]);
+
+  // Filtragem por fazenda, irrigação, status de vigência e termo de busca
   const filteredFields = fields.filter((f) => {
     if (!vigenciaRefDate && vigenciaFilter !== "TODOS") {
       if (computeStatusVigencia(f) !== vigenciaFilter) return false;
@@ -664,19 +685,8 @@ function TalhoesPage() {
     if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(f.fazenda)) {
       return false;
     }
-    if (condicaoIrrigacaoFilter !== "TODOS") {
-      if (condicaoIrrigacaoFilter === "NAO_INFORMADO") {
-        if (f.condicao_irrigacao) return false;
-      } else if (f.condicao_irrigacao !== condicaoIrrigacaoFilter) {
-        return false;
-      }
-    }
-    if (tipoIrrigacaoFilter !== "TODOS") {
-      if (tipoIrrigacaoFilter === "NAO_INFORMADO") {
-        if (f.tipo_irrigacao) return false;
-      } else if (f.tipo_irrigacao !== tipoIrrigacaoFilter) {
-        return false;
-      }
+    if (!matchesIrrigationFilter(irrigationFilters, f.condicao_irrigacao, f.tipo_irrigacao)) {
+      return false;
     }
     const term = searchTerm.toLowerCase();
     const matchesCodigo = f.codigo?.toLowerCase().includes(term);
@@ -868,38 +878,16 @@ function TalhoesPage() {
               </div>
             )}
 
-            <select
-              value={condicaoIrrigacaoFilter}
-              onChange={(e) => {
-                const next = e.target.value;
-                setCondicaoIrrigacaoFilter(next);
-                if (next === "SEQUEIRO") setTipoIrrigacaoFilter("TODOS");
-                setCurrentPage(1);
-              }}
-              aria-label="Filtrar por Condição de Irrigação"
-              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
-            >
-              <option value="TODOS">Todas as Condições</option>
-              <option value="IRRIGADO">Irrigado</option>
-              <option value="SEQUEIRO">Sequeiro</option>
-              <option value="NAO_INFORMADO">Sem Condição</option>
-            </select>
-
-            <select
-              value={tipoIrrigacaoFilter}
-              onChange={(e) => {
-                setTipoIrrigacaoFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              disabled={condicaoIrrigacaoFilter === "SEQUEIRO"}
-              aria-label="Filtrar por Tipo de Irrigação"
-              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option value="TODOS">Todos os Tipos Irrig.</option>
-              <option value="PIVO">Pivô</option>
-              <option value="GOTEJAMENTO">Gotejamento</option>
-              <option value="NAO_INFORMADO">Sem Tipo</option>
-            </select>
+            <div className="w-52 sm:w-56">
+              <IrrigationFilterSelect
+                selectedKeys={irrigationFilters}
+                onChange={(keys) => {
+                  setIrrigationFilters(keys);
+                  setCurrentPage(1);
+                }}
+                counts={irrigationCounts}
+              />
+            </div>
           </div>
         </div>
 
