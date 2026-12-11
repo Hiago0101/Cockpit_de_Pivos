@@ -452,7 +452,7 @@ export function TalhaoVigenciasModal({
                 <Input
                   value={novoMotivo}
                   onChange={(e) => setNovoMotivo(e.target.value)}
-                  placeholder="Ex: Redimensionamento do pivô, novo KML após reforma, reativação..."
+                  placeholder="Ex: Redimensionamento do talhão, novo KML, reativação..."
                   className="h-9 bg-background"
                 />
               </div>
@@ -535,7 +535,7 @@ export function TalhaoVigenciasModal({
                   <Input
                     value={encerrarMotivo}
                     onChange={(e) => setEncerrarMotivo(e.target.value)}
-                    placeholder="Ex: Pivô desmontado, área desmembrada..."
+                    placeholder="Ex: Talhão desativado, área desmembrada..."
                     className="h-9 bg-background"
                   />
                 </div>

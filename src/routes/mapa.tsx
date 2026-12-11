@@ -18,10 +18,10 @@ import { api, type Pivot } from "@/services/api";
 export const Route = createFileRoute("/mapa")({
   head: () => ({
     meta: [
-      { title: "Mapa dos Pivôs — Cockpit de Pivôs" },
-      { name: "description", content: "Visualização georreferenciada e telemetria espacial dos pivôs centrais de irrigação." },
-      { property: "og:title", content: "Mapa dos Pivôs — Cockpit de Pivôs" },
-      { property: "og:description", content: "Visualização georreferenciada e telemetria espacial dos pivôs centrais de irrigação." },
+      { title: "Mapa dos Talhões — Cockpit Agrícola" },
+      { name: "description", content: "Visualização georreferenciada e telemetria espacial das áreas produtivas e irrigadas." },
+      { property: "og:title", content: "Mapa dos Talhões — Cockpit Agrícola" },
+      { property: "og:description", content: "Visualização georreferenciada e telemetria espacial das áreas produtivas e irrigadas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

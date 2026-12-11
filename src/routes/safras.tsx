@@ -53,7 +53,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 export const Route = createFileRoute("/safras")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Safras — Cockpit de Pivôs" },
+      { title: "Cadastro de Safras — Cockpit Agrícola" },
       { name: "description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas via API externa." },
       { property: "og:title", content: "Cadastro de Safras — Cockpit Agrícola" },
       { property: "og:description", content: "Cadastro, edição e sincronização de safras e ciclos agrícolas via API externa." },

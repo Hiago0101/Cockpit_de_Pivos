@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  IrrigationFilterSelect,
+  computeIrrigationCounts,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
 import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -147,6 +152,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
   const [searchTerm, setSearchTerm] = useState("");
   const [tipoFiltro, setTipoFiltro] = useState<string>("TODOS");
   const [fazendaFiltro, setFazendaFiltro] = useState<string>("TODAS");
+  const [irrigationFilters, setIrrigationFilters] = useState<string[]>([]);
   const [selectedSafras, setSelectedSafras] = useState<string[]>([]);
   const hasInitializedDefaultSafraRef = useRef(false);
 
@@ -284,6 +290,20 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [itensFiltradosPorSafra]);
 
+  const irrigationCounts = useMemo(
+    () =>
+      computeIrrigationCounts(
+        fazendaFiltro === "TODAS"
+          ? itensFiltradosPorSafra
+          : itensFiltradosPorSafra.filter((i) => i.fazenda_id === fazendaFiltro),
+        (i) => ({
+          condicao: i.condicao_irrigacao,
+          tipo: i.tipo_irrigacao,
+        })
+      ),
+    [itensFiltradosPorSafra, fazendaFiltro]
+  );
+
   const filteredItens = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return itensFiltradosPorSafra.filter((item) => {
@@ -294,6 +314,15 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
         return false;
       }
       if (fazendaFiltro !== "TODAS" && item.fazenda_id !== fazendaFiltro) {
+        return false;
+      }
+      if (
+        !matchesIrrigationFilter(
+          irrigationFilters,
+          item.condicao_irrigacao,
+          item.tipo_irrigacao
+        )
+      ) {
         return false;
       }
       if (!q) return true;
@@ -312,7 +341,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [itensFiltradosPorSafra, tipoFiltro, fazendaFiltro, searchTerm]);
+  }, [itensFiltradosPorSafra, tipoFiltro, fazendaFiltro, irrigationFilters, searchTerm]);
 
   const alertSortAccessors = useMemo(
     () => ({
@@ -583,7 +612,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
           <div className="relative flex-1 max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Buscar pivô, fazenda, cultura, ID externo..."
+              placeholder="Buscar talhão, fazenda, cultura, ID externo..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9"
@@ -603,6 +632,14 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
               ))}
             </SelectContent>
           </Select>
+
+          <div className="w-full sm:w-[210px]">
+            <IrrigationFilterSelect
+              selectedKeys={irrigationFilters}
+              onChange={setIrrigationFilters}
+              counts={irrigationCounts}
+            />
+          </div>
 
           <Select value={tipoFiltro} onValueChange={setTipoFiltro}>
             <SelectTrigger className="w-full sm:w-[240px]">
@@ -680,7 +717,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
               <thead className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <SortableTh columnKey="fazenda_pivo" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
-                    Fazenda / Pivô
+                    Fazenda / Talhão
                   </SortableTh>
                   <SortableTh columnKey="cultura_safra" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
                     Cultura / Safra

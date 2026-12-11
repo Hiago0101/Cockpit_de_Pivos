@@ -48,9 +48,9 @@ import {
 export const Route = createFileRoute("/janelas-de-oportunidade")({
   head: () => ({
     meta: [
-      { title: "Janelas de Oportunidade — Cockpit de Pivôs" },
+      { title: "Janelas de Oportunidade — Cockpit Agrícola" },
       { name: "description", content: "Acompanhamento, priorização e execução de janelas operacionais agrícolas." },
-      { property: "og:title", content: "Janelas de Oportunidade — Cockpit de Pivôs" },
+      { property: "og:title", content: "Janelas de Oportunidade — Cockpit Agrícola" },
       { property: "og:description", content: "Acompanhamento, priorização e execução de janelas operacionais agrícolas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -194,7 +194,7 @@ export function JanelasOportunidadePage() {
             </h1>
             <p className="text-sm text-muted-foreground max-w-2xl">
               Identifique, priorize e aproveite janelas temporais de tarifa noturna, plantio ideal e
-              compensação hídrica integradas ao planejamento das safras e pivôs.
+              compensação hídrica integradas ao planejamento das safras e talhões.
             </p>
           </div>
 

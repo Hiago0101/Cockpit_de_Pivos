@@ -10,6 +10,7 @@ import {
 } from "@/services/api";
 import { StatusBadge } from "./StatusBadge";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { IrrigationFilterSelect } from "@/components/common/IrrigationFilterSelect";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,8 @@ import {
   X,
   Handshake,
   CheckCircle2,
+  Droplets,
+  Sun,
 } from "lucide-react";
 
 interface PeriodFilterSelectProps {
@@ -238,6 +241,7 @@ export function PlanningIndicators() {
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  const [selectedIrrigations, setSelectedIrrigations] = useState<string[]>([]);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
 
@@ -320,6 +324,7 @@ export function PlanningIndicators() {
         cultura: selectedCrops.length > 0 ? selectedCrops.join(",") : undefined,
         parceiro: selectedPartners.length > 0 ? selectedPartners.join(",") : undefined,
         status: selectedStatuses.length > 0 ? selectedStatuses.join(",") : undefined,
+        irrigacao: selectedIrrigations.length > 0 ? selectedIrrigations.join(",") : undefined,
         data_inicio: startDate || undefined,
         data_fim: endDate || undefined,
       });
@@ -329,7 +334,7 @@ export function PlanningIndicators() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, startDate, endDate]);
+  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, selectedIrrigations, startDate, endDate]);
 
   useEffect(() => {
     loadIndicators();
@@ -341,6 +346,7 @@ export function PlanningIndicators() {
     selectedCrops.length > 0 ||
     selectedPartners.length > 0 ||
     selectedStatuses.length > 0 ||
+    selectedIrrigations.length > 0 ||
     Boolean(startDate) ||
     Boolean(endDate);
 
@@ -350,6 +356,7 @@ export function PlanningIndicators() {
     setSelectedCrops([]);
     setSelectedPartners([]);
     setSelectedStatuses([]);
+    setSelectedIrrigations([]);
     setStartDate("");
     setEndDate("");
   };
@@ -405,8 +412,8 @@ export function PlanningIndicators() {
           )}
         </div>
 
-        {/* Grade de Filtros com Busca e Seleção Específica + Status + Período */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-3 border-t border-border/60">
+        {/* Grade de Filtros com Busca e Seleção Específica + Status + Irrigação + Período */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-2.5 pt-3 border-t border-border/60">
           <SearchableFilterSelect
             label="Fazendas"
             allLabel="Todas as Fazendas com Planejamento"
@@ -455,6 +462,12 @@ export function PlanningIndicators() {
             options={statusOptions}
             selectedIds={selectedStatuses}
             onChange={setSelectedStatuses}
+          />
+
+          <IrrigationFilterSelect
+            selectedKeys={selectedIrrigations}
+            onChange={setSelectedIrrigations}
+            counts={ind?.contagens_irrigacao as any}
           />
 
           <PeriodFilterSelect
@@ -518,6 +531,104 @@ export function PlanningIndicators() {
           </p>
         </div>
       </div>
+
+      {/* Seção: Distribuição por Condição / Tipo de Irrigação */}
+      {ind?.area_por_irrigacao && (
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <Droplets className="size-3.5 text-sky-600 dark:text-sky-400" />
+              Área Planejada por Condição e Tipo de Irrigação
+            </h4>
+            <span className="text-[11px] text-muted-foreground">
+              Total: {totalArea.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} ha
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              {
+                key: "irrigado",
+                label: "Irrigado (Total)",
+                area: ind.area_por_irrigacao.irrigado_ha,
+                planos: ind.area_por_irrigacao.irrigado_planos,
+                barColor: "bg-sky-500",
+                badgeClass: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30",
+                icon: <Droplets className="size-3" />,
+                subtext: `Pivô: ${ind.area_por_irrigacao.pivo_ha.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ha · Gotej.: ${ind.area_por_irrigacao.gotejamento_ha.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ha`,
+              },
+              {
+                key: "pivo",
+                label: "Irrigado · Pivô",
+                area: ind.area_por_irrigacao.pivo_ha,
+                planos: ind.area_por_irrigacao.pivo_planos,
+                barColor: "bg-blue-600",
+                badgeClass: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30",
+                icon: <Droplets className="size-3" />,
+              },
+              {
+                key: "gotejamento",
+                label: "Irrigado · Gotejamento",
+                area: ind.area_por_irrigacao.gotejamento_ha,
+                planos: ind.area_por_irrigacao.gotejamento_planos,
+                barColor: "bg-cyan-500",
+                badgeClass: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
+                icon: <Droplets className="size-3" />,
+              },
+              {
+                key: "sequeiro",
+                label: "Sequeiro",
+                area: ind.area_por_irrigacao.sequeiro_ha,
+                planos: ind.area_por_irrigacao.sequeiro_planos,
+                barColor: "bg-amber-500",
+                badgeClass: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30",
+                icon: <Sun className="size-3" />,
+                subtext:
+                  ind.area_por_irrigacao.nao_informado_ha > 0
+                    ? `Não informado: ${ind.area_por_irrigacao.nao_informado_ha.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ha (${ind.area_por_irrigacao.nao_informado_planos} planos)`
+                    : undefined,
+              },
+            ].map((item) => {
+              const pct = totalArea > 0 ? Math.round((item.area / totalArea) * 100) : 0;
+              return (
+                <div
+                  key={item.key}
+                  className="rounded-lg border border-border bg-muted/20 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="outline" className={`text-[11px] font-semibold gap-1 ${item.badgeClass}`}>
+                      {item.icon}
+                      {item.label}
+                    </Badge>
+                    <span className="text-xs font-bold text-foreground">{pct}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${item.barColor}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <strong className="text-foreground font-mono">
+                      {item.area.toLocaleString("pt-BR", {
+                        minimumFractionDigits: 1,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      ha
+                    </strong>
+                    <span>{item.planos} {item.planos === 1 ? "plano" : "planos"}</span>
+                  </div>
+                  {item.subtext && (
+                    <p className="text-[10px] text-muted-foreground truncate" title={item.subtext}>
+                      {item.subtext}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Seção: Distribuição por Status */}
       <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">

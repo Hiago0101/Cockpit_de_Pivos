@@ -180,7 +180,7 @@ function LoginPage() {
 
           <div className="max-w-md pb-2 lg:pb-8">
             <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/90 lg:mb-4 lg:text-xs">
-              Planejamento · Irrigação · Operação
+              Planejamento · Lavouras · Operação
             </p>
             <h1 className="max-w-64 text-3xl font-semibold leading-tight sm:max-w-none sm:text-4xl lg:text-5xl">
               Cockpit Agrícola

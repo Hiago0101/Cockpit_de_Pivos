@@ -25,6 +25,20 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "novidade",
+        modulo: "Indicadores & Alertas",
+        titulo: "Indicadores de área Irrigada × Sequeiro e filtro de irrigação em Indicadores, Alertas e Mapa",
+        descricao:
+          "A aba Indicadores agora traz o painel consolidado de Área Planejada por Condição e Tipo de Irrigação (Irrigado Total, Pivô, Gotejamento e Sequeiro), além do filtro drilldown de Irrigação disponível também em Indicadores, Alertas e Mapa em tela cheia, com badges de regime hídrico nos cards do Planejamento, linhas do Cockpit e detalhes do Mapa.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Integrações API & Plataforma",
+        titulo: "Suporte completo a talhões de Sequeiro e Gotejamento nas integrações e padronização de nomenclatura",
+        descricao:
+          "Removidas as travas legadas que ignoravam códigos fora do padrão de pivô na importação e corrigida a normalização na conciliação (Merge) para evitar colisão entre talhões de sequeiro e pivôs. Toda a plataforma (títulos de abas, telas, modais, tooltips e mensagens) foi padronizada para 'Cockpit Agrícola' e 'Talhão / Talhão Físico'.",
+      },
+      {
+        categoria: "novidade",
         modulo: "Cockpit & Planejamento",
         titulo: "Filtro hierárquico (drilldown) de Irrigação em Cockpit, Planejamento e Talhões",
         descricao:

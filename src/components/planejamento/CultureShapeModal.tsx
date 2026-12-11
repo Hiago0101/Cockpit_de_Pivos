@@ -95,7 +95,7 @@ const EMPTY_VARIEDADES: Variedade[] = [];
 const EMPTY_PIVOTS_TALHAO: PivotTalhao[] = [];
 
 function formatDivisionCode(baseCode: string, suffix: string): string {
-  const clean = (baseCode || "PIVO").trim().toUpperCase();
+  const clean = (baseCode || "TALHAO").trim().toUpperCase();
   const m = clean.match(/^PIV[OÔ]\s*0*(\d+)$/i);
   if (m && m[1]) {
     return `P${Number(m[1])}${suffix}`;
@@ -361,7 +361,7 @@ export function CultureShapeModal({
     hasInitialFitRef.current = false;
     setIsEditingVertices(false);
 
-    const baseCode = talhaoFisico.codigo || "PIVO";
+    const baseCode = talhaoFisico.codigo || "TALHAO";
     const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
     // Modo dedicado "Ajustar Divisão" a partir de Talhões Físicos:
@@ -750,7 +750,7 @@ export function CultureShapeModal({
       return;
     }
 
-    const baseCode = talhaoFisico.codigo || "PIVO";
+    const baseCode = talhaoFisico.codigo || "TALHAO";
     const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
     if (linkedPlans.length >= 2) {
@@ -1078,7 +1078,7 @@ export function CultureShapeModal({
       const extP2: [number, number] = [endLonLat[0] + dx * 2, endLonLat[1] + dy * 2];
 
       const currentParts = partsRef.current;
-      const baseCode = talhaoFisico?.codigo || "PIVO";
+      const baseCode = talhaoFisico?.codigo || "TALHAO";
       const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
       // Escolhe a parte que teve maior sobreposição real com o traço desenhado pelo usuário
@@ -1875,7 +1875,7 @@ export function CultureShapeModal({
     const cleanCodes = parts.map((p) => p.codigo.trim().toUpperCase());
     const uniqueCodesSet = new Set(cleanCodes);
     if (uniqueCodesSet.size !== cleanCodes.length) {
-      toast.error("Cada talhão dividido deve possuir um código diferente (ex: PIVO 1-A e PIVO 1-B).");
+      toast.error("Cada talhão dividido deve possuir um código diferente (ex: T1-A e T1-B ou PIVO 1-A e PIVO 1-B).");
       return;
     }
 
@@ -2230,7 +2230,7 @@ export function CultureShapeModal({
                 toast.info("Modo de corte ativado! Clique e arraste cruzando a área para cortar.");
               }}
               className="h-8 text-xs font-semibold gap-1.5 cursor-pointer shadow-xs"
-              title="Clique e arraste uma linha no mapa atravessando o pivô para cortar"
+              title="Clique e arraste uma linha no mapa atravessando o talhão para cortar"
             >
               <Scissors className="size-3.5 text-destructive" />
               Traçar Corte no Mapa
@@ -2583,7 +2583,7 @@ export function CultureShapeModal({
                                     if (chosen === "__NEW__") {
                                       const suffixLetters = ["A", "B", "C", "D", "E", "F", "G", "H"];
                                       const seqCode = formatDivisionCode(
-                                        talhaoFisico?.codigo || "PIVO",
+                                        talhaoFisico?.codigo || "TALHAO",
                                         suffixLetters[index] || `${index + 1}`
                                       );
                                       updatePartField(index, "pivo_talhao_id", null);

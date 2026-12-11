@@ -126,7 +126,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     rota: "/",
     isCadastro: false,
     suportaSincronizacao: false,
-    subtitulo: "Mapa interativo de pivôs, linha do tempo (data atual) e cronograma Gantt consolidado",
+    subtitulo: "Mapa interativo de talhões, linha do tempo (data atual) e cronograma Gantt consolidado",
   },
   {
     codigo: "planejamento",
@@ -134,7 +134,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     rota: "/planejamento",
     isCadastro: true,
     suportaSincronizacao: true,
-    subtitulo: "Planejamento de culturas por pivô e ciclo, divisão de shapes e datas de plantio/colheita",
+    subtitulo: "Planejamento de culturas por talhão e ciclo, divisão de shapes e datas de plantio/colheita",
   },
   {
     codigo: "ciclos",
@@ -166,7 +166,7 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     rota: "/talhoes",
     isCadastro: true,
     suportaSincronizacao: true,
-    subtitulo: "Cadastro de talhões físicos (pivôs), importação de shapes KML e sincronização via API",
+    subtitulo: "Cadastro de talhões físicos (irrigados e sequeiro), importação de shapes KML e sincronização via API",
   },
   {
     codigo: "pivos_talhao",
@@ -5025,7 +5025,7 @@ function ConfiguracoesPage() {
                 className="rounded border-input text-primary focus:ring-primary cursor-pointer"
               />
               <Label htmlFor="form-ativo" className="text-xs font-semibold cursor-pointer">
-                Colaborador Ativo no Cockpit de Pivôs
+                Colaborador Ativo no Cockpit Agrícola
               </Label>
             </div>
 

@@ -632,26 +632,35 @@ def _norm_digits(val: Any) -> str:
 
 def _norm_pivo_code(cod: Any) -> Tuple[str, str]:
     """
-    Normaliza códigos de pivô/talhão para facilitar correspondência entre PIMS e cadastros manuais.
-    Retorna (codigo_subdivisao_norm, codigo_pivo_fisico_norm).
-    Ex.: 'P1A' / 'PIVO 1-A' / 'PIVO 01A' -> ('PIVO 1-A', 'PIVO 1')
-         'P1' / 'PIVO 01' / '1'          -> ('PIVO 1', 'PIVO 1')
+    Normaliza códigos de talhão/pivô para facilitar correspondência entre API externa e cadastros manuais.
+    Retorna (codigo_subdivisao_norm, codigo_talhao_fisico_norm).
+    - Mantém compatibilidade com prefixos explícitos de pivô ('P1A' / 'PIVO 1-A' / 'PV1A' -> ('PIVO 1-A', 'PIVO 1')).
+    - Preserva o prefixo real para outros talhões (ex.: 'TALHAO 1' -> ('TALHAO 1', 'TALHAO 1'),
+      'T01-A' -> ('T01-A', 'T01')), evitando colisão entre talhões de sequeiro e pivôs.
     """
     raw = _norm_text(cod)
     if not raw:
         return ("", "")
 
-    # P1A, P01A, PIVO 1-A, PIVO 01A, 1-A, 1A
-    m_sub = re.match(r"^(?:PIVO\s*|PV\s*|P\s*)?0*([1-9]\d*)\s*[-_]?\s*([A-Z]+)$", raw)
-    if m_sub:
-        num, suf = m_sub.group(1), m_sub.group(2)
+    # Prefixos explícitos de pivô com subdivisão: P1A, P01A, PV1-A, PIVO 1-A, PIVO 01A
+    m_pivo_sub = re.match(r"^(?:PIVO\s*|PV\s*|P\s*)0*([1-9]\d*)\s*[-_]?\s*([A-Z]+)$", raw)
+    if m_pivo_sub:
+        num, suf = m_pivo_sub.group(1), m_pivo_sub.group(2)
         return (f"PIVO {num}-{suf}", f"PIVO {num}")
 
-    # P1, P01, PIVO 1, PIVO 01, 1
-    m_fis = re.match(r"^(?:PIVO\s*|PV\s*|P\s*|TALHAO\s*)?0*([1-9]\d*)$", raw)
-    if m_fis:
-        num = m_fis.group(1)
+    # Prefixos explícitos de pivô físico: P1, P01, PV1, PIVO 1, PIVO 01
+    m_pivo_fis = re.match(r"^(?:PIVO\s*|PV\s*|P\s*)0*([1-9]\d*)$", raw)
+    if m_pivo_fis:
+        num = m_pivo_fis.group(1)
         return (f"PIVO {num}", f"PIVO {num}")
+
+    # Divisão genérica com hífen para qualquer talhão (ex.: TALHAO 1-A -> TALHAO 1, T01-B -> T01)
+    m_gen_sub = re.match(r"^(.+?)\s*-\s*([A-Z]+)$", raw)
+    if m_gen_sub:
+        base = m_gen_sub.group(1).strip()
+        suf = m_gen_sub.group(2).strip()
+        if base:
+            return (f"{base}-{suf}", base)
 
     return (raw, raw)
 
@@ -1778,12 +1787,6 @@ def analisar_merge_entidade(
         if q_filtro:
             joined = " ".join(str(v).lower() for v in it.values() if v is not None)
             if q_filtro not in joined:
-                continue
-
-        # No planejamento, mantém a mesma regra de ignorar talhões não-pivô (P01A / PA01)
-        if entidade == "planejamento":
-            cod_check = str(it.get("pivo_talhao_codigo") or it.get("talhao_fisico_codigo") or "").strip().upper()
-            if cod_check and re.match(r"^(P0\d|PA\d)", cod_check):
                 continue
 
         id_ext = str(it.get("id_externo") or "").strip()

@@ -240,7 +240,7 @@ export function PlanListView() {
               Planejamento de Plantio
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Gerencie os planos de cultivo, janelas de plantio, colheitas e previsão de produtividade dos pivôs centrais.
+              Gerencie os planos de cultivo, janelas de plantio, colheitas e previsão de produtividade dos talhões.
             </p>
           </div>
         </div>
@@ -279,7 +279,7 @@ export function PlanListView() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <Input
               type="text"
-              placeholder="Pesquisar por cultura, pivô ou fazenda..."
+              placeholder="Pesquisar por cultura, talhão ou fazenda..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

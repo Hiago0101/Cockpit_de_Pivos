@@ -1127,14 +1127,7 @@ def executar_importacao_itens(
                 except (TypeError, ValueError):
                     area_ha = 0.0
 
-                label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Pivô'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
-
-                # Desconsidera talhões que não são pivô (ex.: P01A, P01B com zero à esquerda ou PA01)
-                import re as _re_plan
-                _cod_plan_check = (pivo_talhao_cod or talhao_fisico_cod or "").strip().upper()
-                if _cod_plan_check and _re_plan.match(r"^(P0\d|PA\d)", _cod_plan_check):
-                    total_ignorados += 1
-                    continue
+                label_identificador = f"{pivo_talhao_cod or talhao_fisico_cod or 'Talhão'} - {cultura_id_ext or 'Cultura'} ({safra_id_ext or 'Safra'})"
 
                 if not dt_plantio:
                     erros.append({"item": label_identificador, "erro": "Data de plantio é obrigatória."})
@@ -1156,32 +1149,39 @@ def executar_importacao_itens(
                                 return f"20{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
                         return d_clean
 
-                    def _gerar_candidatos_pivo(cod_raw):
+                    def _gerar_candidatos_talhao(cod_raw):
                         cod = str(cod_raw or "").strip().upper()
                         if not cod:
                             return [], []
                         sub_cands = [cod]
                         fis_cands = [cod]
-                        # Padrão PIMS: P1A, P10B, P6B
-                        m = re.match(r"^P0*(\d+)([A-Z]+)$", cod)
+                        # Padrão de pivô: P1A, P10B, P6B
+                        m = re.match(r"^P0*([1-9]\d*)([A-Z]+)$", cod)
                         if m:
                             num, suf = m.group(1), m.group(2)
                             sub_cands.extend([f"PIVO {num}-{suf}", f"PIVÔ {num}-{suf}", f"PIVO {num}{suf}", f"{num}-{suf}"])
                             fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", f"P{num}", num])
                         else:
-                            m_p = re.match(r"^P0*(\d+)$", cod)
+                            m_p = re.match(r"^P0*([1-9]\d*)$", cod)
                             if m_p:
                                 num = m_p.group(1)
                                 fis_cands.extend([f"PIVO {num}", f"PIVÔ {num}", num])
                             else:
-                                m_sub = re.match(r"^0*(\d+)([A-Z]+)$", cod)
-                                if m_sub:
-                                    num, suf = m_sub.group(1), m_sub.group(2)
-                                    sub_cands.extend([f"{num}-{suf}", f"PIVO {num}-{suf}", f"0{num}-{suf}"])
-                                    fis_cands.extend([f"PIVO {num}", num, cod])
-                                elif cod.isdigit():
-                                    num = str(int(cod))
-                                    fis_cands.extend([num, f"PIVO {num}", f"TALHAO {num}"])
+                                # Divisão genérica com hífen para qualquer talhão (ex.: T01-A, TALHAO 5-B, SQ02-A)
+                                m_gen = re.match(r"^(.+?)\s*-\s*([A-Z]+)$", cod)
+                                if m_gen:
+                                    base = m_gen.group(1).strip()
+                                    if base:
+                                        fis_cands.append(base)
+                                else:
+                                    m_sub = re.match(r"^0*(\d+)([A-Z]+)$", cod)
+                                    if m_sub:
+                                        num, suf = m_sub.group(1), m_sub.group(2)
+                                        sub_cands.extend([f"{num}-{suf}", f"0{num}-{suf}"])
+                                        fis_cands.extend([num, f"TALHAO {num}", cod])
+                                    elif cod.isdigit():
+                                        num = str(int(cod))
+                                        fis_cands.extend([num, f"TALHAO {num}"])
                         return list(dict.fromkeys(sub_cands)), list(dict.fromkeys(fis_cands))
 
                     d_ini = _parse_date(dt_plantio)
@@ -1220,9 +1220,9 @@ def executar_importacao_itens(
                             continue
                         fazenda = fazenda_padrao
 
-                    sub_cands, fis_cands = _gerar_candidatos_pivo(pivo_talhao_cod or talhao_fisico_cod)
+                    sub_cands, fis_cands = _gerar_candidatos_talhao(pivo_talhao_cod or talhao_fisico_cod)
                     if talhao_fisico_cod and talhao_fisico_cod != pivo_talhao_cod:
-                        _, extra_fis = _gerar_candidatos_pivo(talhao_fisico_cod)
+                        _, extra_fis = _gerar_candidatos_talhao(talhao_fisico_cod)
                         for ef in extra_fis:
                             if ef not in fis_cands:
                                 fis_cands.append(ef)
@@ -1258,11 +1258,23 @@ def executar_importacao_itens(
                                 break
 
                     # Se ainda não existe Talhão Físico cadastrado na fazenda, cria automaticamente (mesmo sem shape/KML)
-                    raw_cod_pivo = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
-                    m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_pivo)
-                    if not talhao_fisico and fazenda and raw_cod_pivo:
-                        if m_pivo_cod:
-                            novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
+                    raw_cod_talhao = (pivo_talhao_cod or talhao_fisico_cod).strip().upper()
+                    raw_cod_fis_expl = (talhao_fisico_cod or "").strip().upper()
+                    if not talhao_fisico and fazenda and (raw_cod_fis_expl or raw_cod_talhao):
+                        novo_cod_fis = ""
+                        if raw_cod_fis_expl:
+                            m_expl_pivo = re.match(r"^P([1-9]\d*)$", raw_cod_fis_expl)
+                            novo_cod_fis = f"PIVO {int(m_expl_pivo.group(1))}" if m_expl_pivo else raw_cod_fis_expl[:50]
+                        else:
+                            m_pivo_cod = re.match(r"^P([1-9]\d*)([A-Z]*)$", raw_cod_talhao)
+                            m_gen_cod = re.match(r"^(.+?)\s*-\s*([A-Z]+)$", raw_cod_talhao)
+                            if m_pivo_cod:
+                                novo_cod_fis = f"PIVO {int(m_pivo_cod.group(1))}"
+                            elif m_gen_cod and m_gen_cod.group(1).strip():
+                                novo_cod_fis = m_gen_cod.group(1).strip()[:50]
+                            else:
+                                novo_cod_fis = raw_cod_talhao[:50]
+                        if novo_cod_fis:
                             talhao_fisico, created_tf = Talhao.objects.get_or_create(
                                 fazenda=fazenda,
                                 codigo=novo_cod_fis,
@@ -1277,9 +1289,9 @@ def executar_importacao_itens(
                                 from apps.pivots.vigencia import garantir_vigencia_inicial
                                 garantir_vigencia_inicial(talhao_fisico, user=usuario, motivo="Criado via Integração API")
 
-                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original do PIMS vinculado ao Talhão Físico
-                    if not pivo_talhao and fazenda and raw_cod_pivo:
-                        pt_codigo = raw_cod_pivo[:50]
+                    # Se ainda não existe o registro na tabela Talhão (PivoTalhao), cria com o código original vinculado ao Talhão Físico
+                    if not pivo_talhao and fazenda and raw_cod_talhao:
+                        pt_codigo = raw_cod_talhao[:50]
 
                         pivo_talhao = (
                             PivoTalhao.objects.filter(fazenda=fazenda, codigo__iexact=pt_codigo).first()
@@ -1869,12 +1881,6 @@ def executar_importacao_itens(
                     erros.append({"item": cod_final, "erro": "Nenhuma fazenda encontrada para vincular este talhão. Importe as Fazendas primeiro."})
                     continue
 
-                import re as _re_talhao
-                cod_up_check = cod_final.strip().upper()
-                if _re_talhao.match(r"^(P0\d|PA\d)", cod_up_check):
-                    total_ignorados += 1
-                    continue
-
                 pivo_fisico = None
                 if id_ext_fis_safe:
                     pivo_fisico = Talhao.objects.filter(id_externo=id_ext_fis_safe).first()
@@ -1883,9 +1889,12 @@ def executar_importacao_itens(
                     cod_up = cod_final.strip().upper()
                     fis_cands = [cod_up]
                     m_pf = re.match(r"^P([1-9]\d*)([A-Z]*)$", cod_up)
+                    m_gen_pf = re.match(r"^(.+?)\s*-\s*([A-Z]+)$", cod_up)
                     if m_pf:
                         num_pf = str(int(m_pf.group(1)))
                         fis_cands.extend([f"PIVO {num_pf}", f"PIVÔ {num_pf}", f"P{num_pf}", num_pf])
+                    elif m_gen_pf and m_gen_pf.group(1).strip():
+                        fis_cands.append(m_gen_pf.group(1).strip())
                     for cand in dict.fromkeys(fis_cands):
                         pivo_fisico = (
                             Talhao.objects.filter(codigo__iexact=cand, fazenda=fazenda).first()

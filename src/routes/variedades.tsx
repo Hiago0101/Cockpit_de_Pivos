@@ -51,12 +51,12 @@ import { usePermissions } from "@/hooks/usePermissions";
 export const Route = createFileRoute("/variedades")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Variedades — Cockpit de Pivôs" },
+      { title: "Cadastro de Variedades — Cockpit Agrícola" },
       {
         name: "description",
         content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores de integração externa.",
       },
-      { property: "og:title", content: "Cadastro de Variedades — Cockpit de Pivôs" },
+      { property: "og:title", content: "Cadastro de Variedades — Cockpit Agrícola" },
       {
         property: "og:description",
         content: "Cadastro, edição e manutenção de variedades e híbridos de culturas agrícolas e identificadores de integração externa.",

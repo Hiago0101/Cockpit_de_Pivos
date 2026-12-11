@@ -4,9 +4,9 @@ import { PlanningAlertsView } from "@/components/planejamento/PlanningAlertsView
 
 export const Route = createFileRoute("/alertas")({
   head: () => ({ meta: [
-    { title: "Alertas — Cockpit de Pivôs" },
+    { title: "Alertas — Cockpit Agrícola" },
     { name: "description", content: "Área de alertas e pendências de datas do planejamento agrícola." },
-    { property: "og:title", content: "Alertas — Cockpit de Pivôs" },
+    { property: "og:title", content: "Alertas — Cockpit Agrícola" },
     { property: "og:description", content: "Área de alertas e pendências de datas do planejamento agrícola." },
     { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
   ] }),

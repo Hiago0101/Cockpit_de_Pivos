@@ -77,10 +77,10 @@ import {
 export const Route = createFileRoute("/talhoes")({
   head: () => ({
     meta: [
-      { title: "Cadastro de Talhões Físicos — Cockpit de Pivôs" },
-      { name: "description", content: "Cadastro, edição e manutenção de talhões físicos de irrigação vinculados às fazendas." },
-      { property: "og:title", content: "Cadastro de Talhões Físicos — Cockpit de Pivôs" },
-      { property: "og:description", content: "Cadastro, edição e manutenção de talhões físicos de irrigação vinculados às fazendas." },
+      { title: "Cadastro de Talhões Físicos — Cockpit Agrícola" },
+      { name: "description", content: "Cadastro, edição e manutenção de talhões físicos produtivos (irrigados e sequeiro) vinculados às fazendas." },
+      { property: "og:title", content: "Cadastro de Talhões Físicos — Cockpit Agrícola" },
+      { property: "og:description", content: "Cadastro, edição e manutenção de talhões físicos produtivos (irrigados e sequeiro) vinculados às fazendas." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -283,7 +283,7 @@ function TalhoesPage() {
   // Modal de Sincronização com PIMS (Exclusivo Oracle direto)
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncAmbiente, setSyncAmbiente] = useState<"PROD" | "TESTE">("PROD");
-  const [syncFiltro, setSyncFiltro] = useState("PIVO");
+  const [syncFiltro, setSyncFiltro] = useState("");
   const [syncSobrescrever, setSyncSobrescrever] = useState(false);
   const [syncFazendaId, setSyncFazendaId] = useState("");
   const [isSyncing, setIsSyncing] = useState(false);
@@ -422,7 +422,7 @@ function TalhoesPage() {
       setFields(fieldsData);
       setPivotsTalhao(ptsData);
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível carregar os dados de pivôs físicos.");
+      toast.error(err?.message || "Não foi possível carregar os dados de talhões físicos.");
     } finally {
       setIsLoading(false);
     }
@@ -772,7 +772,7 @@ function TalhoesPage() {
               Cadastro de Talhão Físico
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-              Gerencie os talhões físicos (equipamentos de irrigação) vinculados às suas fazendas, códigos e descrições operacionais.
+              Gerencie os talhões físicos (irrigados e de sequeiro) vinculados às suas fazendas, códigos, áreas e descrições operacionais.
             </p>
           </div>
         </div>
@@ -1211,7 +1211,7 @@ function TalhoesPage() {
                               size="sm"
                               onClick={() => setViewingField(field)}
                               className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                              title="Visualizar Pivô"
+                              title="Visualizar Talhão Físico"
                             >
                               <Eye className="size-3.5 text-primary" />
                             </Button>
@@ -1234,7 +1234,7 @@ function TalhoesPage() {
                                 size="sm"
                                 onClick={() => handleOpenEdit(field)}
                                 className="h-8 px-2.5 text-xs cursor-pointer hover:bg-muted"
-                                title="Editar Pivô"
+                                title="Editar Talhão Físico"
                               >
                                 <Edit2 className="size-3.5" />
                               </Button>
@@ -1246,7 +1246,7 @@ function TalhoesPage() {
                                 size="sm"
                                 onClick={() => setFieldToDelete(field)}
                                 className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
-                                title="Excluir Pivô"
+                                title="Excluir Talhão Físico"
                               >
                                 <Trash2 className="size-3.5" />
                               </Button>
@@ -1273,7 +1273,7 @@ function TalhoesPage() {
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {editingField
-                ? "Atualize as informações do talhão físico de irrigação selecionado."
+                ? "Atualize as informações do talhão físico selecionado."
                 : "Preencha os dados do talhão físico e vincule-o a uma fazenda."}
             </DialogDescription>
           </DialogHeader>
@@ -1312,7 +1312,7 @@ function TalhoesPage() {
                 </Label>
                 <Input
                   id="codigo"
-                  placeholder="Ex: PIV-01, 102, P-A"
+                  placeholder="Ex: PIV-01, T-01, SQ-05"
                   value={formCodigo}
                   onChange={(e) => setFormCodigo(e.target.value.toUpperCase())}
                   required
@@ -1327,7 +1327,7 @@ function TalhoesPage() {
                 </Label>
                 <Input
                   id="descricao"
-                  placeholder="Ex: Pivô Central 01 Sede"
+                  placeholder="Ex: Talhão 01 Sede / Pivô 01"
                   value={formDescricao}
                   onChange={(e) => setFormDescricao(e.target.value)}
                   required
@@ -1549,7 +1549,7 @@ function TalhoesPage() {
                         <Input
                           value={formNovaVigenciaMotivo}
                           onChange={(e) => setFormNovaVigenciaMotivo(e.target.value)}
-                          placeholder="Ex: Reforma do pivô / Novo KML"
+                          placeholder="Ex: Redimensionamento do talhão / Novo KML"
                           className="h-8 text-xs bg-background"
                         />
                       </div>

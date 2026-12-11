@@ -62,6 +62,8 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  Droplets,
+  Sun,
 } from "lucide-react";
 import { isLightColor } from "@/lib/color-utils";
 
@@ -2031,7 +2033,7 @@ export function PivotPlanningGantt({
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-foreground">
-                    Planejamento dos Pivôs
+                    Planejamento dos Talhões
                   </h3>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -2095,7 +2097,7 @@ export function PivotPlanningGantt({
                       ? "bg-card text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                     }`}
-                  title="Agrupar todas as subdivisões na linha do talhão físico (pivô)"
+                  title="Agrupar todas as subdivisões na linha do talhão físico"
                 >
                   Talhão Físico
                 </button>
@@ -2362,7 +2364,7 @@ export function PivotPlanningGantt({
             ) : planningUnits.length === 0 ? (
               <div className="py-24 text-center text-xs text-muted-foreground space-y-2">
                 <p className="font-semibold text-foreground text-sm">Nenhuma fazenda ou talhão com planejamento encontrado.</p>
-                <p>Cadastre planos de plantio nos pivôs ou ajuste os filtros selecionados.</p>
+                <p>Cadastre planos de plantio nos talhões ou ajuste os filtros selecionados.</p>
               </div>
             ) : (
               <>
@@ -2613,7 +2615,7 @@ export function PivotPlanningGantt({
                             const areaTitle =
                               unit.areas_por_ciclo.length > 1
                                 ? `Área de referência: ${Number(unit.area_ha || 0).toFixed(1)} ha (variações nos ciclos: ${unit.areas_por_ciclo.map((a) => a.toFixed(1)).join(" / ")} ha)`
-                                : "Área do talhão / pivô";
+                                : "Área do talhão";
 
                             const totalLanes = timelineByUnit.unitTotalLanesMap?.get(unit.id) ?? 1;
                             const rowMinHeight = totalLanes * 32 + 8;
@@ -2642,6 +2644,34 @@ export function PivotPlanningGantt({
                                     <span className="truncate" title={unit.nome || unit.codigo}>
                                       {unit.nome || unit.codigo}
                                     </span>
+                                    {unit.condicao_irrigacao === "IRRIGADO" && (
+                                      <span
+                                        className="inline-flex items-center gap-0.5 rounded px-1 py-0 text-[9px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25 shrink-0"
+                                        title={
+                                          unit.tipo_irrigacao === "PIVO"
+                                            ? "Irrigado · Pivô"
+                                            : unit.tipo_irrigacao === "GOTEJAMENTO"
+                                            ? "Irrigado · Gotejamento"
+                                            : "Irrigado"
+                                        }
+                                      >
+                                        <Droplets className="size-2.5" />
+                                        {unit.tipo_irrigacao === "PIVO"
+                                          ? "Pivô"
+                                          : unit.tipo_irrigacao === "GOTEJAMENTO"
+                                          ? "Gotejo"
+                                          : "Irrig."}
+                                      </span>
+                                    )}
+                                    {unit.condicao_irrigacao === "SEQUEIRO" && (
+                                      <span
+                                        className="inline-flex items-center gap-0.5 rounded px-1 py-0 text-[9px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 shrink-0"
+                                        title="Sequeiro"
+                                      >
+                                        <Sun className="size-2.5" />
+                                        Seq.
+                                      </span>
+                                    )}
                                     <span className="text-[10px] text-muted-foreground font-normal ml-auto shrink-0">
                                       {unit.tipo === "PIVO" ? "Talhão Físico" : "Talhão"}
                                     </span>
@@ -2946,7 +2976,7 @@ export function PivotPlanningGantt({
                                                 <div className="flex items-center justify-between text-[9px] text-muted-foreground mt-0.5 leading-none gap-1">
                                                   <span className="truncate">
                                                     {isInherited
-                                                      ? `Área integrada ao ${unit.pivo_fisico_codigo || "pivô"} no ${evt.ciclo_descricao || "ciclo anterior"
+                                                      ? `Área integrada ao ${unit.pivo_fisico_codigo || "talhão"} no ${evt.ciclo_descricao || "ciclo anterior"
                                                       } (até ${barEndDate ? isoToBR(barEndDate) : ""})`
                                                       : `${barStartDate ? isoToBR(barStartDate) : ""} → ${barEndDate ? isoToBR(barEndDate) : ""
                                                       }${evt.area_planejada_ha
@@ -2978,7 +3008,7 @@ export function PivotPlanningGantt({
                                                 {unit.codigo} · {evt.cultura_nome}
                                               </div>
                                               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                                Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(barStartDate)} a {isoToBR(barEndDate)}), esta área integrava o {unit.pivo_fisico_codigo || "pivô"}.
+                                                Durante o {evt.ciclo_descricao || "ciclo anterior"} ({isoToBR(barStartDate)} a {isoToBR(barEndDate)}), esta área integrava o {unit.pivo_fisico_codigo || "talhão"}.
                                               </p>
                                             </div>
                                           ) : (

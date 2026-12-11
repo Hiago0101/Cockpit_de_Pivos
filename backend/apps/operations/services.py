@@ -181,7 +181,7 @@ def validar_sobreposicao_plano(attrs: dict, instance=None, user=None) -> None:
                 else (outro.pivo.codigo if outro.pivo
                 else (outro.talhao.codigo if outro.talhao else "unidade"))
             )
-            alvo_tipo = "pivô talhão" if outro.pivo_talhao else ("pivô" if outro.pivo else "talhão")
+            alvo_tipo = "talhão" if outro.pivo_talhao else ("pivô" if outro.pivo else "talhão físico")
 
             if not permite:
                 raise ValidationError({
@@ -189,12 +189,12 @@ def validar_sobreposicao_plano(attrs: dict, instance=None, user=None) -> None:
                         f"Conflito de datas no {alvo_tipo} {alvo_codigo}: o período solicitado ({cand_start.strftime('%d/%m/%Y')} a {cand_end.strftime('%d/%m/%Y')}) "
                         f"sobrepõe em {dias_sobrepostos} dias o cultivo de '{outro.cultura.nome}' ({outro_start.strftime('%d/%m/%Y')} a {outro_end.strftime('%d/%m/%Y')}), "
                         f"excedendo o limite de {dias_tolerancia} dias configurado nos parâmetros do sistema. "
-                        "Para cadastrar culturas simultâneas no mesmo pivô ou confirmar a sobreposição, habilite a permissão de sobreposição com justificativa auditável."
+                        "Para cadastrar culturas simultâneas no mesmo talhão ou confirmar a sobreposição, habilite a permissão de sobreposição com justificativa auditável."
                     )
                 })
             else:
                 if not justificativa or not str(justificativa).strip():
-                    attrs["justificativa_sobreposicao"] = "Cultivo simultâneo / duas culturas no mesmo pivô sem desmembramento"
+                    attrs["justificativa_sobreposicao"] = "Cultivo simultâneo / duas culturas no mesmo talhão sem desmembramento"
                 if user and user.is_authenticated:
                     attrs["autorizado_por"] = user
 
