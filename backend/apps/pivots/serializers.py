@@ -1,5 +1,15 @@
 from rest_framework import serializers
-from .models import Empresa, Fazenda, Talhao, Pivo, PivoTalhao, TalhaoVigencia, PivoTalhaoVigencia
+from .models import (
+    CondicaoIrrigacao,
+    Empresa,
+    Fazenda,
+    Pivo,
+    PivoTalhao,
+    PivoTalhaoVigencia,
+    Talhao,
+    TalhaoVigencia,
+    TipoIrrigacao,
+)
 from .vigencia import (
     criar_nova_vigencia,
     garantir_vigencia_inicial,
@@ -214,6 +224,8 @@ class PivoTalhaoVigenciaSerializer(serializers.ModelSerializer):
 class TalhaoSerializer(serializers.ModelSerializer):
     fazenda_nome = serializers.ReadOnlyField(source="fazenda.nome")
     fazenda_filial = serializers.ReadOnlyField(source="fazenda.filial")
+    condicao_irrigacao_display = serializers.CharField(source="get_condicao_irrigacao_display", read_only=True)
+    tipo_irrigacao_display = serializers.CharField(source="get_tipo_irrigacao_display", read_only=True)
     status_vigencia = serializers.SerializerMethodField()
     vigencias_count = serializers.SerializerMethodField()
     vigencia_ativa_id = serializers.SerializerMethodField()
@@ -235,6 +247,10 @@ class TalhaoSerializer(serializers.ModelSerializer):
             "descricao",
             "id_externo",
             "area_ha",
+            "condicao_irrigacao",
+            "condicao_irrigacao_display",
+            "tipo_irrigacao",
+            "tipo_irrigacao_display",
             "kml_nome",
             "geojson_geometria",
             "area_kml_ha",
@@ -260,6 +276,8 @@ class TalhaoSerializer(serializers.ModelSerializer):
             "descricao": {"required": False, "allow_blank": True},
             "id_externo": {"required": False, "allow_blank": True},
             "area_ha": {"required": False},
+            "condicao_irrigacao": {"required": False, "allow_blank": True},
+            "tipo_irrigacao": {"required": False, "allow_blank": True},
             "kml_nome": {"required": False, "allow_blank": True},
             "geojson_geometria": {"required": False, "allow_null": True},
             "area_kml_ha": {"required": False, "allow_null": True},
@@ -352,6 +370,28 @@ class TalhaoSerializer(serializers.ModelSerializer):
         if id_externo is not None:
             attrs["id_externo"] = str(id_externo).strip()
 
+        # 4.1. Condição e Tipo de Irrigação
+        cond_irr = (
+            attrs.get("condicao_irrigacao")
+            if "condicao_irrigacao" in attrs
+            else getattr(self.instance, "condicao_irrigacao", "")
+        )
+        tipo_irr = (
+            attrs.get("tipo_irrigacao")
+            if "tipo_irrigacao" in attrs
+            else getattr(self.instance, "tipo_irrigacao", "")
+        )
+        cond_irr = (cond_irr or "").strip().upper()
+        tipo_irr = (tipo_irr or "").strip().upper()
+        if cond_irr == CondicaoIrrigacao.SEQUEIRO:
+            tipo_irr = ""
+        elif tipo_irr and not cond_irr:
+            cond_irr = CondicaoIrrigacao.IRRIGADO
+        if "condicao_irrigacao" in attrs or (tipo_irr and not getattr(self.instance, "condicao_irrigacao", "")):
+            attrs["condicao_irrigacao"] = cond_irr
+        if "tipo_irrigacao" in attrs or cond_irr == CondicaoIrrigacao.SEQUEIRO:
+            attrs["tipo_irrigacao"] = tipo_irr
+
         # 5. Vigência: validação cronológica
         d_ini = attrs.get("data_inicio_vigencia") if "data_inicio_vigencia" in attrs else getattr(self.instance, "data_inicio_vigencia", None)
         d_fim = attrs.get("data_fim_vigencia") if "data_fim_vigencia" in attrs else getattr(self.instance, "data_fim_vigencia", None)
@@ -426,6 +466,8 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
     pivo_fisico_codigo = serializers.ReadOnlyField(source="pivo_fisico.codigo")
     pivo_fisico_nome = serializers.ReadOnlyField(source="pivo_fisico.nome")
     ciclo_descricao = serializers.ReadOnlyField(source="ciclo.descricao")
+    condicao_irrigacao_display = serializers.CharField(source="get_condicao_irrigacao_display", read_only=True)
+    tipo_irrigacao_display = serializers.CharField(source="get_tipo_irrigacao_display", read_only=True)
     status_vigencia = serializers.SerializerMethodField()
     vigencias_count = serializers.SerializerMethodField()
     vigencia_ativa_id = serializers.SerializerMethodField()
@@ -453,6 +495,10 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             "id_externo",
             "id_externo_fisico",
             "area_ha",
+            "condicao_irrigacao",
+            "condicao_irrigacao_display",
+            "tipo_irrigacao",
+            "tipo_irrigacao_display",
             "kml_nome",
             "geojson_geometria",
             "area_kml_ha",
@@ -481,6 +527,8 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             "id_externo": {"required": False, "allow_blank": True},
             "id_externo_fisico": {"required": False, "allow_blank": True},
             "area_ha": {"required": False},
+            "condicao_irrigacao": {"required": False, "allow_blank": True},
+            "tipo_irrigacao": {"required": False, "allow_blank": True},
             "kml_nome": {"required": False, "allow_blank": True},
             "geojson_geometria": {"required": False, "allow_null": True},
             "area_kml_ha": {"required": False, "allow_null": True},
@@ -578,6 +626,28 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
         id_externo_fisico = attrs.get("id_externo_fisico")
         if id_externo_fisico is not None:
             attrs["id_externo_fisico"] = str(id_externo_fisico).strip()
+
+        # Condição e Tipo de Irrigação
+        cond_irr = (
+            attrs.get("condicao_irrigacao")
+            if "condicao_irrigacao" in attrs
+            else getattr(self.instance, "condicao_irrigacao", "")
+        )
+        tipo_irr = (
+            attrs.get("tipo_irrigacao")
+            if "tipo_irrigacao" in attrs
+            else getattr(self.instance, "tipo_irrigacao", "")
+        )
+        cond_irr = (cond_irr or "").strip().upper()
+        tipo_irr = (tipo_irr or "").strip().upper()
+        if cond_irr == CondicaoIrrigacao.SEQUEIRO:
+            tipo_irr = ""
+        elif tipo_irr and not cond_irr:
+            cond_irr = CondicaoIrrigacao.IRRIGADO
+        if "condicao_irrigacao" in attrs or (tipo_irr and not getattr(self.instance, "condicao_irrigacao", "")):
+            attrs["condicao_irrigacao"] = cond_irr
+        if "tipo_irrigacao" in attrs or cond_irr == CondicaoIrrigacao.SEQUEIRO:
+            attrs["tipo_irrigacao"] = tipo_irr
 
         # Vigência: validação cronológica
         d_ini = attrs.get("data_inicio_vigencia") if "data_inicio_vigencia" in attrs else getattr(self.instance, "data_inicio_vigencia", None)
