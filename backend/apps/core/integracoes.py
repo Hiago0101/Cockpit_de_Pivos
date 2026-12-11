@@ -91,6 +91,20 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
                 "descricao": "Código da filial ou ID externo da fazenda proprietária",
                 "exemplo": "010101",
             },
+            {
+                "campo": "condicao_irrigacao",
+                "rotulo": "Condição de Irrigação",
+                "obrigatorio": False,
+                "descricao": "Condição hídrica do talhão (SEQUEIRO ou IRRIGADO)",
+                "exemplo": "IRRIGADO",
+            },
+            {
+                "campo": "tipo_irrigacao",
+                "rotulo": "Tipo de Irrigação",
+                "obrigatorio": False,
+                "descricao": "Tipo de irrigação quando Irrigado (PIVO ou GOTEJAMENTO)",
+                "exemplo": "PIVO",
+            },
         ],
         "mapeamento_padrao": {
             "id_externo": "ID_UPN3_FISICO",
@@ -98,6 +112,8 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "descricao": "CD_UPN3_FISICO",
             "area_ha": "QT_AREA_PROD",
             "fazenda_id_externo": "CD_FILIAL",
+            "condicao_irrigacao": "CONDICAO_IRRIGACAO, FG_IRRIGADO",
+            "tipo_irrigacao": "TIPO_IRRIGACAO, TP_IRRIGACAO",
         },
         "exemplo_payload_recebimento": {
             "ID_UPN3_FISICO": "5001",
@@ -160,6 +176,20 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
                 "descricao": "Código da filial ou ID externo da fazenda",
                 "exemplo": "010101",
             },
+            {
+                "campo": "condicao_irrigacao",
+                "rotulo": "Condição de Irrigação",
+                "obrigatorio": False,
+                "descricao": "Condição hídrica do talhão (SEQUEIRO ou IRRIGADO)",
+                "exemplo": "IRRIGADO",
+            },
+            {
+                "campo": "tipo_irrigacao",
+                "rotulo": "Tipo de Irrigação",
+                "obrigatorio": False,
+                "descricao": "Tipo de irrigação quando Irrigado (PIVO ou GOTEJAMENTO)",
+                "exemplo": "PIVO",
+            },
         ],
         "mapeamento_padrao": {
             "id_externo": "ID_UPNIVEL3",
@@ -168,6 +198,8 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "area_ha": "QT_AREA_PROD",
             "id_externo_fisico": "ID_UPN3_FISICO",
             "fazenda_id_externo": "CD_FILIAL",
+            "condicao_irrigacao": "CONDICAO_IRRIGACAO, FG_IRRIGADO",
+            "tipo_irrigacao": "TIPO_IRRIGACAO, TP_IRRIGACAO",
         },
         "exemplo_payload_recebimento": {
             "ID_UPNIVEL3": "8010",
@@ -596,6 +628,36 @@ def _normalizar_int_positivo_integracao(valor: Any) -> Optional[int]:
         return None
 
 
+def _normalizar_condicao_irrigacao(valor: Any) -> str:
+    if valor in (None, ""):
+        return ""
+    import unicodedata
+    s = "".join(
+        ch for ch in unicodedata.normalize("NFD", str(valor).strip().upper())
+        if unicodedata.category(ch) != "Mn"
+    )
+    if s in ("SEQUEIRO", "SEQ", "N", "NAO", "0", "FALSE"):
+        return "SEQUEIRO"
+    if s in ("IRRIGADO", "IRRIGADA", "IRR", "S", "SIM", "1", "TRUE"):
+        return "IRRIGADO"
+    return ""
+
+
+def _normalizar_tipo_irrigacao(valor: Any) -> str:
+    if valor in (None, ""):
+        return ""
+    import unicodedata
+    s = "".join(
+        ch for ch in unicodedata.normalize("NFD", str(valor).strip().upper())
+        if unicodedata.category(ch) != "Mn"
+    )
+    if "PIVO" in s:
+        return "PIVO"
+    if "GOTEJ" in s:
+        return "GOTEJAMENTO"
+    return ""
+
+
 def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], entidade: str) -> Dict[str, Any]:
     """
     Transforma um item do payload de recebimento (qualquer formato externo)
@@ -622,6 +684,10 @@ def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], en
 
         if campo_sistema == "dias_ciclo":
             resultado[campo_sistema] = _normalizar_int_positivo_integracao(valor_encontrado)
+        elif campo_sistema == "condicao_irrigacao":
+            resultado[campo_sistema] = _normalizar_condicao_irrigacao(valor_encontrado)
+        elif campo_sistema == "tipo_irrigacao":
+            resultado[campo_sistema] = _normalizar_tipo_irrigacao(valor_encontrado)
         elif valor_encontrado is None:
             resultado[campo_sistema] = ""
         elif isinstance(valor_encontrado, (int, float)):
@@ -1665,6 +1731,12 @@ def executar_importacao_itens(
                 id_ext = str(item.get("id_externo") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
                 area_ha = _normalizar_float_integracao(item.get("area_ha"))
+                cond_irr = _normalizar_condicao_irrigacao(item.get("condicao_irrigacao"))
+                tipo_irr = _normalizar_tipo_irrigacao(item.get("tipo_irrigacao"))
+                if cond_irr == "SEQUEIRO":
+                    tipo_irr = ""
+                elif tipo_irr and not cond_irr:
+                    cond_irr = "IRRIGADO"
 
                 if not codigo and not descricao:
                     continue
@@ -1711,6 +1783,12 @@ def executar_importacao_itens(
                                     obj.area_ha = area_ha
                                 if "fazenda" in campos_permitidos_api and fazenda:
                                     obj.fazenda = fazenda
+                                if "condicao_irrigacao" in campos_permitidos_api and cond_irr:
+                                    obj.condicao_irrigacao = cond_irr
+                                    if cond_irr == "SEQUEIRO":
+                                        obj.tipo_irrigacao = ""
+                                if "tipo_irrigacao" in campos_permitidos_api and tipo_irr and obj.condicao_irrigacao != "SEQUEIRO":
+                                    obj.tipo_irrigacao = tipo_irr
                                 if id_ext_safe and not obj.id_externo:
                                     obj.id_externo = id_ext_safe
                                 obj.save()
@@ -1729,6 +1807,8 @@ def executar_importacao_itens(
                                 nome=nome_final,
                                 descricao=desc_final,
                                 area_ha=area_ha,
+                                condicao_irrigacao=cond_irr,
+                                tipo_irrigacao=tipo_irr,
                                 id_externo=id_ext_safe,
                                 ativo=True,
                             )
@@ -1752,6 +1832,12 @@ def executar_importacao_itens(
                 id_ext_fisico = str(item.get("id_externo_fisico") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
                 area_ha = _normalizar_float_integracao(item.get("area_ha"))
+                cond_irr = _normalizar_condicao_irrigacao(item.get("condicao_irrigacao"))
+                tipo_irr = _normalizar_tipo_irrigacao(item.get("tipo_irrigacao"))
+                if cond_irr == "SEQUEIRO":
+                    tipo_irr = ""
+                elif tipo_irr and not cond_irr:
+                    cond_irr = "IRRIGADO"
 
                 if not codigo and not descricao:
                     continue
@@ -1832,6 +1918,12 @@ def executar_importacao_itens(
                                         obj.pivo_fisico = pivo_fisico
                                     if id_ext_fis_safe:
                                         obj.id_externo_fisico = id_ext_fis_safe
+                                if "condicao_irrigacao" in campos_permitidos_api and cond_irr:
+                                    obj.condicao_irrigacao = cond_irr
+                                    if cond_irr == "SEQUEIRO":
+                                        obj.tipo_irrigacao = ""
+                                if "tipo_irrigacao" in campos_permitidos_api and tipo_irr and obj.condicao_irrigacao != "SEQUEIRO":
+                                    obj.tipo_irrigacao = tipo_irr
                                 if id_ext_safe and not obj.id_externo:
                                     obj.id_externo = id_ext_safe
                                 obj.save()
@@ -1851,6 +1943,8 @@ def executar_importacao_itens(
                                 nome=nome_final,
                                 descricao=desc_final,
                                 area_ha=area_ha,
+                                condicao_irrigacao=cond_irr,
+                                tipo_irrigacao=tipo_irr,
                                 id_externo=id_ext_safe,
                                 id_externo_fisico=id_ext_fis_safe,
                                 ativo=True,

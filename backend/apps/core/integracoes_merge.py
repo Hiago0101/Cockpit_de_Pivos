@@ -42,9 +42,11 @@ from .audit import (
     validar_justificativa_alteracao,
 )
 from .integracoes import (
+    _normalizar_condicao_irrigacao,
     _normalizar_data_integracao,
     _normalizar_float_integracao,
     _normalizar_int_positivo_integracao,
+    _normalizar_tipo_irrigacao,
     executar_importacao_itens,
     obter_itens_mapeados_integracao,
 )
@@ -102,6 +104,8 @@ CAMPO_MERGE_PARA_DADOS_API: Dict[str, Dict[str, str]] = {
         "descricao": "descricao",
         "area_ha": "area_ha",
         "fazenda": "fazenda_id_externo",
+        "condicao_irrigacao": "condicao_irrigacao",
+        "tipo_irrigacao": "tipo_irrigacao",
     },
     "talhoes": {
         "codigo": "codigo",
@@ -109,6 +113,8 @@ CAMPO_MERGE_PARA_DADOS_API: Dict[str, Dict[str, str]] = {
         "area_ha": "area_ha",
         "pivo_fisico": "id_externo_fisico",
         "fazenda": "fazenda_id_externo",
+        "condicao_irrigacao": "condicao_irrigacao",
+        "tipo_irrigacao": "tipo_irrigacao",
     },
     "safras": {
         "nome": "nome",
@@ -172,6 +178,26 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "descricao", "rotulo": "Descrição / Nome", "padrao": True, "tipo": "text"},
             {"campo": "area_ha", "rotulo": "Área Produtiva (ha)", "padrao": True, "tipo": "number"},
             {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False, "tipo": "text"},
+            {
+                "campo": "condicao_irrigacao",
+                "rotulo": "Condição de Irrigação",
+                "padrao": True,
+                "tipo": "text",
+                "opcoes": [
+                    {"valor": "SEQUEIRO", "rotulo": "Sequeiro"},
+                    {"valor": "IRRIGADO", "rotulo": "Irrigado"},
+                ],
+            },
+            {
+                "campo": "tipo_irrigacao",
+                "rotulo": "Tipo de Irrigação",
+                "padrao": True,
+                "tipo": "text",
+                "opcoes": [
+                    {"valor": "PIVO", "rotulo": "Pivô"},
+                    {"valor": "GOTEJAMENTO", "rotulo": "Gotejamento"},
+                ],
+            },
         ],
     },
     "talhoes": {
@@ -188,6 +214,26 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "area_ha", "rotulo": "Área (ha)", "padrao": True, "tipo": "number"},
             {"campo": "pivo_fisico", "rotulo": "Talhão Físico Pai", "padrao": False, "tipo": "text"},
             {"campo": "fazenda", "rotulo": "Fazenda", "padrao": False, "tipo": "text"},
+            {
+                "campo": "condicao_irrigacao",
+                "rotulo": "Condição de Irrigação",
+                "padrao": True,
+                "tipo": "text",
+                "opcoes": [
+                    {"valor": "SEQUEIRO", "rotulo": "Sequeiro"},
+                    {"valor": "IRRIGADO", "rotulo": "Irrigado"},
+                ],
+            },
+            {
+                "campo": "tipo_irrigacao",
+                "rotulo": "Tipo de Irrigação",
+                "padrao": True,
+                "tipo": "text",
+                "opcoes": [
+                    {"valor": "PIVO", "rotulo": "Pivô"},
+                    {"valor": "GOTEJAMENTO", "rotulo": "Gotejamento"},
+                ],
+            },
         ],
     },
     "safras": {
@@ -1181,6 +1227,8 @@ def _extrair_valores_merge_instancia(entidade: str, obj: Any) -> Dict[str, str]:
             "descricao": obj.descricao or obj.nome or "",
             "area_ha": _fmt_num_str(obj.area_ha),
             "fazenda": obj.fazenda.nome if getattr(obj, "fazenda", None) else "",
+            "condicao_irrigacao": obj.condicao_irrigacao or "",
+            "tipo_irrigacao": obj.tipo_irrigacao or "",
         }
     if entidade == "talhoes":
         return {
@@ -1189,6 +1237,8 @@ def _extrair_valores_merge_instancia(entidade: str, obj: Any) -> Dict[str, str]:
             "area_ha": _fmt_num_str(obj.area_ha),
             "pivo_fisico": obj.pivo_fisico.codigo if getattr(obj, "pivo_fisico", None) else "",
             "fazenda": obj.fazenda.nome if getattr(obj, "fazenda", None) else "",
+            "condicao_irrigacao": obj.condicao_irrigacao or "",
+            "tipo_irrigacao": obj.tipo_irrigacao or "",
         }
     if entidade == "safras":
         return {
@@ -1309,6 +1359,18 @@ def aplicar_regras_automaticas_em_instancia(
             if area > 0:
                 obj.area_ha = area
                 mudou = True
+        if "condicao_irrigacao" in overrides:
+            ci = _normalizar_condicao_irrigacao(overrides["condicao_irrigacao"])
+            if ci:
+                obj.condicao_irrigacao = ci
+                if ci == "SEQUEIRO":
+                    obj.tipo_irrigacao = ""
+                mudou = True
+        if "tipo_irrigacao" in overrides:
+            ti = _normalizar_tipo_irrigacao(overrides["tipo_irrigacao"])
+            if ti and obj.condicao_irrigacao != "SEQUEIRO":
+                obj.tipo_irrigacao = ti
+                mudou = True
 
     elif entidade == "talhoes":
         if "codigo" in overrides and overrides["codigo"]:
@@ -1322,6 +1384,18 @@ def aplicar_regras_automaticas_em_instancia(
             area = _normalizar_float_integracao(overrides["area_ha"])
             if area > 0:
                 obj.area_ha = area
+                mudou = True
+        if "condicao_irrigacao" in overrides:
+            ci = _normalizar_condicao_irrigacao(overrides["condicao_irrigacao"])
+            if ci:
+                obj.condicao_irrigacao = ci
+                if ci == "SEQUEIRO":
+                    obj.tipo_irrigacao = ""
+                mudou = True
+        if "tipo_irrigacao" in overrides:
+            ti = _normalizar_tipo_irrigacao(overrides["tipo_irrigacao"])
+            if ti and obj.condicao_irrigacao != "SEQUEIRO":
+                obj.tipo_irrigacao = ti
                 mudou = True
 
     elif entidade == "safras":
@@ -2067,6 +2141,16 @@ def _aplicar_campos_merge_registro(
             faz = _resolver_fazenda_por_texto(str(dados_api.get("fazenda_id_externo") or ""), list(Fazenda.objects.all()))
             if faz:
                 obj.fazenda = faz
+        if "condicao_irrigacao" in campos_set:
+            ci = _normalizar_condicao_irrigacao(dados_api.get("condicao_irrigacao"))
+            if ci:
+                obj.condicao_irrigacao = ci
+                if ci == "SEQUEIRO":
+                    obj.tipo_irrigacao = ""
+        if "tipo_irrigacao" in campos_set:
+            ti = _normalizar_tipo_irrigacao(dados_api.get("tipo_irrigacao"))
+            if ti and obj.condicao_irrigacao != "SEQUEIRO":
+                obj.tipo_irrigacao = ti
         if vincular_id_externo and id_externo_api:
             id_safe = id_externo_api[:50]
             if not Talhao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
@@ -2104,6 +2188,16 @@ def _aplicar_campos_merge_registro(
                 pf = Talhao.objects.filter(id_externo=pf_raw[:50]).first() or Talhao.objects.filter(codigo__iexact=pf_raw[:50]).first()
                 if pf:
                     obj.pivo_fisico = pf
+        if "condicao_irrigacao" in campos_set:
+            ci = _normalizar_condicao_irrigacao(dados_api.get("condicao_irrigacao"))
+            if ci:
+                obj.condicao_irrigacao = ci
+                if ci == "SEQUEIRO":
+                    obj.tipo_irrigacao = ""
+        if "tipo_irrigacao" in campos_set:
+            ti = _normalizar_tipo_irrigacao(dados_api.get("tipo_irrigacao"))
+            if ti and obj.condicao_irrigacao != "SEQUEIRO":
+                obj.tipo_irrigacao = ti
         if vincular_id_externo and id_externo_api:
             id_safe = id_externo_api[:50]
             if not PivoTalhao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():

@@ -336,7 +336,7 @@ class TalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewsets.Mo
     vigencia_model = TalhaoVigencia
     vigencia_fk_name = "talhao"
     vigencia_permite_cascata = True
-    filterset_fields = ["fazenda"]
+    filterset_fields = ["fazenda", "condicao_irrigacao", "tipo_irrigacao"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial"]
     audit_tabela_nome = "Talhao"
     permission_module = "talhoes"
@@ -352,6 +352,12 @@ class TalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewsets.Mo
         fazenda_id = self.request.query_params.get("fazenda")
         if fazenda_id:
             qs = qs.filter(fazenda_id=fazenda_id)
+        cond_irr = (self.request.query_params.get("condicao_irrigacao") or "").strip().upper()
+        if cond_irr:
+            qs = qs.filter(condicao_irrigacao=cond_irr)
+        tipo_irr = (self.request.query_params.get("tipo_irrigacao") or "").strip().upper()
+        if tipo_irr:
+            qs = qs.filter(tipo_irrigacao=tipo_irr)
         if user.is_authenticated and not is_user_admin(user):
             profile = getattr(user, "profile", None)
             if profile and profile.fazendas.exists():
@@ -389,7 +395,7 @@ class PivoTalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewset
     vigencia_model = PivoTalhaoVigencia
     vigencia_fk_name = "pivo_talhao"
     vigencia_permite_cascata = False
-    filterset_fields = ["fazenda", "pivo_fisico", "ciclo"]
+    filterset_fields = ["fazenda", "pivo_fisico", "ciclo", "condicao_irrigacao", "tipo_irrigacao"]
     search_fields = ["codigo", "nome", "descricao", "fazenda__nome", "fazenda__filial", "id_externo", "id_externo_fisico"]
     audit_tabela_nome = "PivoTalhao"
     permission_module = "pivos_talhao"
@@ -405,6 +411,12 @@ class PivoTalhaoViewSet(_VigenciaViewSetMixin, AuditedModelViewSetMixin, viewset
         fazenda_id = self.request.query_params.get("fazenda")
         if fazenda_id:
             qs = qs.filter(fazenda_id=fazenda_id)
+        cond_irr = (self.request.query_params.get("condicao_irrigacao") or "").strip().upper()
+        if cond_irr:
+            qs = qs.filter(condicao_irrigacao=cond_irr)
+        tipo_irr = (self.request.query_params.get("tipo_irrigacao") or "").strip().upper()
+        if tipo_irr:
+            qs = qs.filter(tipo_irrigacao=tipo_irr)
         ciclo_id = self.request.query_params.get("ciclo")
         if ciclo_id:
             qs = qs.filter(ciclo_id=ciclo_id)

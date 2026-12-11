@@ -25,6 +25,8 @@ import {
   Clock,
   History,
   Calendar,
+  Droplets,
+  Sun,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,8 @@ import {
   type Variedade,
   type Ciclo,
   type StatusVigenciaTalhao,
+  type CondicaoIrrigacao,
+  type TipoIrrigacao,
 } from "@/services/api";
 import { usePermissions } from "@/hooks/usePermissions";
 import { CultureShapeModal } from "@/components/planejamento/CultureShapeModal";
@@ -215,6 +219,16 @@ function ShapeThumbnail({
   );
 }
 
+const CONDICAO_IRRIGACAO_LABELS: Record<string, string> = {
+  SEQUEIRO: "Sequeiro",
+  IRRIGADO: "Irrigado",
+};
+
+const TIPO_IRRIGACAO_LABELS: Record<string, string> = {
+  PIVO: "Pivô",
+  GOTEJAMENTO: "Gotejamento",
+};
+
 function PivosTalhaoPage() {
   const { canCreate, canEdit, canDelete, canSync } = usePermissions();
   const [items, setItems] = useState<PivotTalhao[]>([]);
@@ -226,6 +240,8 @@ function PivosTalhaoPage() {
   const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
   const [selectedPivotFilters, setSelectedPivotFilters] = useState<string[]>([]);
   const [selectedCicloFilters, setSelectedCicloFilters] = useState<string[]>([]);
+  const [condicaoIrrigacaoFilter, setCondicaoIrrigacaoFilter] = useState<string>("TODOS");
+  const [tipoIrrigacaoFilter, setTipoIrrigacaoFilter] = useState<string>("TODOS");
   const [vigenciaFilter, setVigenciaFilter] = useState<StatusVigenciaTalhao | "TODOS">("VIGENTE");
   const [vigenciaRefDate, setVigenciaRefDate] = useState("");
   const [vigenciasModalItem, setVigenciasModalItem] = useState<PivotTalhao | null>(null);
@@ -250,6 +266,8 @@ function PivosTalhaoPage() {
   const [formCodigo, setFormCodigo] = useState("");
   const [formDescricao, setFormDescricao] = useState("");
   const [formAreaHa, setFormAreaHa] = useState("");
+  const [formCondicaoIrrigacao, setFormCondicaoIrrigacao] = useState<CondicaoIrrigacao>("");
+  const [formTipoIrrigacao, setFormTipoIrrigacao] = useState<TipoIrrigacao>("");
   const [formIdExterno, setFormIdExterno] = useState("");
 
   // KML e Geometria do formulário
@@ -453,6 +471,8 @@ function PivosTalhaoPage() {
     setFormCodigo("");
     setFormDescricao("");
     setFormAreaHa("");
+    setFormCondicaoIrrigacao("");
+    setFormTipoIrrigacao("");
     setFormIdExterno("");
     setFormKmlNome("");
     setFormAreaKmlHa(null);
@@ -477,6 +497,8 @@ function PivosTalhaoPage() {
     setFormCodigo(item.codigo || "");
     setFormDescricao(item.descricao || item.nome || "");
     setFormAreaHa(item.area_ha ? String(item.area_ha) : "");
+    setFormCondicaoIrrigacao((item.condicao_irrigacao as CondicaoIrrigacao) || "");
+    setFormTipoIrrigacao((item.tipo_irrigacao as TipoIrrigacao) || "");
     setFormIdExterno(item.id_externo || "");
     setFormKmlNome(item.kml_nome || "");
     setFormAreaKmlHa(item.area_kml_ha ?? null);
@@ -502,6 +524,8 @@ function PivosTalhaoPage() {
     setFormCodigo(item.codigo || "");
     setFormDescricao(item.descricao || item.nome || "");
     setFormAreaHa(item.area_ha ? String(item.area_ha) : "");
+    setFormCondicaoIrrigacao((item.condicao_irrigacao as CondicaoIrrigacao) || "");
+    setFormTipoIrrigacao((item.tipo_irrigacao as TipoIrrigacao) || "");
     setFormIdExterno("");
     setFormKmlNome(item.kml_nome || "");
     setFormAreaKmlHa(item.area_kml_ha ?? null);
@@ -578,6 +602,8 @@ function PivosTalhaoPage() {
         descricao: cleanDescricao,
         nome: cleanDescricao.slice(0, 100),
         area_ha: formAreaHa ? Number(formAreaHa) : 0,
+        condicao_irrigacao: formCondicaoIrrigacao || "",
+        tipo_irrigacao: formCondicaoIrrigacao === "SEQUEIRO" ? "" : (formTipoIrrigacao || ""),
         kml_nome: formKmlNome || "",
         geojson_geometria: formGeojsonGeometria || null,
         area_kml_ha: formAreaKmlHa ?? null,
@@ -725,6 +751,20 @@ function PivosTalhaoPage() {
     if (selectedCicloFilters.length > 0 && (!it.ciclo || !selectedCicloFilters.includes(it.ciclo))) {
       return false;
     }
+    if (condicaoIrrigacaoFilter !== "TODOS") {
+      if (condicaoIrrigacaoFilter === "NAO_INFORMADO") {
+        if (it.condicao_irrigacao) return false;
+      } else if (it.condicao_irrigacao !== condicaoIrrigacaoFilter) {
+        return false;
+      }
+    }
+    if (tipoIrrigacaoFilter !== "TODOS") {
+      if (tipoIrrigacaoFilter === "NAO_INFORMADO") {
+        if (it.tipo_irrigacao) return false;
+      } else if (it.tipo_irrigacao !== tipoIrrigacaoFilter) {
+        return false;
+      }
+    }
     const term = searchTerm.toLowerCase();
     const matchesCodigo = it.codigo?.toLowerCase().includes(term);
     const matchesDescricao = it.descricao?.toLowerCase().includes(term);
@@ -737,8 +777,11 @@ function PivosTalhaoPage() {
     const matchesFazenda =
       farmObj?.nome.toLowerCase().includes(term) ||
       farmObj?.filial?.toLowerCase().includes(term);
+    const matchesIrrigacao =
+      (CONDICAO_IRRIGACAO_LABELS[it.condicao_irrigacao || ""] || "").toLowerCase().includes(term) ||
+      (TIPO_IRRIGACAO_LABELS[it.tipo_irrigacao || ""] || "").toLowerCase().includes(term);
 
-    return matchesCodigo || matchesDescricao || matchesPivoFisico || matchesCiclo || matchesFazenda;
+    return matchesCodigo || matchesDescricao || matchesPivoFisico || matchesCiclo || matchesFazenda || matchesIrrigacao;
   });
 
   const pivoTalhaoSortAccessors = useMemo(
@@ -759,6 +802,8 @@ function PivosTalhaoPage() {
         return it.pivo_fisico_codigo || pivotObj?.codigo || "";
       },
       area_ha: (it: PivotTalhao) => (it.area_ha != null ? Number(it.area_ha) : null),
+      irrigacao: (it: PivotTalhao) =>
+        `${CONDICAO_IRRIGACAO_LABELS[it.condicao_irrigacao || ""] || "ZZZ"}_${TIPO_IRRIGACAO_LABELS[it.tipo_irrigacao || ""] || ""}`,
       vigencia: (it: PivotTalhao) => {
         const st = computeStatusVigencia(it, vigenciaRefDate || undefined);
         const rank = st === "VIGENTE" ? 0 : st === "FUTURO" ? 1 : 2;
@@ -1023,6 +1068,39 @@ function PivosTalhaoPage() {
                 />
               </div>
             )}
+
+            <select
+              value={condicaoIrrigacaoFilter}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCondicaoIrrigacaoFilter(next);
+                if (next === "SEQUEIRO") setTipoIrrigacaoFilter("TODOS");
+                setCurrentPage(1);
+              }}
+              aria-label="Filtrar por Condição de Irrigação"
+              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+            >
+              <option value="TODOS">Todas as Condições</option>
+              <option value="IRRIGADO">Irrigado</option>
+              <option value="SEQUEIRO">Sequeiro</option>
+              <option value="NAO_INFORMADO">Sem Condição</option>
+            </select>
+
+            <select
+              value={tipoIrrigacaoFilter}
+              onChange={(e) => {
+                setTipoIrrigacaoFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              disabled={condicaoIrrigacaoFilter === "SEQUEIRO"}
+              aria-label="Filtrar por Tipo de Irrigação"
+              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="TODOS">Todos os Tipos Irrig.</option>
+              <option value="PIVO">Pivô</option>
+              <option value="GOTEJAMENTO">Gotejamento</option>
+              <option value="NAO_INFORMADO">Sem Tipo</option>
+            </select>
           </div>
         </div>
 
@@ -1166,6 +1244,9 @@ function PivosTalhaoPage() {
                     <SortableTh columnKey="area_ha" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                       Área (ha)
                     </SortableTh>
+                    <SortableTh columnKey="irrigacao" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
+                      Irrigação
+                    </SortableTh>
                     <SortableTh columnKey="vigencia" sortKey={itemSortKey} sortDir={itemSortDir} onSort={(k) => { toggleItemSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                       Vigência
                     </SortableTh>
@@ -1251,6 +1332,36 @@ function PivosTalhaoPage() {
                           <span className="font-bold text-foreground text-sm">
                             {item.area_ha ? `${Number(item.area_ha).toFixed(2)} ha` : "—"}
                           </span>
+                        </td>
+
+                        {/* Coluna Irrigação */}
+                        <td className="px-6 py-4">
+                          {item.condicao_irrigacao === "IRRIGADO" ? (
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge
+                                variant="outline"
+                                className="text-[11px] font-semibold gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                              >
+                                <Droplets className="size-3" />
+                                Irrigado
+                              </Badge>
+                              {item.tipo_irrigacao && (
+                                <span className="text-[11px] font-medium text-muted-foreground pl-0.5">
+                                  {TIPO_IRRIGACAO_LABELS[item.tipo_irrigacao] || item.tipo_irrigacao}
+                                </span>
+                              )}
+                            </div>
+                          ) : item.condicao_irrigacao === "SEQUEIRO" ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[11px] font-semibold gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                            >
+                              <Sun className="size-3" />
+                              Sequeiro
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground italic text-xs">—</span>
+                          )}
                         </td>
 
                         {/* Coluna Vigência */}
@@ -1425,7 +1536,21 @@ function PivosTalhaoPage() {
                   singleSelect={true}
                   options={[{ id: "", label: "Nenhum (Talhão avulso)" }, ...formPhysicalPivotOptions]}
                   selectedIds={formPivoFisicoId ? [formPivoFisicoId] : []}
-                  onChange={(ids) => setFormPivoFisicoId(ids[0] || "")}
+                  onChange={(ids) => {
+                    const selectedId = ids[0] || "";
+                    setFormPivoFisicoId(selectedId);
+                    if (selectedId && !formCondicaoIrrigacao) {
+                      const pf = physicalPivots.find((p) => p.id === selectedId);
+                      if (pf?.condicao_irrigacao) {
+                        setFormCondicaoIrrigacao(pf.condicao_irrigacao as CondicaoIrrigacao);
+                        setFormTipoIrrigacao(
+                          pf.condicao_irrigacao === "SEQUEIRO"
+                            ? ""
+                            : ((pf.tipo_irrigacao as TipoIrrigacao) || "")
+                        );
+                      }
+                    }
+                  }}
                   className="h-9 w-full"
                 />
               </div>
@@ -1494,6 +1619,57 @@ function PivosTalhaoPage() {
                   onChange={(e) => setFormAreaHa(e.target.value)}
                   className="h-9 text-xs sm:text-sm"
                 />
+              </div>
+
+              {/* Condição de Irrigação */}
+              <div className="space-y-1">
+                <Label htmlFor="pt_condicao_irrigacao" className="text-xs font-semibold">
+                  Condição de Irrigação
+                </Label>
+                <select
+                  id="pt_condicao_irrigacao"
+                  value={formCondicaoIrrigacao}
+                  onChange={(e) => {
+                    const val = e.target.value as CondicaoIrrigacao;
+                    setFormCondicaoIrrigacao(val);
+                    if (val === "SEQUEIRO") {
+                      setFormTipoIrrigacao("");
+                    }
+                  }}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs sm:text-sm shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="">Não informada</option>
+                  <option value="IRRIGADO">Irrigado</option>
+                  <option value="SEQUEIRO">Sequeiro</option>
+                </select>
+              </div>
+
+              {/* Tipo de Irrigação */}
+              <div className="space-y-1">
+                <Label htmlFor="pt_tipo_irrigacao" className="text-xs font-semibold">
+                  Tipo de Irrigação
+                </Label>
+                <select
+                  id="pt_tipo_irrigacao"
+                  value={formCondicaoIrrigacao === "SEQUEIRO" ? "" : formTipoIrrigacao}
+                  disabled={formCondicaoIrrigacao === "SEQUEIRO"}
+                  onChange={(e) => {
+                    const val = e.target.value as TipoIrrigacao;
+                    setFormTipoIrrigacao(val);
+                    if (val && !formCondicaoIrrigacao) {
+                      setFormCondicaoIrrigacao("IRRIGADO");
+                    }
+                  }}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs sm:text-sm shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">
+                    {formCondicaoIrrigacao === "SEQUEIRO"
+                      ? "Não se aplica (Sequeiro)"
+                      : "Não informado"}
+                  </option>
+                  <option value="PIVO">Pivô</option>
+                  <option value="GOTEJAMENTO">Gotejamento</option>
+                </select>
               </div>
 
               {/* ID Externo (Opcional) */}
@@ -1787,6 +1963,46 @@ function PivosTalhaoPage() {
                   </span>
                   <p className="font-bold text-foreground text-sm">
                     {viewingItem.area_ha ? `${Number(viewingItem.area_ha).toFixed(2)} ha` : "Não informada"}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Condição de Irrigação
+                  </span>
+                  <div>
+                    {viewingItem.condicao_irrigacao === "IRRIGADO" ? (
+                      <Badge
+                        variant="outline"
+                        className="text-xs font-semibold gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                      >
+                        <Droplets className="size-3" />
+                        Irrigado
+                      </Badge>
+                    ) : viewingItem.condicao_irrigacao === "SEQUEIRO" ? (
+                      <Badge
+                        variant="outline"
+                        className="text-xs font-semibold gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                      >
+                        <Sun className="size-3" />
+                        Sequeiro
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground italic text-xs">Não informada</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Tipo de Irrigação
+                  </span>
+                  <p className="font-semibold text-foreground text-sm">
+                    {viewingItem.condicao_irrigacao === "SEQUEIRO"
+                      ? "Não se aplica"
+                      : viewingItem.tipo_irrigacao
+                      ? TIPO_IRRIGACAO_LABELS[viewingItem.tipo_irrigacao] || viewingItem.tipo_irrigacao
+                      : "Não informado"}
                   </p>
                 </div>
 

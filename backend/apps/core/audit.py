@@ -107,6 +107,8 @@ FIELD_LABELS: Dict[str, str] = {
     "area_total_ha": "Área Total (ha)",
     "area_planejada_ha": "Área Planejada (ha)",
     "area_irrigada_ha": "Área Irrigada (ha)",
+    "condicao_irrigacao": "Condição de Irrigação",
+    "tipo_irrigacao": "Tipo de Irrigação",
     "area_kml_ha": "Área KML (ha)",
     "kml_nome": "Arquivo KML",
     "kml_conteudo": "Conteúdo KML",

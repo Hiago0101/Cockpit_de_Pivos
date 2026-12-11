@@ -56,6 +56,16 @@ class Fazenda(models.Model):
         ident = self.filial or self.codigo or str(self.id)[:8]
         return f"{self.nome} ({ident})"
 
+class CondicaoIrrigacao(models.TextChoices):
+    SEQUEIRO = "SEQUEIRO", "Sequeiro"
+    IRRIGADO = "IRRIGADO", "Irrigado"
+
+
+class TipoIrrigacao(models.TextChoices):
+    PIVO = "PIVO", "Pivô"
+    GOTEJAMENTO = "GOTEJAMENTO", "Gotejamento"
+
+
 class Talhao(models.Model):
     """Subdivisão geográfica e agronômica da fazenda."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -65,6 +75,20 @@ class Talhao(models.Model):
     descricao = models.CharField(max_length=255, blank=True, default="", help_text="Descrição do talhão")
     id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no sistema externo (opcional)")
     area_ha = models.DecimalField(max_digits=8, decimal_places=2, default=0.0, blank=True)
+    condicao_irrigacao = models.CharField(
+        max_length=20,
+        choices=CondicaoIrrigacao.choices,
+        blank=True,
+        default="",
+        help_text="Condição de irrigação do talhão (Sequeiro ou Irrigado)",
+    )
+    tipo_irrigacao = models.CharField(
+        max_length=20,
+        choices=TipoIrrigacao.choices,
+        blank=True,
+        default="",
+        help_text="Tipo de irrigação do talhão quando irrigado (Pivô ou Gotejamento)",
+    )
     # Georreferenciamento e KML
     kml_nome = models.CharField(max_length=255, blank=True, default="", help_text="Nome do arquivo KML vinculado")
     geojson_geometria = models.JSONField(null=True, blank=True, help_text="Geometria GeoJSON do polígono")
@@ -93,6 +117,12 @@ class Talhao(models.Model):
             self.nome = self.descricao[:100]
         elif self.nome and not self.descricao:
             self.descricao = self.nome
+        self.condicao_irrigacao = (self.condicao_irrigacao or "").strip().upper()
+        self.tipo_irrigacao = (self.tipo_irrigacao or "").strip().upper()
+        if self.condicao_irrigacao == CondicaoIrrigacao.SEQUEIRO:
+            self.tipo_irrigacao = ""
+        elif self.tipo_irrigacao and not self.condicao_irrigacao:
+            self.condicao_irrigacao = CondicaoIrrigacao.IRRIGADO
 
         # Antes de sobrescrever ou limpar a geometria do talhão físico, congela a geometria anterior
         # nos planejamentos inteiros (sem subdivisão) que ainda estavam sem snapshot
@@ -125,6 +155,20 @@ class PivoTalhao(models.Model):
     id_externo = models.CharField(max_length=50, blank=True, default="", help_text="Identificador no sistema externo")
     id_externo_fisico = models.CharField(max_length=50, blank=True, default="", help_text="ID Externo do Pivô Físico")
     area_ha = models.DecimalField(max_digits=10, decimal_places=2, default=0.0, blank=True)
+    condicao_irrigacao = models.CharField(
+        max_length=20,
+        choices=CondicaoIrrigacao.choices,
+        blank=True,
+        default="",
+        help_text="Condição de irrigação do talhão (Sequeiro ou Irrigado)",
+    )
+    tipo_irrigacao = models.CharField(
+        max_length=20,
+        choices=TipoIrrigacao.choices,
+        blank=True,
+        default="",
+        help_text="Tipo de irrigação do talhão quando irrigado (Pivô ou Gotejamento)",
+    )
     # Georreferenciamento e KML
     kml_nome = models.CharField(max_length=255, blank=True, default="", help_text="Nome do arquivo KML vinculado")
     geojson_geometria = models.JSONField(null=True, blank=True, help_text="Geometria GeoJSON do polígono")
@@ -153,6 +197,12 @@ class PivoTalhao(models.Model):
             self.nome = self.descricao[:100]
         elif self.nome and not self.descricao:
             self.descricao = self.nome
+        self.condicao_irrigacao = (self.condicao_irrigacao or "").strip().upper()
+        self.tipo_irrigacao = (self.tipo_irrigacao or "").strip().upper()
+        if self.condicao_irrigacao == CondicaoIrrigacao.SEQUEIRO:
+            self.tipo_irrigacao = ""
+        elif self.tipo_irrigacao and not self.condicao_irrigacao:
+            self.condicao_irrigacao = CondicaoIrrigacao.IRRIGADO
 
         # Antes de sobrescrever ou limpar uma geometria já existente, congela a geometria anterior
         # nos planejamentos existentes que ainda estavam sem snapshot (ex: criados/importados antes do KML)

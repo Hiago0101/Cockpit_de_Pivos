@@ -51,6 +51,8 @@ export interface Farm {
 }
 
 export type StatusVigenciaTalhao = "VIGENTE" | "FUTURO" | "ENCERRADO";
+export type CondicaoIrrigacao = "SEQUEIRO" | "IRRIGADO" | "";
+export type TipoIrrigacao = "PIVO" | "GOTEJAMENTO" | "";
 
 export interface TalhaoVigenciaItem {
   id: string;
@@ -111,6 +113,10 @@ export interface Field {
 
   id_externo?: string;
   area_ha?: number;
+  condicao_irrigacao?: CondicaoIrrigacao;
+  condicao_irrigacao_display?: string;
+  tipo_irrigacao?: TipoIrrigacao;
+  tipo_irrigacao_display?: string;
   kml_nome?: string;
   geojson_geometria?: { type: string; coordinates: number[][][] } | null;
   area_kml_ha?: number | null;
@@ -151,6 +157,10 @@ export interface PivotTalhao {
 
   id_externo_fisico?: string;
   area_ha?: number;
+  condicao_irrigacao?: CondicaoIrrigacao;
+  condicao_irrigacao_display?: string;
+  tipo_irrigacao?: TipoIrrigacao;
+  tipo_irrigacao_display?: string;
   kml_nome?: string;
   geojson_geometria?: { type: string; coordinates: number[][][] } | null;
   area_kml_ha?: number | null;

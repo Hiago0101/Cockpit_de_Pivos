@@ -17,6 +17,29 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.7.0",
+    data: "11/12/2026",
+    titulo: "Classificação de Condição e Tipo de Irrigação nos Talhões",
+    resumo:
+      "Os cadastros de Talhão Físico e Talhão (Subdivisão) agora permitem classificar áreas de Sequeiro ou Irrigado e identificar o Tipo de Irrigação (Pivô ou Gotejamento), com filtros dedicados e suporte nas integrações via API.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Talhões",
+        titulo: "Campos Condição de Irrigação e Tipo de Irrigação nos talhões físico e lógico",
+        descricao:
+          "Adicionados os campos Condição de Irrigação (Sequeiro / Irrigado) e Tipo de Irrigação (Pivô / Gotejamento) no cadastro, visualização, duplicação, listagem e filtros de Talhão Físico e Talhão. Quando marcado como Sequeiro, o Tipo de Irrigação é automaticamente bloqueado e limpo; ao vincular um Talhão Físico em um novo Talhão, a classificação é herdada automaticamente como sugestão.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Integrações API",
+        titulo: "Mapeamento e conciliação de Condição e Tipo de Irrigação via API",
+        descricao:
+          "Os novos campos de condição e tipo de irrigação foram disponibilizados no mapeamento de payload, no fluxo de conciliação (Merge) e nas regras automáticas das integrações de Talhão Físico e Talhão.",
+      },
+    ],
+  },
+  {
     versao: "1.6.0",
     data: "10/12/2026",
     titulo: "Vigência e Histórico Temporal de Talhões Físicos e Subdivisões",
