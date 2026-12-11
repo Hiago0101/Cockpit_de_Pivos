@@ -25,6 +25,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "novidade",
+        modulo: "Cockpit & Planejamento",
+        titulo: "Filtro hierárquico (drilldown) de Irrigação em Cockpit, Planejamento e Talhões",
+        descricao:
+          "Disponibilizado filtro unificado em árvore (Irrigado › Pivô / Gotejamento, Sequeiro e Não informado) com contagem dinâmica nas telas de Cockpit (sincronizando Cronograma e Mapa), Planejamento Agrícola, Talhão Físico e Talhão.",
+      },
+      {
+        categoria: "novidade",
         modulo: "Talhões",
         titulo: "Campos Condição de Irrigação e Tipo de Irrigação nos talhões físico e lógico",
         descricao:

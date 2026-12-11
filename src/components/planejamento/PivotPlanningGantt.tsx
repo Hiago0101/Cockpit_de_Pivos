@@ -18,6 +18,11 @@ import { PlanFormModal } from "./PlanFormModal";
 import { isVigenteNoPeriodo, formatIsoDateBr } from "@/lib/vigencia";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import {
+  IrrigationFilterSelect,
+  computeIrrigationCounts,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
+import {
   HierarchicalFieldFilterSelect,
   type HierarchicalFieldGroup,
 } from "@/components/common/HierarchicalFieldFilterSelect";
@@ -68,6 +73,7 @@ export interface CockpitSharedFilters {
   seasonIds: string[];
   cropIds: string[];
   cropNames: string[];
+  irrigationFilters: string[];
   showUnplanned: boolean;
   viewMode: "logico" | "fisico";
   colorMode: "cultura" | "parceiro";
@@ -340,6 +346,7 @@ export function PivotPlanningGantt({
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
+  const [selectedIrrigations, setSelectedIrrigations] = useState<string[]>([]);
   const [showUnplanned, setShowUnplanned] = useState<boolean>(false);
   const [groupByUnit, setGroupByUnit] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"logico" | "fisico">("fisico");
@@ -595,6 +602,7 @@ export function PivotPlanningGantt({
       seasonIds: selectedSeasons,
       cropIds: selectedCrops,
       cropNames: selectedCrops.map((id) => cropNameById.get(String(id)) || "").filter(Boolean),
+      irrigationFilters: selectedIrrigations,
       showUnplanned,
       viewMode,
       colorMode,
@@ -605,6 +613,7 @@ export function PivotPlanningGantt({
     selectedUnits,
     selectedSeasons,
     selectedCrops,
+    selectedIrrigations,
     showUnplanned,
     viewMode,
     colorMode,
@@ -906,8 +915,8 @@ export function PivotPlanningGantt({
     return Math.max(0, Math.min(100, (daysFromStart / totalWindowDays) * 100));
   }, [effectiveRefDate, windowStart, windowEnd, totalWindowDays]);
 
-  // Unidades de planejamento consolidadas por (fazenda, codigo) antes do filtro de talhão
-  const allPlanningUnits = useMemo(() => {
+  // Unidades de planejamento consolidadas por (fazenda, codigo) antes do filtro de irrigação e talhão
+  const farmFilteredUnits = useMemo(() => {
     const unitMap = new Map<
       string,
       {
@@ -925,6 +934,8 @@ export function PivotPlanningGantt({
         hasVisibleEvent: boolean;
         data_inicio_vigencia?: string | null;
         data_fim_vigencia?: string | null;
+        condicao_irrigacao?: string;
+        tipo_irrigacao?: string;
       }
     >();
 
@@ -1040,6 +1051,18 @@ export function PivotPlanningGantt({
             viewMode === "fisico"
               ? physFieldObj?.data_fim_vigencia ?? evt.talhao_data_fim_vigencia ?? null
               : firstPt?.data_fim_vigencia ?? physFieldObj?.data_fim_vigencia ?? evt.talhao_data_fim_vigencia ?? null,
+          condicao_irrigacao:
+            viewMode === "fisico"
+              ? physFieldObj?.condicao_irrigacao || firstPt?.condicao_irrigacao || ""
+              : firstPt?.condicao_irrigacao || physFieldObj?.condicao_irrigacao || "",
+          tipo_irrigacao:
+            viewMode === "fisico"
+              ? physFieldObj?.condicao_irrigacao
+                ? physFieldObj.tipo_irrigacao || ""
+                : firstPt?.tipo_irrigacao || ""
+              : firstPt?.condicao_irrigacao
+              ? firstPt.tipo_irrigacao || ""
+              : physFieldObj?.tipo_irrigacao || "",
         });
       } else {
         const existing = unitMap.get(key)!;
@@ -1095,6 +1118,9 @@ export function PivotPlanningGantt({
           if (!unitMap.has(key)) {
             const isSubTalhaoUnit = Boolean(pfCode && codigo !== pfCode);
             const areaVal = Number(pt.area_ha || pt.area_kml_ha || 0);
+            const pfObj = pt.pivo_fisico
+              ? fields.find((f) => String(f.id) === String(pt.pivo_fisico))
+              : undefined;
             unitMap.set(key, {
               id: key,
               tipo: isSubTalhaoUnit ? "TALHAO" : "PIVO",
@@ -1109,6 +1135,10 @@ export function PivotPlanningGantt({
               hasVisibleEvent: false,
               data_inicio_vigencia: pt.data_inicio_vigencia ?? null,
               data_fim_vigencia: pt.data_fim_vigencia ?? null,
+              condicao_irrigacao: pt.condicao_irrigacao || pfObj?.condicao_irrigacao || "",
+              tipo_irrigacao: pt.condicao_irrigacao
+                ? pt.tipo_irrigacao || ""
+                : pfObj?.tipo_irrigacao || "",
             });
           }
         }
@@ -1136,6 +1166,8 @@ export function PivotPlanningGantt({
           hasVisibleEvent: false,
           data_inicio_vigencia: fl.data_inicio_vigencia ?? null,
           data_fim_vigencia: fl.data_fim_vigencia ?? null,
+          condicao_irrigacao: fl.condicao_irrigacao || "",
+          tipo_irrigacao: fl.tipo_irrigacao || "",
         });
       }
     }
@@ -1151,6 +1183,22 @@ export function PivotPlanningGantt({
     }
     return list;
   }, [pivots, fields, pivotsTalhao, farms, calendarData.events, selectedFarms, effectiveRefDate, windowStart, windowEnd, showUnplanned, viewMode]);
+
+  const irrigationCounts = useMemo(
+    () =>
+      computeIrrigationCounts(farmFilteredUnits, (u) => ({
+        condicao: u.condicao_irrigacao,
+        tipo: u.tipo_irrigacao,
+      })),
+    [farmFilteredUnits]
+  );
+
+  const allPlanningUnits = useMemo(() => {
+    if (selectedIrrigations.length === 0) return farmFilteredUnits;
+    return farmFilteredUnits.filter((u) =>
+      matchesIrrigationFilter(selectedIrrigations, u.condicao_irrigacao, u.tipo_irrigacao)
+    );
+  }, [farmFilteredUnits, selectedIrrigations]);
 
   // Grupos hierárquicos (Talhão Físico -> Divisões) baseados estritamente nos dados visíveis no Gantt
   const hierarchicalUnitGroups = useMemo<HierarchicalFieldGroup[]>(() => {
@@ -2208,7 +2256,7 @@ export function PivotPlanningGantt({
           </div>
 
           {/* Linha de Filtros (exibindo apenas opções que possuem planejamento) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 pt-1 border-t border-border/60 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 pt-1 border-t border-border/60 items-center">
             <SearchableFilterSelect
               label="Fazendas"
               allLabel={showUnplanned ? "Todas as Fazendas" : "Todas as Fazendas com Planejamento"}
@@ -2225,6 +2273,12 @@ export function PivotPlanningGantt({
               groups={hierarchicalUnitGroups}
               selectedIds={selectedUnits}
               onChange={setSelectedUnits}
+            />
+
+            <IrrigationFilterSelect
+              selectedKeys={selectedIrrigations}
+              onChange={setSelectedIrrigations}
+              counts={irrigationCounts}
             />
 
             <SearchableFilterSelect

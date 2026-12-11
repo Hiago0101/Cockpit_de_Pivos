@@ -54,6 +54,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import {
+  IrrigationFilterSelect,
+  computeIrrigationCounts,
+  matchesIrrigationFilter,
+} from "@/components/common/IrrigationFilterSelect";
 import { SortableTh, useTableSort } from "@/components/common/SortableTableHeader";
 import {
   api,
@@ -240,8 +245,7 @@ function PivosTalhaoPage() {
   const [selectedFarmFilters, setSelectedFarmFilters] = useState<string[]>([]);
   const [selectedPivotFilters, setSelectedPivotFilters] = useState<string[]>([]);
   const [selectedCicloFilters, setSelectedCicloFilters] = useState<string[]>([]);
-  const [condicaoIrrigacaoFilter, setCondicaoIrrigacaoFilter] = useState<string>("TODOS");
-  const [tipoIrrigacaoFilter, setTipoIrrigacaoFilter] = useState<string>("TODOS");
+  const [irrigationFilters, setIrrigationFilters] = useState<string[]>([]);
   const [vigenciaFilter, setVigenciaFilter] = useState<StatusVigenciaTalhao | "TODOS">("VIGENTE");
   const [vigenciaRefDate, setVigenciaRefDate] = useState("");
   const [vigenciasModalItem, setVigenciasModalItem] = useState<PivotTalhao | null>(null);
@@ -737,6 +741,29 @@ function PivosTalhaoPage() {
     return areaChanged || kmlChanged;
   }, [editingItem, formAreaHa, formKmlNome, formGeojsonGeometria]);
 
+  // Contagens por irrigação (baseado nos demais filtros ativos)
+  const irrigationCounts = useMemo(() => {
+    const base = items.filter((it) => {
+      if (!vigenciaRefDate && vigenciaFilter !== "TODOS") {
+        if (computeStatusVigencia(it) !== vigenciaFilter) return false;
+      }
+      if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(it.fazenda)) {
+        return false;
+      }
+      if (selectedPivotFilters.length > 0 && (!it.pivo_fisico || !selectedPivotFilters.includes(it.pivo_fisico))) {
+        return false;
+      }
+      if (selectedCicloFilters.length > 0 && (!it.ciclo || !selectedCicloFilters.includes(it.ciclo))) {
+        return false;
+      }
+      return true;
+    });
+    return computeIrrigationCounts(base, (it) => ({
+      condicao: it.condicao_irrigacao,
+      tipo: it.tipo_irrigacao,
+    }));
+  }, [items, vigenciaRefDate, vigenciaFilter, selectedFarmFilters, selectedPivotFilters, selectedCicloFilters]);
+
   // Filtragem
   const filteredItems = items.filter((it) => {
     if (!vigenciaRefDate && vigenciaFilter !== "TODOS") {
@@ -751,19 +778,8 @@ function PivosTalhaoPage() {
     if (selectedCicloFilters.length > 0 && (!it.ciclo || !selectedCicloFilters.includes(it.ciclo))) {
       return false;
     }
-    if (condicaoIrrigacaoFilter !== "TODOS") {
-      if (condicaoIrrigacaoFilter === "NAO_INFORMADO") {
-        if (it.condicao_irrigacao) return false;
-      } else if (it.condicao_irrigacao !== condicaoIrrigacaoFilter) {
-        return false;
-      }
-    }
-    if (tipoIrrigacaoFilter !== "TODOS") {
-      if (tipoIrrigacaoFilter === "NAO_INFORMADO") {
-        if (it.tipo_irrigacao) return false;
-      } else if (it.tipo_irrigacao !== tipoIrrigacaoFilter) {
-        return false;
-      }
+    if (!matchesIrrigationFilter(irrigationFilters, it.condicao_irrigacao, it.tipo_irrigacao)) {
+      return false;
     }
     const term = searchTerm.toLowerCase();
     const matchesCodigo = it.codigo?.toLowerCase().includes(term);
@@ -1069,38 +1085,16 @@ function PivosTalhaoPage() {
               </div>
             )}
 
-            <select
-              value={condicaoIrrigacaoFilter}
-              onChange={(e) => {
-                const next = e.target.value;
-                setCondicaoIrrigacaoFilter(next);
-                if (next === "SEQUEIRO") setTipoIrrigacaoFilter("TODOS");
-                setCurrentPage(1);
-              }}
-              aria-label="Filtrar por Condição de Irrigação"
-              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
-            >
-              <option value="TODOS">Todas as Condições</option>
-              <option value="IRRIGADO">Irrigado</option>
-              <option value="SEQUEIRO">Sequeiro</option>
-              <option value="NAO_INFORMADO">Sem Condição</option>
-            </select>
-
-            <select
-              value={tipoIrrigacaoFilter}
-              onChange={(e) => {
-                setTipoIrrigacaoFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              disabled={condicaoIrrigacaoFilter === "SEQUEIRO"}
-              aria-label="Filtrar por Tipo de Irrigação"
-              className="h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option value="TODOS">Todos os Tipos Irrig.</option>
-              <option value="PIVO">Pivô</option>
-              <option value="GOTEJAMENTO">Gotejamento</option>
-              <option value="NAO_INFORMADO">Sem Tipo</option>
-            </select>
+            <div className="w-52 sm:w-56">
+              <IrrigationFilterSelect
+                selectedKeys={irrigationFilters}
+                onChange={(keys) => {
+                  setIrrigationFilters(keys);
+                  setCurrentPage(1);
+                }}
+                counts={irrigationCounts}
+              />
+            </div>
           </div>
         </div>
 

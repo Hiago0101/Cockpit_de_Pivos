@@ -3,6 +3,7 @@ import L from "leaflet";
 import { Link } from "@tanstack/react-router";
 import { api, type CropPlan, type PivotTalhao, type Field, type Crop, type Partner } from "@/services/api";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { matchesIrrigationFilter } from "@/components/common/IrrigationFilterSelect";
 import {
   HierarchicalFieldFilterSelect,
   type HierarchicalFieldGroup,
@@ -1034,6 +1035,27 @@ export function PivotGeoMap({
             );
           });
           if (!matchCrop) return false;
+        }
+
+        // 5. Irrigação (Condição / Tipo)
+        if (externalFilters.irrigationFilters && externalFilters.irrigationFilters.length > 0) {
+          const matchedPt = props.id_talhao
+            ? pivotsTalhao.find((pt) => String(pt.id) === String(props.id_talhao))
+            : undefined;
+          const matchedField =
+            (props.id_talhao
+              ? fields.find((f) => String(f.id) === String(props.id_talhao))
+              : undefined) ||
+            (matchedPt?.pivo_fisico
+              ? fields.find((f) => String(f.id) === String(matchedPt.pivo_fisico))
+              : undefined);
+          const cond = matchedPt?.condicao_irrigacao || matchedField?.condicao_irrigacao || "";
+          const tipo = matchedPt?.condicao_irrigacao
+            ? matchedPt.tipo_irrigacao || ""
+            : matchedField?.tipo_irrigacao || "";
+          if (!matchesIrrigationFilter(externalFilters.irrigationFilters, cond, tipo)) {
+            return false;
+          }
         }
 
         return true;
