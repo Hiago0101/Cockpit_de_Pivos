@@ -24,6 +24,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Nova página interativa 'Como Funciona' para onboarding de novos usuários apresentando todo o fluxo operacional do sistema, responsáveis configuráveis por etapa, ciclo de status, matriz de grupos e ajuda contextual no topo de todas as telas.",
     alteracoes: [
       {
+        categoria: "melhoria",
+        modulo: "Plataforma",
+        titulo: "Layout fluido em tela cheia adaptável para monitores grandes e ultrawide",
+        descricao:
+          "Removida a limitação fixa de largura máxima das telas do sistema (Cockpit, Planejamento, Cadastros, Indicadores, Administração, Sobre & Novidades e Como Funciona), aproveitando integralmente a largura de monitores maiores e ultrawide mantendo margens laterais confortáveis.",
+      },
+      {
         categoria: "novidade",
         modulo: "Plataforma",
         titulo: "Página interativa 'Como Funciona' com fluxo operacional passo a passo",

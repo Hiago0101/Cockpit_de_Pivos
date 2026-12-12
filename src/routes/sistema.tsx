@@ -197,7 +197,7 @@ function SobreENovidadesPage() {
   };
 
   return (
-    <div className="flex-1 space-y-6 p-5 sm:p-8 max-w-6xl mx-auto w-full">
+    <div className="flex-1 min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:px-10">
       {/* Banner Institucional / Hero */}
       <Card className="border-border overflow-hidden shadow-xs">
         <div className="bg-gradient-to-r from-primary/10 via-primary/[0.04] to-transparent p-5 sm:p-6">

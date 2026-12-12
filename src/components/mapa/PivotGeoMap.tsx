@@ -2183,7 +2183,7 @@ export function PivotGeoMap({
           className={
             isFullscreen
               ? "relative z-0 isolate w-full flex-1 min-h-0"
-              : "relative z-0 isolate w-full h-[540px] lg:h-[580px]"
+              : "relative z-0 isolate w-full h-[540px] lg:h-[600px] 2xl:h-[680px]"
           }
           style={isFullscreen ? undefined : { minHeight: "440px" }}
         >
