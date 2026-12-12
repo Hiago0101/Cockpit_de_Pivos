@@ -451,7 +451,7 @@ function GuiaFluxoOperacionalPage() {
   const editCurrentEtapa = editEtapas.find((e) => e.id === editActiveEtapaId) || editEtapas[0] || null;
 
   return (
-    <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
+    <div className="flex-1 min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:px-10">
       {/* Cabeçalho / Hero */}
       <Card className="border-border overflow-hidden shadow-xs">
         <div className="bg-gradient-to-r from-primary/10 via-sky-500/[0.05] to-transparent p-5 sm:p-6">
@@ -658,20 +658,26 @@ function GuiaFluxoOperacionalPage() {
                     </div>
                   </div>
 
-                  <div className="mt-3 pt-2 border-t border-border/50 flex items-center justify-between gap-1">
+                  <div className="mt-3 pt-2 border-t border-border/50 flex flex-col items-start gap-1">
                     <Badge
                       variant="outline"
-                      className={`text-[9px] py-0 h-4.5 px-1.5 font-semibold ${role.badgeClass}`}
+                      className={`text-[10px] py-0.5 px-2 leading-none font-semibold whitespace-nowrap shrink-0 ${role.badgeClass}`}
                     >
                       {role.label}
                     </Badge>
-                    {etapa.status_relacionados.length > 0 && (
-                      <span className="text-[9px] font-semibold text-muted-foreground truncate">
-                        {etapa.status_relacionados
-                          .map((s) => STATUS_META[s]?.label || s)
-                          .join(" → ")}
-                      </span>
-                    )}
+                    {etapa.status_relacionados.length > 0 && (() => {
+                      const statusChain = etapa.status_relacionados
+                        .map((s) => STATUS_META[s]?.label || s)
+                        .join(" → ");
+                      return (
+                        <span
+                          className="text-[10px] font-medium text-muted-foreground truncate w-full"
+                          title={statusChain}
+                        >
+                          {statusChain}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </button>
               );

@@ -158,7 +158,7 @@ function AppHeader() {
     : "";
 
   return (
-    <header className="sticky top-0 z-[46] grid h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-[46] grid h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6 lg:px-8 2xl:px-10">
       <Button variant="ghost" size="icon" onClick={toggleSidebar} aria-label="Abrir ou recolher navegação">
         <Menu />
       </Button>
@@ -367,8 +367,8 @@ function FirstAccessOnboardingBanner() {
   if (!visible || pathname === "/guia") return null;
 
   return (
-    <div className="border-b border-primary/25 bg-gradient-to-r from-primary/10 via-sky-500/[0.06] to-transparent px-4 py-2.5 sm:px-6">
-      <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+    <div className="border-b border-primary/25 bg-gradient-to-r from-primary/10 via-sky-500/[0.06] to-transparent px-4 py-2.5 sm:px-6 lg:px-8 2xl:px-10">
+      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
             <Sparkles className="size-3.5" />

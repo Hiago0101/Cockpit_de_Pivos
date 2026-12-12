@@ -88,7 +88,7 @@ function MapaPage() {
 
   return (
     <section className="flex min-h-[calc(100svh-4rem)] flex-col px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
-      <div className="mx-auto w-full max-w-[1600px] space-y-6">
+      <div className="w-full space-y-6">
         {/* Cabeçalho */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>

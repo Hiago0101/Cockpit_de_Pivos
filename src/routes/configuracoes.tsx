@@ -2159,7 +2159,7 @@ function ConfiguracoesPage() {
   };
 
   return (
-    <div className="flex-1 min-w-0 max-w-full space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="flex-1 min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:px-10">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

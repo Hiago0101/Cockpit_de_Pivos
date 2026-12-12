@@ -26,7 +26,7 @@ export const Route = createFileRoute("/planejamento")({
 
 function PlanejamentoPage() {
   return (
-    <div className="flex-1 space-y-6 p-4 sm:p-6 lg:p-8 w-full max-w-[1600px] mx-auto">
+    <div className="flex-1 min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:px-10">
       <BatchPivotPlanningView />
     </div>
   );
