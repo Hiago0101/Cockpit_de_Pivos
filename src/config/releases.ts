@@ -17,6 +17,36 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.8.0",
+    data: "12/12/2026",
+    titulo: "Guia Interativo de Fluxo Operacional e Ajuda Rápida por Tela",
+    resumo:
+      "Nova página interativa 'Como Funciona' para onboarding de novos usuários apresentando todo o fluxo operacional do sistema, responsáveis configuráveis por etapa, ciclo de status, matriz de grupos e ajuda contextual no topo de todas as telas.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Plataforma",
+        titulo: "Página interativa 'Como Funciona' com fluxo operacional passo a passo",
+        descricao:
+          "Criada a tela de Fluxo Operacional em 6 etapas (Realiza Planejamento, Efetiva Planejamento, Monitora Operação & Alertas, Atualizações via ERP, Indicadores e Consultas/Histórico), destacando automaticamente o papel do usuário logado em cada etapa, base cadastral de apoio, ciclo de status, visão 'Quem Faz o Quê' e perguntas frequentes.",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Administração",
+        titulo: "Personalização de equipes, pessoas responsáveis e links de treinamento por etapa",
+        descricao:
+          "Administradores podem editar diretamente na tela 'Como Funciona' a equipe responsável, pessoas de referência, contatos, grupos de permissão vinculados, observações internas e links de vídeo/manual de cada etapa (com opção de restaurar o padrão).",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Plataforma",
+        titulo: "Botão '?' de Ajuda Rápida no topo, atalho em Sobre & Novidades e boas-vindas no 1º acesso",
+        descricao:
+          "Adicionado o botão '?' no cabeçalho de todas as telas com resumo contextual e atalho direto para o Fluxo Operacional, destaque dedicado dentro de Sobre & Novidades e faixa de boas-vindas no primeiro acesso do colaborador.",
+      },
+    ],
+  },
+  {
     versao: "1.7.0",
     data: "11/12/2026",
     titulo: "Classificação de Condição e Tipo de Irrigação nos Talhões",

@@ -1,14 +1,108 @@
 import { useState, useEffect, type ReactNode } from "react";
-import { LogOut, Menu, Info, Shield, Mail, Briefcase, Building2, User as UserIcon } from "lucide-react";
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import {
+  LogOut,
+  Menu,
+  Info,
+  Shield,
+  Mail,
+  Briefcase,
+  Building2,
+  User as UserIcon,
+  HelpCircle,
+  Compass,
+  ArrowRight,
+  X,
+  Sparkles,
+} from "lucide-react";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { getPageTitle } from "@/config/navigation";
 import { api, getStoredUser, type UserData } from "@/services/api";
+
+const SCREEN_QUICK_HELP: Record<
+  string,
+  { titulo: string; resumo: string; dicas: string[] }
+> = {
+  "/": {
+    titulo: "Cockpit Operacional",
+    resumo:
+      "Visão consolidada do cronograma Gantt, Mapa Georreferenciado, Indicadores e Alertas.",
+    dicas: [
+      "Use os filtros unificados (Fazenda, Talhão, Irrigação, Safra e Cultura) — eles sincronizam Cronograma e Mapa.",
+      "Alterne a data de referência ('Viagem no Tempo') para consultar o cenário em qualquer data.",
+      "Confira as abas Indicadores (já inicia na safra vigente) e Alertas para pendências de datas.",
+    ],
+  },
+  "/planejamento": {
+    titulo: "Planejamento Agrícola",
+    resumo:
+      "Cadastro e manutenção de culturas por talhão físico, ciclos, status e shapes no mapa.",
+    dicas: [
+      "Filtre por Safra, Fazenda, Ciclo, Cultura, Status e Irrigação (Irrigado / Sequeiro).",
+      "Use o ícone de relógio em cada planejamento para abrir o histórico completo de alterações.",
+      "Quando habilitado no seu grupo, clique em Sincronização para conciliar atualizações do ERP.",
+    ],
+  },
+  "/talhoes": {
+    titulo: "Cadastro de Talhão Físico",
+    resumo:
+      "Gestão das áreas físicas produtivas (irrigadas e sequeiro), polígonos KML e histórico de vigências.",
+    dicas: [
+      "Classifique cada talhão como Irrigado (Pivô ou Gotejamento) ou Sequeiro.",
+      "Ao alterar área ou KML, escolha entre corrigir a vigência atual ou criar uma nova vigência.",
+    ],
+  },
+  "/pivos-talhao": {
+    titulo: "Cadastro de Talhão (Subdivisão)",
+    resumo:
+      "Partições agronômicas vinculadas a um Talhão Físico para cultivos simultâneos.",
+    dicas: [
+      "Ao selecionar o Talhão Físico pai, a classificação de irrigação é sugerida automaticamente.",
+      "Use o filtro 'Na data' ou o botão de Vigências para consultar o histórico do talhão.",
+    ],
+  },
+  "/configuracoes": {
+    titulo: "Administração",
+    resumo:
+      "Gestão de usuários, grupos de permissões, integrações API, parâmetros e logs de auditoria.",
+    dicas: [
+      "Configure campos com justificativa obrigatória na aba Log de Alterações.",
+      "Personalize modos de conciliação (Merge) e regras automáticas na aba Integrações & API.",
+    ],
+  },
+  "/sistema": {
+    titulo: "Sobre & Novidades",
+    resumo:
+      "Versão instalada da plataforma, status da API e histórico detalhado de evoluções.",
+    dicas: [
+      "Acesse o Guia Interativo para conhecer o fluxo operacional completo e os responsáveis por etapa.",
+    ],
+  },
+  "/guia": {
+    titulo: "Como Funciona — Fluxo Operacional",
+    resumo:
+      "Mapa interativo do processo de ponta a ponta, responsáveis e papéis por etapa.",
+    dicas: [
+      "Clique em cada uma das 6 etapas para ver o passo a passo, responsáveis e atalho direto.",
+    ],
+  },
+};
+
+const DEFAULT_QUICK_HELP = {
+  titulo: "Cadastro de Apoio",
+  resumo:
+    "Cadastros base que estruturam o Planejamento Agrícola, o Cockpit e as integrações.",
+  dicas: [
+    "Utilize a busca, ordenação nas colunas e filtros no topo para localizar registros rapidamente.",
+    "Clique abaixo para entender como este cadastro se conecta ao fluxo completo do sistema.",
+  ],
+};
 
 function AppHeader() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -17,6 +111,9 @@ function AppHeader() {
   const title = getPageTitle(pathname);
   const [user, setUser] = useState<UserData | null>(getStoredUser());
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  const quickHelp = SCREEN_QUICK_HELP[pathname] || DEFAULT_QUICK_HELP;
 
   useEffect(() => {
     // Carrega dados atualizados do usuário autenticado
@@ -70,6 +167,65 @@ function AppHeader() {
         <p className="truncate text-sm font-semibold text-foreground">{title}</p>
       </div>
       <div className="flex items-center gap-2.5" aria-label="Status do sistema e usuário">
+        {/* Botão ? Ajuda Rápida + Atalho para Como Funciona (/guia) */}
+        <Popover open={helpOpen} onOpenChange={setHelpOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="Ajuda rápida e fluxo operacional"
+              title="Ajuda rápida e Como Funciona"
+              className="inline-flex size-8 items-center justify-center rounded-full border border-border/80 bg-muted/40 text-muted-foreground hover:bg-primary/10 hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
+            >
+              <HelpCircle className="size-4" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" sideOffset={8} className="w-80 p-0 shadow-lg border-border overflow-hidden">
+            <div className="bg-primary/[0.06] border-b border-border/70 px-4 py-3 flex items-start gap-2.5">
+              <div className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary mt-0.5">
+                <HelpCircle className="size-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                  Ajuda Rápida desta Tela
+                </p>
+                <p className="text-xs font-bold text-foreground truncate">
+                  {quickHelp.titulo}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs">
+              <p className="text-muted-foreground leading-relaxed">
+                {quickHelp.resumo}
+              </p>
+
+              <ul className="space-y-1.5">
+                {quickHelp.dicas.map((dica, idx) => (
+                  <li key={idx} className="flex items-start gap-2 text-[11px] text-foreground/90 leading-relaxed">
+                    <span className="text-primary font-bold mt-0.5">•</span>
+                    <span>{dica}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="pt-2.5 border-t border-border/60">
+                <Button
+                  asChild
+                  size="sm"
+                  onClick={() => setHelpOpen(false)}
+                  className="w-full h-8.5 text-xs font-semibold gap-1.5 cursor-pointer"
+                >
+                  <Link to="/guia">
+                    <Compass className="size-3.5" />
+                    Como Funciona (Fluxo Completo)
+                    <ArrowRight className="size-3.5 ml-auto" />
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+
         {user && (
           <div className="hidden sm:flex items-center gap-2 border-r border-border pr-3">
             <div className="flex flex-col text-right">
@@ -180,12 +336,82 @@ function AppHeader() {
   );
 }
 
+function FirstAccessOnboardingBanner() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const storedUser = getStoredUser();
+    const uid = storedUser?.id || storedUser?.username || "default";
+    const key = `cockpit_onboarding_guide_dismissed_v1_${uid}`;
+    if (pathname === "/guia") {
+      localStorage.setItem(key, "1");
+      setVisible(false);
+      return;
+    }
+    if (!localStorage.getItem(key)) {
+      setVisible(true);
+    }
+  }, [pathname]);
+
+  const handleDismiss = () => {
+    if (typeof window !== "undefined") {
+      const storedUser = getStoredUser();
+      const uid = storedUser?.id || storedUser?.username || "default";
+      localStorage.setItem(`cockpit_onboarding_guide_dismissed_v1_${uid}`, "1");
+    }
+    setVisible(false);
+  };
+
+  if (!visible || pathname === "/guia") return null;
+
+  return (
+    <div className="border-b border-primary/25 bg-gradient-to-r from-primary/10 via-sky-500/[0.06] to-transparent px-4 py-2.5 sm:px-6">
+      <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
+            <Sparkles className="size-3.5" />
+          </span>
+          <p className="text-foreground leading-snug">
+            <strong>Bem-vindo ao Cockpit Agrícola!</strong> Quer entender em 2 minutos como funciona o fluxo completo (planejamento, aprovação, monitoramento, ERP e indicadores)?
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+          <Button
+            asChild
+            size="sm"
+            onClick={handleDismiss}
+            className="h-7.5 px-3 text-[11px] font-semibold gap-1 cursor-pointer"
+          >
+            <Link to="/guia">
+              <Compass className="size-3" />
+              Ver Como Funciona
+              <ArrowRight className="size-3" />
+            </Link>
+          </Button>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            title="Dispensar boas-vindas"
+            aria-label="Dispensar boas-vindas"
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset className="min-w-0 bg-workspace">
         <AppHeader />
+        <FirstAccessOnboardingBanner />
         <div className="min-w-0 flex-1">{children}</div>
       </SidebarInset>
     </SidebarProvider>
