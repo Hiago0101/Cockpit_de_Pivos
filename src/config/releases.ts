@@ -17,6 +17,29 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.9.0",
+    data: "12/12/2026",
+    titulo: "Indicador de Eficiência de Planejamento (Previsto × Realizado)",
+    resumo:
+      "Nova análise gerencial na tela de Indicadores medindo a aderência entre datas planejadas e realizadas de plantio, colheita e duração do ciclo, com margem de tolerância interativa em dias, comparativos por Fazenda e Cultura e detalhamento dos maiores desvios.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Indicadores",
+        titulo: "Índice de Eficiência de Planejamento (Aderência Previsto × Realizado)",
+        descricao:
+          "Adicionado novo indicador no topo da tela e aba dedicada 'Eficiência de Planejamento' comparando datas previstas e realizadas de plantio, colheita e duração do ciclo, com margem de tolerância configurável na hora (0d a ±90d, padrão ±7d) e alternância entre visão por quantidade de planos ou ponderada por área (ha).",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Indicadores",
+        titulo: "Faixas de desvio, ranking por Fazenda/Cultura e detalhamento dos maiores desvios",
+        descricao:
+          "Inclui distribuição visual em 5 faixas (muito adiantado até atraso crítico), desvio médio absoluto, tendência (viés), mediana, comparativo de eficiência por Fazenda e por Cultura e tabela pesquisável com os planejamentos que mais desviaram do cronograma.",
+      },
+    ],
+  },
+  {
     versao: "1.8.0",
     data: "12/12/2026",
     titulo: "Guia Interativo de Fluxo Operacional e Ajuda Rápida por Tela",
