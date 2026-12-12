@@ -16,6 +16,7 @@ import { Route as CiclosRouteImport } from './routes/ciclos'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CulturasRouteImport } from './routes/culturas'
 import { Route as FazendasRouteImport } from './routes/fazendas'
+import { Route as GuiaRouteImport } from './routes/guia'
 import { Route as IndicadoresRouteImport } from './routes/indicadores'
 import { Route as IrrigacaoRouteImport } from './routes/irrigacao'
 import { Route as JanelasDeOportunidadeRouteImport } from './routes/janelas-de-oportunidade'
@@ -63,6 +64,11 @@ const CulturasRoute = CulturasRouteImport.update({
 const FazendasRoute = FazendasRouteImport.update({
   id: '/fazendas',
   path: '/fazendas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuiaRoute = GuiaRouteImport.update({
+  id: '/guia',
+  path: '/guia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndicadoresRoute = IndicadoresRouteImport.update({
@@ -139,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
   '/janelas-de-oportunidade': typeof JanelasDeOportunidadeRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
   '/janelas-de-oportunidade': typeof JanelasDeOportunidadeRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
   '/janelas-de-oportunidade': typeof JanelasDeOportunidadeRoute
@@ -208,6 +217,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/guia'
     | '/indicadores'
     | '/irrigacao'
     | '/janelas-de-oportunidade'
@@ -230,6 +240,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/guia'
     | '/indicadores'
     | '/irrigacao'
     | '/janelas-de-oportunidade'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/guia'
     | '/indicadores'
     | '/irrigacao'
     | '/janelas-de-oportunidade'
@@ -275,6 +287,7 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   CulturasRoute: typeof CulturasRoute
   FazendasRoute: typeof FazendasRoute
+  GuiaRoute: typeof GuiaRoute
   IndicadoresRoute: typeof IndicadoresRoute
   IrrigacaoRoute: typeof IrrigacaoRoute
   JanelasDeOportunidadeRoute: typeof JanelasDeOportunidadeRoute
@@ -339,6 +352,13 @@ declare module '@tanstack/react-router' {
       path: '/fazendas'
       fullPath: '/fazendas'
       preLoaderRoute: typeof FazendasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guia': {
+      id: '/guia'
+      path: '/guia'
+      fullPath: '/guia'
+      preLoaderRoute: typeof GuiaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/indicadores': {
@@ -443,6 +463,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   CulturasRoute: CulturasRoute,
   FazendasRoute: FazendasRoute,
+  GuiaRoute: GuiaRoute,
   IndicadoresRoute: IndicadoresRoute,
   IrrigacaoRoute: IrrigacaoRoute,
   JanelasDeOportunidadeRoute: JanelasDeOportunidadeRoute,

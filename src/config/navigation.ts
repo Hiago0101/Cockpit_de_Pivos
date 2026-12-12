@@ -34,7 +34,8 @@ export type AppPath =
   | "/alertas"
   | "/indicadores"
   | "/configuracoes"
-  | "/sistema";
+  | "/sistema"
+  | "/guia";
 
 export type NavigationItem = {
   label: string;
@@ -65,5 +66,6 @@ export const secondaryNavigation: NavigationItem[] = [
 export const BrandIcon = Leaf;
 
 export function getPageTitle(pathname: string) {
+  if (pathname === "/guia") return "Como Funciona — Fluxo Operacional";
   return [...primaryNavigation, ...secondaryNavigation].find((item) => item.path === pathname)?.label ?? "Cockpit";
 }

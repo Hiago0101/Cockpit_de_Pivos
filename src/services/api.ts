@@ -459,6 +459,47 @@ export interface PlanCalendarResponse {
   };
 }
 
+export interface GuiaFluxoEtapa {
+  id: string;
+  ordem: number;
+  titulo: string;
+  subtitulo: string;
+  equipe_responsavel: string;
+  pessoas_responsaveis: string;
+  contato: string;
+  grupos_ids: string[];
+  status_relacionados: string[];
+  modulo_codigo: string;
+  acao_necessaria: "acessar" | "incluir" | "alterar" | "sincronizar";
+  rota_destino: string;
+  label_acao: string;
+  passos: string[];
+  dicas: string[];
+  observacoes_internas: string;
+  link_treinamento_url: string;
+  link_treinamento_titulo: string;
+}
+
+export interface GuiaFluxoGrupoResumo {
+  id: string;
+  nome: string;
+  descricao: string;
+  cor: string;
+  is_admin_padrao: boolean;
+  modulos_acesso: string[];
+  modulos_editar: string[];
+  modulos_sincronizar: string[];
+}
+
+export interface GuiaFluxoResponse {
+  mensagem_boas_vindas: string;
+  etapas: GuiaFluxoEtapa[];
+  personalizado: boolean;
+  atualizado_em: string | null;
+  atualizado_por: string;
+  grupos_disponiveis: GuiaFluxoGrupoResumo[];
+}
+
 export interface ParametroSistema {
   id: string;
   chave: string;
@@ -2584,4 +2625,19 @@ export const api = {
       return null;
     }
   },
+
+  // Guia Interativo & Fluxo Operacional ("Como Funciona")
+  getGuiaFluxo: () =>
+    request<GuiaFluxoResponse>("/core/parametros/guia-fluxo/"),
+
+  saveGuiaFluxo: (payload: { mensagem_boas_vindas: string; etapas: GuiaFluxoEtapa[] }) =>
+    request<GuiaFluxoResponse>("/core/parametros/guia-fluxo/", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  resetGuiaFluxo: () =>
+    request<GuiaFluxoResponse>("/core/parametros/guia-fluxo/", {
+      method: "DELETE",
+    }),
 };

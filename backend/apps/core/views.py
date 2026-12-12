@@ -1391,3 +1391,61 @@ class ParametroSistemaViewSet(viewsets.ModelViewSet):
             alteracoes=[{"campo": "valor", "rotulo": param.nome, "de": valor_antigo, "para": param.valor}],
             detalhes_extras={"chave": param.chave, "de": valor_antigo, "para": param.valor},
         )
+
+    @action(detail=False, methods=["get", "put", "delete"], url_path="guia-fluxo", permission_classes=[IsAuthenticated])
+    def guia_fluxo(self, request):
+        """
+        GET: retorna a configuração do Guia Interativo / Fluxo Operacional + resumo de grupos ativos.
+        PUT (somente Admin): salva personalizações das etapas/responsáveis em ParametroSistema (JSON).
+        DELETE (somente Admin): restaura configuração padrão.
+        """
+        from .guia_fluxo import (
+            get_grupos_resumo_guia,
+            get_guia_fluxo_config,
+            reset_guia_fluxo_config,
+            save_guia_fluxo_config,
+        )
+
+        if request.method == "GET":
+            cfg = get_guia_fluxo_config()
+            return Response({
+                **cfg,
+                "grupos_disponiveis": get_grupos_resumo_guia(),
+            })
+
+        if not is_user_admin(request.user):
+            return Response(
+                {"detail": "Apenas administradores podem alterar a configuração do Guia & Fluxo Operacional."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if request.method == "DELETE":
+            cfg = reset_guia_fluxo_config()
+            registrar_log(
+                tabela="core_parametrosistema",
+                entidade_id="guia_fluxo_operacional_config",
+                acao="UPDATE",
+                request=request,
+                usuario=request.user,
+                entidade_nome="Guia Interativo e Fluxo Operacional",
+                detalhes_extras={"resumo": "Configuração do Guia & Fluxo Operacional restaurada para o padrão."},
+            )
+            return Response({
+                **cfg,
+                "grupos_disponiveis": get_grupos_resumo_guia(),
+            })
+
+        cfg = save_guia_fluxo_config(request.data, user=request.user)
+        registrar_log(
+            tabela="core_parametrosistema",
+            entidade_id="guia_fluxo_operacional_config",
+            acao="UPDATE",
+            request=request,
+            usuario=request.user,
+            entidade_nome="Guia Interativo e Fluxo Operacional",
+            detalhes_extras={"resumo": "Responsáveis e orientações do Guia & Fluxo Operacional atualizados."},
+        )
+        return Response({
+            **cfg,
+            "grupos_disponiveis": get_grupos_resumo_guia(),
+        })

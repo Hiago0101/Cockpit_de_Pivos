@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Leaf,
   Sparkles,
@@ -20,6 +20,8 @@ import {
   GitMerge,
   User as UserIcon,
   Server,
+  Compass,
+  ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -242,6 +244,17 @@ function SobreENovidadesPage() {
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Button
+                asChild
+                size="sm"
+                className="h-8.5 text-xs gap-1.5 font-semibold cursor-pointer shadow-xs"
+              >
+                <Link to="/guia">
+                  <Compass className="size-3.5" />
+                  Como Funciona o Sistema
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </Button>
+              <Button
                 type="button"
                 variant="outline"
                 size="sm"
@@ -265,6 +278,36 @@ function SobreENovidadesPage() {
             </div>
           </div>
         </div>
+      </Card>
+
+      {/* Destaque Interativo: Guia de Fluxo Operacional */}
+      <Card className="border-primary/30 bg-gradient-to-r from-primary/[0.06] via-sky-500/[0.04] to-transparent shadow-xs">
+        <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary border border-primary/25">
+              <Compass className="size-5" />
+            </div>
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-bold text-foreground">
+                Novo no Cockpit Agrícola? Conheça o Fluxo Operacional
+              </h2>
+              <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
+                Veja passo a passo como funciona o ciclo completo — do planejamento e aprovação ao monitoramento no Cockpit, atualizações via integração ERP, indicadores e histórico de auditoria — além de quem é responsável por cada etapa.
+              </p>
+            </div>
+          </div>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-9 text-xs font-semibold gap-1.5 border-primary/40 text-primary hover:bg-primary/10 shrink-0 cursor-pointer"
+          >
+            <Link to="/guia">
+              Abrir Guia Interativo
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </Button>
+        </CardContent>
       </Card>
 
       {/* Seção 1: Informações sobre o Sistema */}
