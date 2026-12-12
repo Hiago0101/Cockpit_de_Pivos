@@ -10,6 +10,7 @@ import {
 } from "@/services/api";
 import { StatusBadge } from "./StatusBadge";
 import { getDefaultCurrentSeasonIds } from "./PlanningAlertsView";
+import { PlanningEfficiencySection, getEfficiencyStyle } from "./PlanningEfficiencySection";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { IrrigationFilterSelect } from "@/components/common/IrrigationFilterSelect";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -34,6 +35,8 @@ import {
   CheckCircle2,
   Droplets,
   Sun,
+  Target,
+  LayoutGrid,
 } from "lucide-react";
 
 interface PeriodFilterSelectProps {
@@ -247,6 +250,8 @@ export function PlanningIndicators() {
   const [selectedIrrigations, setSelectedIrrigations] = useState<string[]>([]);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
+  const [toleranciaDias, setToleranciaDias] = useState<number>(7);
+  const [activeSubTab, setActiveSubTab] = useState<"geral" | "eficiencia">("geral");
 
   const statusOptions = useMemo(
     () => [
@@ -340,6 +345,7 @@ export function PlanningIndicators() {
         irrigacao: selectedIrrigations.length > 0 ? selectedIrrigations.join(",") : undefined,
         data_inicio: startDate || undefined,
         data_fim: endDate || undefined,
+        tolerancia_dias: toleranciaDias,
       });
       setIndicators(data);
     } catch {
@@ -347,7 +353,7 @@ export function PlanningIndicators() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, selectedIrrigations, startDate, endDate]);
+  }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, selectedIrrigations, startDate, endDate, toleranciaDias]);
 
   useEffect(() => {
     if (!catalogLoaded) return;
@@ -386,6 +392,10 @@ export function PlanningIndicators() {
 
   const ind = indicators;
   const totalArea = ind?.area_total_planejada_ha || 0;
+  const effResumo = ind?.eficiencia_planejamento?.resumo;
+  const effPlantio = ind?.eficiencia_planejamento?.plantio;
+  const effColheita = ind?.eficiencia_planejamento?.colheita;
+  const effStyle = getEfficiencyStyle(effResumo?.classificacao || "SEM_DADOS");
 
   return (
     <div className="space-y-4">
@@ -498,7 +508,7 @@ export function PlanningIndicators() {
       </div>
 
       {/* Cards de Métricas Principais */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between text-muted-foreground text-xs">
             <span>Área Total Planejada</span>
@@ -544,7 +554,87 @@ export function PlanningIndicators() {
             {ind?.planos_com_parceiro_count || 0} planos · {ind?.total_parceiros_com_planejamento || 0} parceiro(s) vinculado(s)
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab("eficiencia")}
+          className={cn(
+            "rounded-xl border bg-card p-4 shadow-sm text-left transition-all cursor-pointer hover:border-primary/50 hover:shadow-md",
+            activeSubTab === "eficiencia" ? "border-primary ring-1 ring-primary/25" : "border-border"
+          )}
+          title="Clique para abrir a análise detalhada de Eficiência de Planejamento"
+        >
+          <div className="flex items-center justify-between text-muted-foreground text-xs gap-2">
+            <span className="truncate">Eficiência de Planejamento</span>
+            <Target className={cn("size-4 shrink-0", effStyle.text)} />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <div className={cn("text-2xl font-bold font-mono", effStyle.text)}>
+              {effResumo?.eficiencia_geral_pct != null
+                ? `${effResumo.eficiencia_geral_pct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+                : "—"}
+            </div>
+            <Badge variant="outline" className={cn("text-[10px] py-0 px-1.5 font-semibold shrink-0", effStyle.badge)}>
+              {effStyle.label}
+            </Badge>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground truncate">
+            {effResumo && effResumo.marcos_avaliados > 0
+              ? `Plantio: ${effPlantio?.eficiencia_pct != null ? `${effPlantio.eficiencia_pct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%` : "—"} · Colheita: ${effColheita?.eficiencia_pct != null ? `${effColheita.eficiencia_pct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%` : "—"} (±${toleranciaDias}d)`
+              : "Sem datas realizadas nos filtros atuais"}
+          </p>
+        </button>
       </div>
+
+      {/* Sub-abas Internas dos Indicadores */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("geral")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer",
+              activeSubTab === "geral"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+            Visão Geral de Áreas
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("eficiencia")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer",
+              activeSubTab === "eficiencia"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Target className="size-3.5" />
+            Eficiência de Planejamento
+            {effResumo?.eficiencia_geral_pct != null && (
+              <Badge
+                variant="outline"
+                className={cn("text-[10px] py-0 px-1.5 font-mono font-semibold ml-0.5", effStyle.badge)}
+              >
+                {effResumo.eficiencia_geral_pct.toLocaleString("pt-BR", { minimumFractionDigits: 1 })}%
+              </Badge>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeSubTab === "eficiencia" ? (
+        <PlanningEfficiencySection
+          data={ind?.eficiencia_planejamento}
+          toleranciaDias={toleranciaDias}
+          onToleranciaChange={setToleranciaDias}
+          loading={loading}
+        />
+      ) : (
+        <>
 
       {/* Seção: Distribuição por Condição / Tipo de Irrigação */}
       {ind?.area_por_irrigacao && (
@@ -857,6 +947,8 @@ export function PlanningIndicators() {
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

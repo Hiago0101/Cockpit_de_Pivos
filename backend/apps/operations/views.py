@@ -892,7 +892,29 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"], url_path="indicadores", permission_classes=[IsAuthenticated])
     def indicadores(self, request):
-        qs = self.filter_queryset(self.get_queryset()).select_related("talhao", "pivo_talhao")
+        from .planning_efficiency import calcular_eficiencia_planejamento, parse_tolerancia_dias
+
+        qs = (
+            self.filter_queryset(self.get_queryset())
+            .select_related(
+                "talhao",
+                "pivo_talhao",
+                "cultura",
+                "safra",
+                "fazenda",
+                "parceiro",
+                "pivo",
+                "ciclo",
+            )
+            .defer(
+                "geojson_snapshot",
+                "cultura__imagem",
+                "talhao__kml_conteudo",
+                "talhao__geojson_geometria",
+                "pivo_talhao__kml_conteudo",
+                "pivo_talhao__geojson_geometria",
+            )
+        )
 
         # Contagens de irrigação antes de aplicar o próprio filtro de irrigação
         status_param = (request.query_params.get("status") or "").strip().upper()
@@ -930,7 +952,8 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
         # Área total planejada (exclui cancelados por padrão para não inflacionar o cálculo, exceto se filtrados explicitamente)
         ativos_qs = qs if "CANCELADO" in requested_statuses else qs.exclude(status="CANCELADO")
-        area_total_ha = float(sum(p.area_planejada_ha for p in ativos_qs))
+        ativos_list = list(ativos_qs)
+        area_total_ha = float(sum((p.area_planejada_ha or 0) for p in ativos_list))
 
         # Distribuição por Condição / Tipo de Irrigação
         irrig_stats = {
@@ -947,7 +970,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "nao_informado_ha": 0.0,
             "nao_informado_planos": 0,
         }
-        for p in ativos_qs:
+        for p in ativos_list:
             area_val = float(p.area_planejada_ha or 0)
             _, _, key = self._resolve_plano_irrigacao(p)
             if key == "SEQUEIRO":
@@ -971,37 +994,39 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
         # Distribuição por cultura
         culturas_dict = {}
-        for p in ativos_qs:
-            c_id = str(p.cultura_id)
+        for p in ativos_list:
+            c_id = str(p.cultura_id) if p.cultura_id else "sem-cultura"
+            c_nome = p.cultura.nome if p.cultura else "Sem cultura"
             if c_id not in culturas_dict:
                 culturas_dict[c_id] = {
                     "cultura_id": c_id,
-                    "cultura_nome": p.cultura.nome,
+                    "cultura_nome": c_nome,
                     "area_ha": 0.0,
                     "planos_count": 0,
                 }
-            culturas_dict[c_id]["area_ha"] = round(culturas_dict[c_id]["area_ha"] + float(p.area_planejada_ha), 2)
+            culturas_dict[c_id]["area_ha"] = round(culturas_dict[c_id]["area_ha"] + float(p.area_planejada_ha or 0), 2)
             culturas_dict[c_id]["planos_count"] += 1
         area_por_cultura = sorted(culturas_dict.values(), key=lambda x: x["area_ha"], reverse=True)
 
         # Distribuição por safra
         safras_dict = {}
-        for p in ativos_qs:
-            s_id = str(p.safra_id)
+        for p in ativos_list:
+            s_id = str(p.safra_id) if p.safra_id else "sem-safra"
+            s_nome = p.safra.nome if p.safra else "Sem safra"
             if s_id not in safras_dict:
                 safras_dict[s_id] = {
                     "safra_id": s_id,
-                    "safra_nome": p.safra.nome,
+                    "safra_nome": s_nome,
                     "area_ha": 0.0,
                     "planos_count": 0,
                 }
-            safras_dict[s_id]["area_ha"] = round(safras_dict[s_id]["area_ha"] + float(p.area_planejada_ha), 2)
+            safras_dict[s_id]["area_ha"] = round(safras_dict[s_id]["area_ha"] + float(p.area_planejada_ha or 0), 2)
             safras_dict[s_id]["planos_count"] += 1
         area_por_safra = sorted(safras_dict.values(), key=lambda x: x["area_ha"], reverse=True)
 
         # Distribuição por fazenda
         fazendas_dict = {}
-        for p in ativos_qs:
+        for p in ativos_list:
             f_id = str(p.fazenda_id) if p.fazenda_id else "sem-fazenda"
             f_nome = p.fazenda.nome if p.fazenda else "Geral / Não atribuída"
             if f_id not in fazendas_dict:
@@ -1011,9 +1036,16 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                     "area_ha": 0.0,
                     "planos_count": 0,
                 }
-            fazendas_dict[f_id]["area_ha"] = round(fazendas_dict[f_id]["area_ha"] + float(p.area_planejada_ha), 2)
+            fazendas_dict[f_id]["area_ha"] = round(fazendas_dict[f_id]["area_ha"] + float(p.area_planejada_ha or 0), 2)
             fazendas_dict[f_id]["planos_count"] += 1
         planos_por_fazenda = sorted(fazendas_dict.values(), key=lambda x: x["area_ha"], reverse=True)
+
+        # Eficiência de Planejamento (aderência Previsto × Realizado com tolerância em dias)
+        tolerancia_dias = parse_tolerancia_dias(request.query_params.get("tolerancia_dias"))
+        eficiencia_planejamento = calcular_eficiencia_planejamento(
+            ativos_list,
+            tolerancia_dias=tolerancia_dias,
+        )
 
         # Próximos plantios nos próximos 60 dias
         hoje = timezone.localdate()
@@ -1037,7 +1069,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
 
         # Distribuição por parceiro
         parceiros_dict = {}
-        for p in ativos_qs:
+        for p in ativos_list:
             if getattr(p, "parceiro_id", None):
                 p_id = str(p.parceiro_id)
                 p_nome = p.parceiro.nome if p.parceiro else "Parceiro"
@@ -1082,6 +1114,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "area_por_parceiro": area_por_parceiro,
             "area_por_irrigacao": irrig_stats,
             "contagens_irrigacao": contagens_irrigacao,
+            "eficiencia_planejamento": eficiencia_planejamento,
             "proximos_plantios": proximos_plantios,
             "filtros_disponiveis": filtros_disponiveis,
         })

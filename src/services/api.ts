@@ -514,6 +514,125 @@ export interface ParametroSistema {
   atualizado_em?: string;
 }
 
+export type EfficiencyClassification = "ALTA" | "MODERADA" | "BAIXA" | "SEM_DADOS";
+export type DeviationCategory = "NO_PRAZO" | "ADIANTADO" | "ATRASADO";
+
+export interface PlanningEfficiencyBand {
+  chave: "muito_adiantado" | "adiantado" | "no_prazo" | "atraso_moderado" | "atraso_critico";
+  label: string;
+  faixa_dias: string;
+  quantidade: number;
+  pct: number;
+  area_ha: number;
+  area_pct: number;
+}
+
+export interface PlanningEfficiencyMarco {
+  avaliados: number;
+  sem_realizado: number;
+  com_previsto_sem_real: number;
+  cobertura_pct: number;
+  no_prazo: number;
+  adiantados: number;
+  atrasados: number;
+  eficiencia_pct: number | null;
+  eficiencia_area_pct: number | null;
+  classificacao: EfficiencyClassification;
+  area_avaliada_ha: number;
+  area_no_prazo_ha: number;
+  area_adiantada_ha: number;
+  area_atrasada_ha: number;
+  desvio_medio_dias: number | null;
+  desvio_absoluto_medio_dias: number | null;
+  mediana_desvio_dias: number | null;
+  maior_atraso_dias: number | null;
+  maior_adiantamento_dias: number | null;
+  faixas: PlanningEfficiencyBand[];
+}
+
+export interface PlanningEfficiencyCycle {
+  avaliados: number;
+  duracao_prevista_media_dias: number | null;
+  duracao_real_media_dias: number | null;
+  desvio_medio_dias: number | null;
+  desvio_absoluto_medio_dias: number | null;
+  no_prazo: number;
+  mais_curto: number;
+  mais_longo: number;
+  eficiencia_pct: number | null;
+}
+
+export interface PlanningEfficiencyGroupRow {
+  fazenda_id?: string;
+  fazenda_nome?: string;
+  cultura_id?: string;
+  cultura_nome?: string;
+  cor?: string;
+  planos_ativos: number;
+  marcos_avaliados: number;
+  marcos_no_prazo: number;
+  eficiencia_geral_pct: number;
+  eficiencia_area_pct: number | null;
+  classificacao: EfficiencyClassification;
+  area_avaliada_ha: number;
+  desvio_absoluto_medio_dias: number;
+  plantio_avaliados: number;
+  plantio_eficiencia_pct: number | null;
+  plantio_desvio_medio_dias: number | null;
+  plantio_desvio_abs_medio_dias: number | null;
+  colheita_avaliados: number;
+  colheita_eficiencia_pct: number | null;
+  colheita_desvio_medio_dias: number | null;
+  colheita_desvio_abs_medio_dias: number | null;
+}
+
+export interface PlanningEfficiencyDetailItem {
+  id: string;
+  fazenda_nome: string;
+  talhao_codigo: string;
+  cultura_nome: string;
+  cultura_cor?: string;
+  safra_nome: string;
+  ciclo_nome: string;
+  status: CropPlanStatus;
+  area_planejada_ha: number;
+  data_plantio: string | null;
+  data_plantio_real: string | null;
+  desvio_plantio_dias: number | null;
+  classificacao_plantio: DeviationCategory | null;
+  data_colheita_prevista: string | null;
+  data_colheita_real: string | null;
+  desvio_colheita_dias: number | null;
+  classificacao_colheita: DeviationCategory | null;
+  duracao_prevista_dias: number | null;
+  duracao_real_dias: number | null;
+  desvio_ciclo_dias: number | null;
+  max_desvio_absoluto_dias: number;
+  fora_do_prazo: boolean;
+}
+
+export interface PlanningEfficiencyData {
+  resumo: {
+    tolerancia_dias: number;
+    critico_limite_dias: number;
+    total_planos_ativos: number;
+    planos_com_algum_realizado: number;
+    marcos_avaliados: number;
+    marcos_no_prazo: number;
+    eficiencia_geral_pct: number | null;
+    eficiencia_geral_area_pct: number | null;
+    classificacao: EfficiencyClassification;
+    classificacao_area: EfficiencyClassification;
+  };
+  plantio: PlanningEfficiencyMarco;
+  colheita: PlanningEfficiencyMarco;
+  ciclo: PlanningEfficiencyCycle;
+  por_fazenda: PlanningEfficiencyGroupRow[];
+  por_cultura: PlanningEfficiencyGroupRow[];
+  total_detalhes_avaliados: number;
+  detalhes_desvios: PlanningEfficiencyDetailItem[];
+}
+
 export interface PlanningIndicators {
   timestamp: string;
   total_planos: number;
@@ -546,6 +665,7 @@ export interface PlanningIndicators {
     nao_informado_planos: number;
   };
   contagens_irrigacao?: Record<string, number>;
+  eficiencia_planejamento?: PlanningEfficiencyData;
   filtros_disponiveis?: {
     fazendas: string[];
     safras: string[];
@@ -2317,6 +2437,7 @@ export const api = {
     irrigacao?: string | undefined;
     data_inicio?: string | undefined;
     data_fim?: string | undefined;
+    tolerancia_dias?: number | undefined;
   }) => {
     const query = new URLSearchParams();
     if (filters?.safra) query.set("safra", filters.safra);
@@ -2327,6 +2448,9 @@ export const api = {
     if (filters?.irrigacao) query.set("irrigacao", filters.irrigacao);
     if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
     if (filters?.data_fim) query.set("data_fim", filters.data_fim);
+    if (typeof filters?.tolerancia_dias === "number" && !Number.isNaN(filters.tolerancia_dias)) {
+      query.set("tolerancia_dias", String(filters.tolerancia_dias));
+    }
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<PlanningIndicators>(`/operations/planos/indicadores/${qs}`);
   },
