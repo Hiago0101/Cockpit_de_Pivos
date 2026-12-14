@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 
-import { BrandIcon, primaryNavigation, secondaryNavigation } from "@/config/navigation";
+import { BrandIcon, primaryNavigation, insumosNavigation, secondaryNavigation } from "@/config/navigation";
 import { APP_INFO } from "@/config/releases";
 import {
   Sidebar,
@@ -71,6 +71,10 @@ export function AppSidebar() {
         </SidebarMenuItem>
       ));
 
+  const visibleInsumosItems = insumosNavigation.filter((item) =>
+    item.modulo ? canAccess(item.modulo) : true
+  );
+
   return (
     <Sidebar collapsible="icon" className="border-sidebar-border">
       <SidebarHeader className="border-b border-sidebar-border px-2 py-0">
@@ -85,6 +89,16 @@ export function AppSidebar() {
             <SidebarMenu className="gap-0.5">{renderItems(primaryNavigation)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        {visibleInsumosItems.length > 0 && (
+          <SidebarGroup className="p-1 pt-2">
+            <SidebarGroupLabel className="h-6 px-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/40">
+              Insumos &amp; Operações
+            </SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu className="gap-0.5">{renderItems(visibleInsumosItems)}</SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-1.5">
         <SidebarMenu className="gap-0.5">{renderItems(secondaryNavigation)}</SidebarMenu>

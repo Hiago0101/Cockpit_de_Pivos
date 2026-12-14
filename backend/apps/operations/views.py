@@ -19,6 +19,9 @@ from .models import (
     PrioridadeOportunidade,
     SituacaoOportunidade,
     OrigemOportunidade,
+    GrupoProduto,
+    Produto,
+    Operacao,
 )
 from .serializers import (
     CulturaSerializer,
@@ -30,6 +33,9 @@ from .serializers import (
     RegistroIrrigacaoSerializer,
     AlertaSerializer,
     JanelaOportunidadeSerializer,
+    GrupoProdutoSerializer,
+    ProdutoSerializer,
+    OperacaoSerializer,
 )
 from .services import (
     executar_transicao_status,
@@ -1603,6 +1609,170 @@ class JanelaOportunidadeViewSet(viewsets.ModelViewSet):
             for log in logs
         ]
         return Response({"results": data, "total": len(data)})
+
+
+class GrupoProdutoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+    """Cadastro, consulta e manutenção de Grupos de Produto."""
+
+    queryset = GrupoProduto.objects.annotate(produtos_count_agg=Count("produtos")).all()
+    serializer_class = GrupoProdutoSerializer
+    audit_tabela_nome = "GrupoProduto"
+    permission_module = "grupos_produto"
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [IsAuthenticated()]
+        return [IsAdminOrManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(codigo__icontains=search)
+                | Q(descricao__icontains=search)
+                | Q(id_externo__icontains=search)
+            )
+        ativo = self.request.query_params.get("ativo")
+        if ativo is not None:
+            if ativo.lower() in ["true", "1"]:
+                qs = qs.filter(ativo=True)
+            elif ativo.lower() in ["false", "0"]:
+                qs = qs.filter(ativo=False)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            instance = self.get_object()
+            qtd_produtos = instance.produtos.count()
+            return Response(
+                {
+                    "detail": (
+                        f"Não é possível excluir o grupo de produto '{instance.codigo} - {instance.descricao}' "
+                        f"porque ele possui {qtd_produtos} produto(s) vinculado(s)."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class ProdutoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+    """Cadastro, consulta e manutenção de Produtos vinculados a Grupos de Produto."""
+
+    queryset = Produto.objects.select_related("grupo_produto").all()
+    serializer_class = ProdutoSerializer
+    audit_tabela_nome = "Produto"
+    permission_module = "produtos"
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [IsAuthenticated()]
+        return [IsAdminOrManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        grupo_param = (self.request.query_params.get("grupo_produto") or "").strip()
+        if grupo_param:
+            grupo_ids = [g.strip() for g in grupo_param.split(",") if g.strip()]
+            if len(grupo_ids) == 1:
+                qs = qs.filter(grupo_produto_id=grupo_ids[0])
+            elif grupo_ids:
+                qs = qs.filter(grupo_produto_id__in=grupo_ids)
+
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(codigo__icontains=search)
+                | Q(descricao__icontains=search)
+                | Q(id_externo__icontains=search)
+                | Q(grupo_produto__codigo__icontains=search)
+                | Q(grupo_produto__descricao__icontains=search)
+            )
+        ativo = self.request.query_params.get("ativo")
+        if ativo is not None:
+            if ativo.lower() in ["true", "1"]:
+                qs = qs.filter(ativo=True)
+            elif ativo.lower() in ["false", "0"]:
+                qs = qs.filter(ativo=False)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            instance = self.get_object()
+            return Response(
+                {
+                    "detail": (
+                        f"Não é possível excluir o produto '{instance.codigo} - {instance.descricao}' "
+                        "porque ele possui registros vinculados."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class OperacaoViewSet(AuditedModelViewSetMixin, viewsets.ModelViewSet):
+    """Cadastro, consulta e manutenção de Operações Agrícolas."""
+
+    queryset = Operacao.objects.all()
+    serializer_class = OperacaoSerializer
+    audit_tabela_nome = "Operacao"
+    permission_module = "operacoes"
+
+    def get_permissions(self):
+        if self.action in ["list", "retrieve"]:
+            return [IsAuthenticated()]
+        return [IsAdminOrManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        tipo_param = (self.request.query_params.get("tipo") or "").strip().upper()
+        if tipo_param:
+            tipos = [t.strip() for t in tipo_param.split(",") if t.strip()]
+            if len(tipos) == 1:
+                qs = qs.filter(tipo=tipos[0])
+            elif tipos:
+                qs = qs.filter(tipo__in=tipos)
+
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(codigo__icontains=search)
+                | Q(descricao__icontains=search)
+                | Q(id_externo__icontains=search)
+            )
+        ativo = self.request.query_params.get("ativo")
+        if ativo is not None:
+            if ativo.lower() in ["true", "1"]:
+                qs = qs.filter(ativo=True)
+            elif ativo.lower() in ["false", "0"]:
+                qs = qs.filter(ativo=False)
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            instance = self.get_object()
+            return Response(
+                {
+                    "detail": (
+                        f"Não é possível excluir a operação '{instance.codigo} - {instance.descricao}' "
+                        "porque ela possui registros vinculados."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
 
 @extend_schema(responses={200: serializers.DictField()})
 @api_view(["GET"])

@@ -47,6 +47,7 @@ from .integracoes import (
     _normalizar_float_integracao,
     _normalizar_int_positivo_integracao,
     _normalizar_tipo_irrigacao,
+    _normalizar_tipo_operacao,
     executar_importacao_itens,
     obter_itens_mapeados_integracao,
 )
@@ -136,6 +137,20 @@ CAMPO_MERGE_PARA_DADOS_API: Dict[str, Dict[str, str]] = {
         "nome": "nome",
         "cpf_cnpj": "cpf_cnpj",
         "descricao": "descricao",
+    },
+    "grupos_produto": {
+        "codigo": "codigo",
+        "descricao": "descricao",
+    },
+    "produtos": {
+        "codigo": "codigo",
+        "descricao": "descricao",
+        "grupo_produto": "grupo_produto_id_externo",
+    },
+    "operacoes": {
+        "codigo": "codigo",
+        "descricao": "descricao",
+        "tipo": "tipo",
     },
     "planejamento": {
         "safra": "safra_id_externo",
@@ -284,6 +299,52 @@ MERGE_ENTIDADES_CATALOGO: Dict[str, Dict[str, Any]] = {
             {"campo": "nome", "rotulo": "Nome / Razão Social", "padrao": True, "tipo": "text"},
             {"campo": "cpf_cnpj", "rotulo": "CPF / CNPJ", "padrao": True, "tipo": "text"},
             {"campo": "descricao", "rotulo": "Descrição / Observações", "padrao": True, "tipo": "text"},
+        ],
+    },
+    "grupos_produto": {
+        "tabela_auditoria": "GrupoProduto",
+        "campos_correspondencia": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": True},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True},
+        ],
+        "campos_alteracao": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True, "tipo": "text"},
+        ],
+    },
+    "produtos": {
+        "tabela_auditoria": "Produto",
+        "campos_correspondencia": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": True},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True},
+            {"campo": "grupo_produto", "rotulo": "Grupo de Produto", "padrao": False},
+        ],
+        "campos_alteracao": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True, "tipo": "text"},
+            {"campo": "grupo_produto", "rotulo": "Grupo de Produto", "padrao": True, "tipo": "text"},
+        ],
+    },
+    "operacoes": {
+        "tabela_auditoria": "Operacao",
+        "campos_correspondencia": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": True},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True},
+        ],
+        "campos_alteracao": [
+            {"campo": "codigo", "rotulo": "Código", "padrao": False, "tipo": "text"},
+            {"campo": "descricao", "rotulo": "Descrição", "padrao": True, "tipo": "text"},
+            {
+                "campo": "tipo",
+                "rotulo": "Tipo de Operação",
+                "padrao": True,
+                "tipo": "text",
+                "opcoes": [
+                    {"valor": "MANUAL", "rotulo": "Manual"},
+                    {"valor": "MECANIZADO", "rotulo": "Mecanizado"},
+                    {"valor": "SEMI_MECANIZADA", "rotulo": "Semi-mecanizada"},
+                ],
+            },
         ],
     },
     "planejamento": {
@@ -1274,6 +1335,24 @@ def _extrair_valores_merge_instancia(entidade: str, obj: Any) -> Dict[str, str]:
             "cpf_cnpj": obj.cpf_cnpj or "",
             "descricao": obj.descricao or "",
         }
+    if entidade == "grupos_produto":
+        return {
+            "codigo": obj.codigo or "",
+            "descricao": obj.descricao or "",
+        }
+    if entidade == "produtos":
+        grp = getattr(obj, "grupo_produto", None)
+        return {
+            "codigo": obj.codigo or "",
+            "descricao": obj.descricao or "",
+            "grupo_produto": f"{grp.codigo} - {grp.descricao}" if grp else "",
+        }
+    if entidade == "operacoes":
+        return {
+            "codigo": obj.codigo or "",
+            "descricao": obj.descricao or "",
+            "tipo": obj.tipo or "",
+        }
     if entidade == "planejamento":
         pt_cod = obj.pivo_talhao.codigo if getattr(obj, "pivo_talhao", None) else (obj.codigo_talhao_externo or "")
         return {
@@ -1459,6 +1538,35 @@ def aplicar_regras_automaticas_em_instancia(
             obj.descricao = overrides["descricao"]
             mudou = True
 
+    elif entidade == "grupos_produto":
+        if "codigo" in overrides and overrides["codigo"]:
+            obj.codigo = overrides["codigo"].strip().upper()[:50]
+            mudou = True
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"].strip().upper()[:255]
+            mudou = True
+
+    elif entidade == "produtos":
+        if "codigo" in overrides and overrides["codigo"]:
+            obj.codigo = overrides["codigo"].strip().upper()[:50]
+            mudou = True
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"].strip().upper()[:255]
+            mudou = True
+
+    elif entidade == "operacoes":
+        if "codigo" in overrides and overrides["codigo"]:
+            obj.codigo = overrides["codigo"].strip().upper()[:50]
+            mudou = True
+        if "descricao" in overrides and overrides["descricao"]:
+            obj.descricao = overrides["descricao"].strip().upper()[:255]
+            mudou = True
+        if "tipo" in overrides:
+            tipo_norm = _normalizar_tipo_operacao(overrides["tipo"])
+            if tipo_norm:
+                obj.tipo = tipo_norm
+                mudou = True
+
     elif entidade == "planejamento":
         if "status" in overrides:
             st = str(overrides["status"]).strip().upper()
@@ -1542,7 +1650,17 @@ def analisar_merge_entidade(
     q_filtro = (filtro or "").strip().lower()
     allowed_farm_ids = _get_allowed_farm_ids_for_user(user)
 
-    from apps.operations.models import Ciclo, Cultura, Parceiro, PlanoOperacional, Safra, Variedade
+    from apps.operations.models import (
+        Ciclo,
+        Cultura,
+        GrupoProduto,
+        Operacao,
+        Parceiro,
+        PlanoOperacional,
+        Produto,
+        Safra,
+        Variedade,
+    )
     from apps.pivots.models import Fazenda, PivoTalhao, Talhao
 
     fazendas_qs = Fazenda.objects.all().order_by("nome")
@@ -1691,6 +1809,59 @@ def analisar_merge_entidade(
                 "id": str(p.id),
                 "rotulo": p.nome,
                 "subtitulo": p.cpf_cnpj or "",
+                "id_externo": id_ext,
+                "origem_manual": not bool(id_ext),
+                "valores": vals,
+                "_match_tokens": vals,
+            })
+
+    elif entidade == "grupos_produto":
+        for g in GrupoProduto.objects.all().order_by("codigo", "descricao"):
+            id_ext = (g.id_externo or "").strip()
+            vals = {"codigo": g.codigo or "", "descricao": g.descricao or ""}
+            locais.append({
+                "id": str(g.id),
+                "rotulo": f"{g.codigo} - {g.descricao}",
+                "subtitulo": g.codigo or "",
+                "id_externo": id_ext,
+                "origem_manual": not bool(id_ext),
+                "valores": vals,
+                "_match_tokens": vals,
+            })
+
+    elif entidade == "produtos":
+        grupos_list = list(GrupoProduto.objects.all())
+        lookups["grupos_produto"] = grupos_list
+        for p in Produto.objects.select_related("grupo_produto").all().order_by("codigo", "descricao"):
+            id_ext = (p.id_externo or "").strip()
+            grp_label = f"{p.grupo_produto.codigo} - {p.grupo_produto.descricao}" if p.grupo_produto else ""
+            vals = {
+                "codigo": p.codigo or "",
+                "descricao": p.descricao or "",
+                "grupo_produto": grp_label,
+            }
+            locais.append({
+                "id": str(p.id),
+                "rotulo": f"{p.codigo} - {p.descricao}",
+                "subtitulo": grp_label,
+                "id_externo": id_ext,
+                "origem_manual": not bool(id_ext),
+                "valores": vals,
+                "_match_tokens": vals,
+            })
+
+    elif entidade == "operacoes":
+        for op in Operacao.objects.all().order_by("codigo", "descricao"):
+            id_ext = (op.id_externo or "").strip()
+            vals = {
+                "codigo": op.codigo or "",
+                "descricao": op.descricao or "",
+                "tipo": op.tipo or "",
+            }
+            locais.append({
+                "id": str(op.id),
+                "rotulo": f"{op.codigo} - {op.descricao}",
+                "subtitulo": op.get_tipo_display(),
                 "id_externo": id_ext,
                 "origem_manual": not bool(id_ext),
                 "valores": vals,
@@ -1877,6 +2048,43 @@ def analisar_merge_entidade(
             api_tokens = valores_api
             rotulo_api = nome or doc or f"Parceiro #{idx + 1}"
             subtitulo_api = doc
+
+        elif entidade == "grupos_produto":
+            cod = str(it.get("codigo") or "").strip().upper()
+            desc = str(it.get("descricao") or "").strip().upper()
+            valores_api = {"codigo": cod, "descricao": desc}
+            api_tokens = valores_api
+            rotulo_api = f"{cod} - {desc}" if (cod and desc) else (cod or desc or f"Grupo #{idx + 1}")
+            subtitulo_api = cod
+
+        elif entidade == "produtos":
+            cod = str(it.get("codigo") or "").strip().upper()
+            desc = str(it.get("descricao") or "").strip().upper()
+            grp_raw = str(it.get("grupo_produto_id_externo") or "").strip()
+            grp_obj = None
+            grp_norm = grp_raw.upper()
+            for g in lookups.get("grupos_produto", []):
+                if (
+                    (g.id_externo and g.id_externo.strip().upper() == grp_norm)
+                    or (g.codigo and g.codigo.strip().upper() == grp_norm)
+                    or (g.descricao and g.descricao.strip().upper() == grp_norm)
+                ):
+                    grp_obj = g
+                    break
+            grp_label = f"{grp_obj.codigo} - {grp_obj.descricao}" if grp_obj else grp_raw
+            valores_api = {"codigo": cod, "descricao": desc, "grupo_produto": grp_label}
+            api_tokens = valores_api
+            rotulo_api = f"{cod} - {desc}" if (cod and desc) else (cod or desc or f"Produto #{idx + 1}")
+            subtitulo_api = grp_label
+
+        elif entidade == "operacoes":
+            cod = str(it.get("codigo") or "").strip().upper()
+            desc = str(it.get("descricao") or "").strip().upper()
+            tipo_norm = _normalizar_tipo_operacao(it.get("tipo"))
+            valores_api = {"codigo": cod, "descricao": desc, "tipo": tipo_norm}
+            api_tokens = valores_api
+            rotulo_api = f"{cod} - {desc}" if (cod and desc) else (cod or desc or f"Operação #{idx + 1}")
+            subtitulo_api = tipo_norm
 
         elif entidade == "planejamento":
             faz_raw = str(it.get("fazenda_id_externo") or "").strip()
@@ -2091,7 +2299,17 @@ def _aplicar_campos_merge_registro(
     Aplica somente os campos autorizados (permitidos pela config da API + regras automáticas disparadas)
     sobre o registro local informado, retornando (obj, estado_anterior, estado_novo, alteracoes, vinculou_id, regras_usadas).
     """
-    from apps.operations.models import Ciclo, Cultura, Parceiro, PlanoOperacional, Safra, Variedade
+    from apps.operations.models import (
+        Ciclo,
+        Cultura,
+        GrupoProduto,
+        Operacao,
+        Parceiro,
+        PlanoOperacional,
+        Produto,
+        Safra,
+        Variedade,
+    )
     from apps.pivots.models import Fazenda, Pivo, PivoTalhao, Talhao
 
     campos_sel_set = set(campos_autorizados)
@@ -2312,6 +2530,86 @@ def _aplicar_campos_merge_registro(
         if vincular_id_externo and id_externo_api:
             id_safe = id_externo_api[:80]
             if not Parceiro.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
+                if obj.id_externo != id_safe:
+                    obj.id_externo = id_safe
+                    vinculou_id = True
+        obj.save()
+
+    elif entidade == "grupos_produto":
+        obj = GrupoProduto.objects.get(id=registro_id)
+        estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
+        if "codigo" in campos_set:
+            val = str(dados_api.get("codigo") or "").strip().upper()[:50]
+            if val and not GrupoProduto.objects.filter(codigo__iexact=val).exclude(id=obj.id).exists():
+                obj.codigo = val
+        if "descricao" in campos_set:
+            val = str(dados_api.get("descricao") or "").strip().upper()[:255]
+            if val:
+                obj.descricao = val
+        if vincular_id_externo and id_externo_api:
+            id_safe = id_externo_api[:100]
+            if not GrupoProduto.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
+                if obj.id_externo != id_safe:
+                    obj.id_externo = id_safe
+                    vinculou_id = True
+        obj.save()
+
+    elif entidade == "produtos":
+        obj = Produto.objects.select_related("grupo_produto").get(id=registro_id)
+        estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
+        if "codigo" in campos_set:
+            val = str(dados_api.get("codigo") or "").strip().upper()[:50]
+            if val and not Produto.objects.filter(codigo__iexact=val).exclude(id=obj.id).exists():
+                obj.codigo = val
+        if "descricao" in campos_set:
+            val = str(dados_api.get("descricao") or "").strip().upper()[:255]
+            if val:
+                obj.descricao = val
+        if "grupo_produto" in campos_set:
+            grp_raw = str(dados_api.get("grupo_produto_id_externo") or "").strip()
+            if grp_raw:
+                grp = (
+                    GrupoProduto.objects.filter(id_externo__iexact=grp_raw[:100]).first()
+                    or GrupoProduto.objects.filter(codigo__iexact=grp_raw[:50]).first()
+                    or GrupoProduto.objects.filter(descricao__iexact=grp_raw[:255]).first()
+                )
+                if grp:
+                    obj.grupo_produto = grp
+        if vincular_id_externo and id_externo_api:
+            id_safe = id_externo_api[:100]
+            if not Produto.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
+                if obj.id_externo != id_safe:
+                    obj.id_externo = id_safe
+                    vinculou_id = True
+        obj.save()
+
+    elif entidade == "operacoes":
+        obj = Operacao.objects.get(id=registro_id)
+        estado_ant = capturar_estado_instancia(obj)
+        dados_api, campos_set, regras_usadas = _preparar_dados_merge_com_regras(
+            entidade, obj, dados_api, campos_sel_set, permitidos_set, regras_automaticas
+        )
+        if "codigo" in campos_set:
+            val = str(dados_api.get("codigo") or "").strip().upper()[:50]
+            if val and not Operacao.objects.filter(codigo__iexact=val).exclude(id=obj.id).exists():
+                obj.codigo = val
+        if "descricao" in campos_set:
+            val = str(dados_api.get("descricao") or "").strip().upper()[:255]
+            if val:
+                obj.descricao = val
+        if "tipo" in campos_set:
+            tipo_norm = _normalizar_tipo_operacao(dados_api.get("tipo"))
+            if tipo_norm:
+                obj.tipo = tipo_norm
+        if vincular_id_externo and id_externo_api:
+            id_safe = id_externo_api[:100]
+            if not Operacao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
                 if obj.id_externo != id_safe:
                     obj.id_externo = id_safe
                     vinculou_id = True

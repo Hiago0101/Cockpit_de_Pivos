@@ -201,6 +201,30 @@ export const ABAS_SISTEMA: AbaPermissaoDef[] = [
     subtitulo: "Cadastro de parceiros (clientes/fornecedores), CPF/CNPJ, ID Externo e importação via API",
   },
   {
+    codigo: "grupos_produto",
+    nome: "Grupos de Produto",
+    rota: "/grupos-produto",
+    isCadastro: true,
+    suportaSincronizacao: true,
+    subtitulo: "Cadastro de grupos de produto (código, descrição e ID externo) e sincronização via API",
+  },
+  {
+    codigo: "produtos",
+    nome: "Produtos",
+    rota: "/produtos",
+    isCadastro: true,
+    suportaSincronizacao: true,
+    subtitulo: "Cadastro de produtos vinculados a grupos de produto e sincronização via API",
+  },
+  {
+    codigo: "operacoes",
+    nome: "Operações",
+    rota: "/operacoes",
+    isCadastro: true,
+    suportaSincronizacao: true,
+    subtitulo: "Cadastro de operações agrícolas (Manual, Mecanizado, Semi-mecanizada) e sincronização via API",
+  },
+  {
     codigo: "usuarios_grupos",
     nome: "Administração",
     rota: "/configuracoes",
@@ -1901,6 +1925,28 @@ function ConfiguracoesPage() {
       t === "operations_parceiro"
     )
       return "parceiro";
+    if (
+      t === "grupoproduto" ||
+      t === "grupo_produto" ||
+      t === "grupos_produto" ||
+      t === "sincronizacao_grupos_produto" ||
+      t === "operations_grupoproduto"
+    )
+      return "grupo_produto";
+    if (
+      t === "produto" ||
+      t === "produtos" ||
+      t === "sincronizacao_produtos" ||
+      t === "operations_produto"
+    )
+      return "produto";
+    if (
+      t === "operacao" ||
+      t === "operacoes" ||
+      t === "sincronizacao_operacoes" ||
+      t === "operations_operacao"
+    )
+      return "operacao";
     if (t === "user" || t === "auth_user" || t === "core_userprofile" || t === "usuario")
       return "usuario";
     if (t === "grupopermissao" || t === "core_grupopermissao" || t === "grupo_permissao")
@@ -4119,6 +4165,9 @@ function ConfiguracoesPage() {
                     <option value="safra">Safras</option>
                     <option value="ciclo">Ciclos</option>
                     <option value="parceiro">Parceiros</option>
+                    <option value="grupo_produto">Grupos de Produto</option>
+                    <option value="produto">Produtos</option>
+                    <option value="operacao">Operações</option>
                     <option value="usuario">Usuários & Acessos</option>
                     <option value="grupo_permissao">Grupos de Permissões</option>
                     <option value="integracao_api">Integrações & API</option>

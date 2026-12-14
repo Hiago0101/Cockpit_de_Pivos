@@ -387,6 +387,155 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
             "dias_ciclo": 120,
         },
     },
+    "grupos_produto": {
+        "entidade": "grupos_produto",
+        "nome": "Grupos de Produto",
+        "descricao": "Integração de grupos de produtos e categorias de insumos agrícolas.",
+        "campos_sistema": [
+            {
+                "campo": "id_externo",
+                "rotulo": "ID Externo",
+                "obrigatorio": False,
+                "descricao": "Identificador único do grupo de produto no sistema externo",
+                "exemplo": "10",
+            },
+            {
+                "campo": "codigo",
+                "rotulo": "Código do Grupo",
+                "obrigatorio": True,
+                "descricao": "Código identificador único do grupo de produto",
+                "exemplo": "HERB",
+            },
+            {
+                "campo": "descricao",
+                "rotulo": "Descrição do Grupo",
+                "obrigatorio": True,
+                "descricao": "Descrição completa do grupo de produto",
+                "exemplo": "HERBICIDAS",
+            },
+        ],
+        "mapeamento_padrao": {
+            "id_externo": "ID_GRUPO, ID_GRUPO_PRODUTO",
+            "codigo": "CD_GRUPO, CODIGO",
+            "descricao": "DE_GRUPO, DESCRICAO",
+        },
+        "exemplo_payload_recebimento": {
+            "ID_GRUPO": "10",
+            "CD_GRUPO": "HERB",
+            "DE_GRUPO": "HERBICIDAS",
+        },
+        "exemplo_payload_gravacao": {
+            "id_externo": "10",
+            "codigo": "HERB",
+            "descricao": "HERBICIDAS",
+        },
+    },
+    "produtos": {
+        "entidade": "produtos",
+        "nome": "Produtos",
+        "descricao": "Integração de produtos / insumos vinculados aos grupos de produto.",
+        "campos_sistema": [
+            {
+                "campo": "id_externo",
+                "rotulo": "ID Externo",
+                "obrigatorio": False,
+                "descricao": "Identificador único do produto no sistema externo",
+                "exemplo": "205",
+            },
+            {
+                "campo": "codigo",
+                "rotulo": "Código do Produto",
+                "obrigatorio": True,
+                "descricao": "Código identificador único do produto",
+                "exemplo": "PRD-001",
+            },
+            {
+                "campo": "descricao",
+                "rotulo": "Descrição do Produto",
+                "obrigatorio": True,
+                "descricao": "Descrição completa do produto / insumo",
+                "exemplo": "GLIFOSATO 480 SL",
+            },
+            {
+                "campo": "grupo_produto_id_externo",
+                "rotulo": "Grupo de Produto (ID Externo, Código ou Descrição)",
+                "obrigatorio": True,
+                "descricao": "ID externo, código ou descrição do Grupo de Produto vinculado",
+                "exemplo": "10",
+            },
+        ],
+        "mapeamento_padrao": {
+            "id_externo": "ID_PRODUTO, ID_INSUMO",
+            "codigo": "CD_PRODUTO, CODIGO",
+            "descricao": "DE_PRODUTO, DESCRICAO",
+            "grupo_produto_id_externo": "ID_GRUPO, CD_GRUPO",
+        },
+        "exemplo_payload_recebimento": {
+            "ID_PRODUTO": "205",
+            "CD_PRODUTO": "PRD-001",
+            "DE_PRODUTO": "GLIFOSATO 480 SL",
+            "ID_GRUPO": "10",
+        },
+        "exemplo_payload_gravacao": {
+            "id_externo": "205",
+            "codigo": "PRD-001",
+            "descricao": "GLIFOSATO 480 SL",
+            "grupo_produto_id_externo": "10",
+        },
+    },
+    "operacoes": {
+        "entidade": "operacoes",
+        "nome": "Operações",
+        "descricao": "Integração de operações agrícolas (Manual, Mecanizado e Semi-mecanizada).",
+        "campos_sistema": [
+            {
+                "campo": "id_externo",
+                "rotulo": "ID Externo",
+                "obrigatorio": False,
+                "descricao": "Identificador único da operação no sistema externo",
+                "exemplo": "301",
+            },
+            {
+                "campo": "codigo",
+                "rotulo": "Código da Operação",
+                "obrigatorio": True,
+                "descricao": "Código identificador único da operação agrícola",
+                "exemplo": "OP-010",
+            },
+            {
+                "campo": "descricao",
+                "rotulo": "Descrição da Operação",
+                "obrigatorio": True,
+                "descricao": "Descrição completa da operação agrícola",
+                "exemplo": "PULVERIZAÇÃO TERRESTRE",
+            },
+            {
+                "campo": "tipo",
+                "rotulo": "Tipo de Operação",
+                "obrigatorio": True,
+                "descricao": "Classificação: MANUAL, MECANIZADO ou SEMI_MECANIZADA",
+                "exemplo": "MECANIZADO",
+            },
+        ],
+        "mapeamento_padrao": {
+            "id_externo": "ID_OPERACAO",
+            "codigo": "CD_OPERACAO, CODIGO",
+            "descricao": "DE_OPERACAO, DESCRICAO",
+            "tipo": "TP_OPERACAO, TIPO",
+        },
+        "exemplo_payload_recebimento": {
+            "ID_OPERACAO": "301",
+            "CD_OPERACAO": "OP-010",
+            "DE_OPERACAO": "PULVERIZAÇÃO TERRESTRE",
+            "TP_OPERACAO": "MECANIZADO",
+        },
+        "exemplo_payload_gravacao": {
+            "id_externo": "301",
+            "codigo": "OP-010",
+            "descricao": "PULVERIZAÇÃO TERRESTRE",
+            "tipo": "MECANIZADO",
+        },
+    },
     "planejamento": {
         "entidade": "planejamento",
         "nome": "Planejamento Agrícola",
@@ -658,6 +807,24 @@ def _normalizar_tipo_irrigacao(valor: Any) -> str:
     return ""
 
 
+def _normalizar_tipo_operacao(valor: Any) -> str:
+    if valor in (None, ""):
+        return ""
+    import unicodedata
+    s = "".join(
+        ch for ch in unicodedata.normalize("NFD", str(valor).strip().upper())
+        if unicodedata.category(ch) != "Mn"
+    )
+    s_clean = s.replace("-", "_").replace(" ", "_")
+    if "SEMI" in s_clean or s_clean in ("SM", "S_M"):
+        return "SEMI_MECANIZADA"
+    if "MANUAL" in s_clean or s_clean == "M":
+        return "MANUAL"
+    if "MECANIZ" in s_clean or s_clean in ("MEC", "MC"):
+        return "MECANIZADO"
+    return ""
+
+
 def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], entidade: str) -> Dict[str, Any]:
     """
     Transforma um item do payload de recebimento (qualquer formato externo)
@@ -926,6 +1093,18 @@ def executar_busca_candidatos(
         from apps.operations.models import Parceiro
         existing_ids = set(str(v) for v in Parceiro.objects.exclude(id_externo="").values_list("id_externo", flat=True))
         existing_sec = set(str(v).lower() for v in Parceiro.objects.exclude(cpf_cnpj="").values_list("cpf_cnpj", flat=True))
+    elif entidade == "grupos_produto":
+        from apps.operations.models import GrupoProduto
+        existing_ids = set(str(v) for v in GrupoProduto.objects.exclude(id_externo="").values_list("id_externo", flat=True))
+        existing_sec = set(str(v).lower() for v in GrupoProduto.objects.values_list("codigo", flat=True))
+    elif entidade == "produtos":
+        from apps.operations.models import Produto
+        existing_ids = set(str(v) for v in Produto.objects.exclude(id_externo="").values_list("id_externo", flat=True))
+        existing_sec = set(str(v).lower() for v in Produto.objects.values_list("codigo", flat=True))
+    elif entidade == "operacoes":
+        from apps.operations.models import Operacao
+        existing_ids = set(str(v) for v in Operacao.objects.exclude(id_externo="").values_list("id_externo", flat=True))
+        existing_sec = set(str(v).lower() for v in Operacao.objects.values_list("codigo", flat=True))
     elif entidade == "planejamento":
         from apps.operations.models import PlanoOperacional
         existing_ids = set(str(v) for v in PlanoOperacional.objects.exclude(id_externo="").values_list("id_externo", flat=True))
@@ -2021,6 +2200,191 @@ def executar_importacao_itens(
                             total_criados += 1
                 except Exception as e:
                     erros.append({"item": nome, "erro": str(e)})
+
+        elif entidade == "grupos_produto":
+            from apps.operations.models import GrupoProduto
+            for item in itens:
+                codigo = str(item.get("codigo") or "").strip().upper()
+                descricao = str(item.get("descricao") or "").strip().upper()
+                id_ext = str(item.get("id_externo") or "").strip()
+
+                if not codigo or not descricao:
+                    erros.append({"item": codigo or descricao or "Sem código", "erro": "Código e Descrição são obrigatórios para Grupo de Produto."})
+                    continue
+
+                cod_safe = codigo[:50]
+                desc_safe = descricao[:255]
+                id_ext_safe = id_ext[:100]
+
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = GrupoProduto.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj:
+                            obj = GrupoProduto.objects.filter(codigo__iexact=cod_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                if "codigo" in campos_permitidos_api and cod_safe:
+                                    if not GrupoProduto.objects.filter(codigo__iexact=cod_safe).exclude(id=obj.id).exists():
+                                        obj.codigo = cod_safe
+                                if "descricao" in campos_permitidos_api:
+                                    obj.descricao = desc_safe
+                                if id_ext_safe and not obj.id_externo:
+                                    if not GrupoProduto.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
+                                        obj.id_externo = id_ext_safe
+                                obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
+                        else:
+                            obj = GrupoProduto.objects.create(
+                                codigo=cod_safe,
+                                descricao=desc_safe,
+                                id_externo=id_ext_safe,
+                                ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
+                            )
+                            total_criados += 1
+                except Exception as e:
+                    erros.append({"item": f"{codigo} - {descricao}", "erro": str(e)})
+
+        elif entidade == "produtos":
+            from apps.operations.models import GrupoProduto, Produto
+            for item in itens:
+                codigo = str(item.get("codigo") or "").strip().upper()
+                descricao = str(item.get("descricao") or "").strip().upper()
+                id_ext = str(item.get("id_externo") or "").strip()
+                grupo_raw = str(item.get("grupo_produto_id_externo") or "").strip()
+
+                if not codigo or not descricao:
+                    erros.append({"item": codigo or descricao or "Sem código", "erro": "Código e Descrição são obrigatórios para Produto."})
+                    continue
+
+                grupo = None
+                if grupo_raw:
+                    grupo = (
+                        GrupoProduto.objects.filter(id_externo__iexact=grupo_raw[:100]).first()
+                        or GrupoProduto.objects.filter(codigo__iexact=grupo_raw[:50]).first()
+                        or GrupoProduto.objects.filter(descricao__iexact=grupo_raw[:255]).first()
+                    )
+
+                if not grupo:
+                    erros.append({
+                        "item": f"{codigo} - {descricao}",
+                        "erro": f"Grupo de Produto '{grupo_raw or '(vazio)'}' não encontrado. Cadastre ou sincronize os Grupos de Produto primeiro.",
+                    })
+                    continue
+
+                cod_safe = codigo[:50]
+                desc_safe = descricao[:255]
+                id_ext_safe = id_ext[:100]
+
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Produto.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj:
+                            obj = Produto.objects.filter(codigo__iexact=cod_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                if "codigo" in campos_permitidos_api and cod_safe:
+                                    if not Produto.objects.filter(codigo__iexact=cod_safe).exclude(id=obj.id).exists():
+                                        obj.codigo = cod_safe
+                                if "descricao" in campos_permitidos_api:
+                                    obj.descricao = desc_safe
+                                if "grupo_produto" in campos_permitidos_api and grupo:
+                                    obj.grupo_produto = grupo
+                                if id_ext_safe and not obj.id_externo:
+                                    if not Produto.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
+                                        obj.id_externo = id_ext_safe
+                                obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
+                        else:
+                            obj = Produto.objects.create(
+                                codigo=cod_safe,
+                                descricao=desc_safe,
+                                grupo_produto=grupo,
+                                id_externo=id_ext_safe,
+                                ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
+                            )
+                            total_criados += 1
+                except Exception as e:
+                    erros.append({"item": f"{codigo} - {descricao}", "erro": str(e)})
+
+        elif entidade == "operacoes":
+            from apps.operations.models import Operacao
+            for item in itens:
+                codigo = str(item.get("codigo") or "").strip().upper()
+                descricao = str(item.get("descricao") or "").strip().upper()
+                id_ext = str(item.get("id_externo") or "").strip()
+                tipo_norm = _normalizar_tipo_operacao(item.get("tipo")) or "MECANIZADO"
+
+                if not codigo or not descricao:
+                    erros.append({"item": codigo or descricao or "Sem código", "erro": "Código e Descrição são obrigatórios para Operação."})
+                    continue
+
+                cod_safe = codigo[:50]
+                desc_safe = descricao[:255]
+                id_ext_safe = id_ext[:100]
+
+                try:
+                    with transaction.atomic():
+                        obj = None
+                        if id_ext_safe:
+                            obj = Operacao.objects.filter(id_externo=id_ext_safe).first()
+                        if not obj:
+                            obj = Operacao.objects.filter(codigo__iexact=cod_safe).first()
+
+                        if obj:
+                            if sobrescrever_existentes:
+                                if "codigo" in campos_permitidos_api and cod_safe:
+                                    if not Operacao.objects.filter(codigo__iexact=cod_safe).exclude(id=obj.id).exists():
+                                        obj.codigo = cod_safe
+                                if "descricao" in campos_permitidos_api:
+                                    obj.descricao = desc_safe
+                                if "tipo" in campos_permitidos_api and tipo_norm:
+                                    obj.tipo = tipo_norm
+                                if id_ext_safe and not obj.id_externo:
+                                    if not Operacao.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
+                                        obj.id_externo = id_ext_safe
+                                obj.save()
+                                aplicar_regras_automaticas_em_instancia(
+                                    entidade, obj, regras_automaticas, contexto_execucao="MERGE"
+                                )
+                                total_atualizados += 1
+                            else:
+                                total_ignorados += 1
+                        else:
+                            obj = Operacao.objects.create(
+                                codigo=cod_safe,
+                                descricao=desc_safe,
+                                tipo=tipo_norm,
+                                id_externo=id_ext_safe,
+                                ativo=True,
+                            )
+                            aplicar_regras_automaticas_em_instancia(
+                                entidade, obj, regras_automaticas, contexto_execucao="INCLUSAO"
+                            )
+                            total_criados += 1
+                except Exception as e:
+                    erros.append({"item": f"{codigo} - {descricao}", "erro": str(e)})
 
     # Registro de Auditoria (fora da transação principal para nunca fazer rollback dos dados importados)
     try:

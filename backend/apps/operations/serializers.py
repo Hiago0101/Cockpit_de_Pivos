@@ -3,7 +3,21 @@ from decimal import Decimal
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from apps.pivots.models import PivoTalhao, Talhao, Pivo, Fazenda
-from .models import Cultura, Variedade, Safra, Ciclo, Parceiro, PlanoOperacional, RegistroIrrigacao, Alerta, JanelaOportunidade
+from .models import (
+    Cultura,
+    Variedade,
+    Safra,
+    Ciclo,
+    Parceiro,
+    PlanoOperacional,
+    RegistroIrrigacao,
+    Alerta,
+    JanelaOportunidade,
+    GrupoProduto,
+    Produto,
+    Operacao,
+    TipoOperacao,
+)
 from .services import validar_transicao_status, validar_sobreposicao_plano
 
 class CulturaSerializer(serializers.ModelSerializer):
@@ -781,3 +795,185 @@ class JanelaOportunidadeSerializer(serializers.ModelSerializer):
                 })
 
         return attrs
+
+
+class GrupoProdutoSerializer(serializers.ModelSerializer):
+    produtos_count = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = GrupoProduto
+        fields = [
+            "id",
+            "codigo",
+            "descricao",
+            "id_externo",
+            "ativo",
+            "produtos_count",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "id_externo": {"required": False, "allow_blank": True},
+            "ativo": {"required": False},
+        }
+
+    def get_produtos_count(self, obj):
+        agg = getattr(obj, "produtos_count_agg", None)
+        if agg is not None:
+            return int(agg)
+        return obj.produtos.count()
+
+    def validate_codigo(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("O código do grupo de produto é obrigatório.")
+        qs = GrupoProduto.objects.filter(codigo__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                f"Já existe um grupo de produto cadastrado com o código '{clean}'."
+            )
+        return clean
+
+    def validate_descricao(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("A descrição do grupo de produto é obrigatória.")
+        return clean
+
+    def validate_id_externo(self, value):
+        clean = (value or "").strip()
+        if clean:
+            qs = GrupoProduto.objects.filter(id_externo__iexact=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                conflito = qs.first()
+                raise serializers.ValidationError(
+                    f"Já existe um grupo de produto com o ID Externo '{clean}' ({conflito.codigo} - {conflito.descricao})."
+                )
+        return clean
+
+
+class ProdutoSerializer(serializers.ModelSerializer):
+    grupo_produto_codigo = serializers.ReadOnlyField(source="grupo_produto.codigo")
+    grupo_produto_descricao = serializers.ReadOnlyField(source="grupo_produto.descricao")
+
+    class Meta:
+        model = Produto
+        fields = [
+            "id",
+            "codigo",
+            "descricao",
+            "grupo_produto",
+            "grupo_produto_codigo",
+            "grupo_produto_descricao",
+            "id_externo",
+            "ativo",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "id_externo": {"required": False, "allow_blank": True},
+            "ativo": {"required": False},
+        }
+
+    def validate_codigo(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("O código do produto é obrigatório.")
+        qs = Produto.objects.filter(codigo__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                f"Já existe um produto cadastrado com o código '{clean}'."
+            )
+        return clean
+
+    def validate_descricao(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("A descrição do produto é obrigatória.")
+        return clean
+
+    def validate_id_externo(self, value):
+        clean = (value or "").strip()
+        if clean:
+            qs = Produto.objects.filter(id_externo__iexact=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                conflito = qs.first()
+                raise serializers.ValidationError(
+                    f"Já existe um produto com o ID Externo '{clean}' ({conflito.codigo} - {conflito.descricao})."
+                )
+        return clean
+
+
+class OperacaoSerializer(serializers.ModelSerializer):
+    tipo_display = serializers.ReadOnlyField(source="get_tipo_display")
+
+    class Meta:
+        model = Operacao
+        fields = [
+            "id",
+            "codigo",
+            "descricao",
+            "tipo",
+            "tipo_display",
+            "id_externo",
+            "ativo",
+            "criado_em",
+            "atualizado_em",
+        ]
+        extra_kwargs = {
+            "id_externo": {"required": False, "allow_blank": True},
+            "ativo": {"required": False},
+        }
+
+    def validate_codigo(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("O código da operação é obrigatório.")
+        qs = Operacao.objects.filter(codigo__iexact=clean)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                f"Já existe uma operação cadastrada com o código '{clean}'."
+            )
+        return clean
+
+    def validate_descricao(self, value):
+        clean = (value or "").strip().upper()
+        if not clean:
+            raise serializers.ValidationError("A descrição da operação é obrigatória.")
+        return clean
+
+    def validate_tipo(self, value):
+        clean = (value or "").strip().upper().replace("-", "_").replace(" ", "_")
+        if clean in ("MANUAL", "M"):
+            return TipoOperacao.MANUAL
+        if clean in ("MECANIZADO", "MECANIZADA", "MEC"):
+            return TipoOperacao.MECANIZADO
+        if clean in ("SEMI_MECANIZADA", "SEMI_MECANIZADO", "SEMIMECANIZADA", "SEMIMECANIZADO", "SM"):
+            return TipoOperacao.SEMI_MECANIZADA
+        raise serializers.ValidationError(
+            "Tipo de operação inválido. Utilize: Manual, Mecanizado ou Semi-mecanizada."
+        )
+
+    def validate_id_externo(self, value):
+        clean = (value or "").strip()
+        if clean:
+            qs = Operacao.objects.filter(id_externo__iexact=clean)
+            if self.instance:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                conflito = qs.first()
+                raise serializers.ValidationError(
+                    f"Já existe uma operação com o ID Externo '{clean}' ({conflito.codigo} - {conflito.descricao})."
+                )
+        return clean
+

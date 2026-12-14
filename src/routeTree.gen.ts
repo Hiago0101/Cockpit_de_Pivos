@@ -16,6 +16,7 @@ import { Route as CiclosRouteImport } from './routes/ciclos'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CulturasRouteImport } from './routes/culturas'
 import { Route as FazendasRouteImport } from './routes/fazendas'
+import { Route as GruposProdutoRouteImport } from './routes/grupos-produto'
 import { Route as GuiaRouteImport } from './routes/guia'
 import { Route as IndicadoresRouteImport } from './routes/indicadores'
 import { Route as IrrigacaoRouteImport } from './routes/irrigacao'
@@ -26,6 +27,7 @@ import { Route as OperacoesRouteImport } from './routes/operacoes'
 import { Route as ParceirosRouteImport } from './routes/parceiros'
 import { Route as PivosTalhaoRouteImport } from './routes/pivos-talhao'
 import { Route as PlanejamentoRouteImport } from './routes/planejamento'
+import { Route as ProdutosRouteImport } from './routes/produtos'
 import { Route as SafrasRouteImport } from './routes/safras'
 import { Route as SistemaRouteImport } from './routes/sistema'
 import { Route as TalhoesRouteImport } from './routes/talhoes'
@@ -64,6 +66,11 @@ const CulturasRoute = CulturasRouteImport.update({
 const FazendasRoute = FazendasRouteImport.update({
   id: '/fazendas',
   path: '/fazendas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GruposProdutoRoute = GruposProdutoRouteImport.update({
+  id: '/grupos-produto',
+  path: '/grupos-produto',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuiaRoute = GuiaRouteImport.update({
@@ -116,6 +123,11 @@ const PlanejamentoRoute = PlanejamentoRouteImport.update({
   path: '/planejamento',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProdutosRoute = ProdutosRouteImport.update({
+  id: '/produtos',
+  path: '/produtos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SafrasRoute = SafrasRouteImport.update({
   id: '/safras',
   path: '/safras',
@@ -145,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/grupos-produto': typeof GruposProdutoRoute
   '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
@@ -155,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/parceiros': typeof ParceirosRoute
   '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
+  '/produtos': typeof ProdutosRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
@@ -168,6 +182,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/grupos-produto': typeof GruposProdutoRoute
   '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
@@ -178,6 +193,7 @@ export interface FileRoutesByTo {
   '/parceiros': typeof ParceirosRoute
   '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
+  '/produtos': typeof ProdutosRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
@@ -192,6 +208,7 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/culturas': typeof CulturasRoute
   '/fazendas': typeof FazendasRoute
+  '/grupos-produto': typeof GruposProdutoRoute
   '/guia': typeof GuiaRoute
   '/indicadores': typeof IndicadoresRoute
   '/irrigacao': typeof IrrigacaoRoute
@@ -202,6 +219,7 @@ export interface FileRoutesById {
   '/parceiros': typeof ParceirosRoute
   '/pivos-talhao': typeof PivosTalhaoRoute
   '/planejamento': typeof PlanejamentoRoute
+  '/produtos': typeof ProdutosRoute
   '/safras': typeof SafrasRoute
   '/sistema': typeof SistemaRoute
   '/talhoes': typeof TalhoesRoute
@@ -217,6 +235,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/grupos-produto'
     | '/guia'
     | '/indicadores'
     | '/irrigacao'
@@ -227,6 +246,7 @@ export interface FileRouteTypes {
     | '/parceiros'
     | '/pivos-talhao'
     | '/planejamento'
+    | '/produtos'
     | '/safras'
     | '/sistema'
     | '/talhoes'
@@ -240,6 +260,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/grupos-produto'
     | '/guia'
     | '/indicadores'
     | '/irrigacao'
@@ -250,6 +271,7 @@ export interface FileRouteTypes {
     | '/parceiros'
     | '/pivos-talhao'
     | '/planejamento'
+    | '/produtos'
     | '/safras'
     | '/sistema'
     | '/talhoes'
@@ -263,6 +285,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/culturas'
     | '/fazendas'
+    | '/grupos-produto'
     | '/guia'
     | '/indicadores'
     | '/irrigacao'
@@ -273,6 +296,7 @@ export interface FileRouteTypes {
     | '/parceiros'
     | '/pivos-talhao'
     | '/planejamento'
+    | '/produtos'
     | '/safras'
     | '/sistema'
     | '/talhoes'
@@ -287,6 +311,7 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   CulturasRoute: typeof CulturasRoute
   FazendasRoute: typeof FazendasRoute
+  GruposProdutoRoute: typeof GruposProdutoRoute
   GuiaRoute: typeof GuiaRoute
   IndicadoresRoute: typeof IndicadoresRoute
   IrrigacaoRoute: typeof IrrigacaoRoute
@@ -297,6 +322,7 @@ export interface RootRouteChildren {
   ParceirosRoute: typeof ParceirosRoute
   PivosTalhaoRoute: typeof PivosTalhaoRoute
   PlanejamentoRoute: typeof PlanejamentoRoute
+  ProdutosRoute: typeof ProdutosRoute
   SafrasRoute: typeof SafrasRoute
   SistemaRoute: typeof SistemaRoute
   TalhoesRoute: typeof TalhoesRoute
@@ -352,6 +378,13 @@ declare module '@tanstack/react-router' {
       path: '/fazendas'
       fullPath: '/fazendas'
       preLoaderRoute: typeof FazendasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grupos-produto': {
+      id: '/grupos-produto'
+      path: '/grupos-produto'
+      fullPath: '/grupos-produto'
+      preLoaderRoute: typeof GruposProdutoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guia': {
@@ -424,6 +457,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlanejamentoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/produtos': {
+      id: '/produtos'
+      path: '/produtos'
+      fullPath: '/produtos'
+      preLoaderRoute: typeof ProdutosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/safras': {
       id: '/safras'
       path: '/safras'
@@ -463,6 +503,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   CulturasRoute: CulturasRoute,
   FazendasRoute: FazendasRoute,
+  GruposProdutoRoute: GruposProdutoRoute,
   GuiaRoute: GuiaRoute,
   IndicadoresRoute: IndicadoresRoute,
   IrrigacaoRoute: IrrigacaoRoute,
@@ -473,6 +514,7 @@ const rootRouteChildren: RootRouteChildren = {
   ParceirosRoute: ParceirosRoute,
   PivosTalhaoRoute: PivosTalhaoRoute,
   PlanejamentoRoute: PlanejamentoRoute,
+  ProdutosRoute: ProdutosRoute,
   SafrasRoute: SafrasRoute,
   SistemaRoute: SistemaRoute,
   TalhoesRoute: TalhoesRoute,
