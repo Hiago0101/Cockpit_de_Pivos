@@ -24,6 +24,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Nova organização do menu lateral em 2 níveis separando Operação e Cadastros (com busca rápida e breadcrumb dinâmico), além dos novos cadastros de Grupos de Produto, Produtos e Operações Agrícolas integrados a permissões, auditoria e API.",
     alteracoes: [
       {
+        categoria: "melhoria",
+        modulo: "Cadastros",
+        titulo: "Coluna de Área Total dos Talhões Lógicos no Cadastro de Talhão Físico",
+        descricao:
+          "Adicionada na tabela e nos detalhes de Talhões Físicos a coluna ordenável 'Área Lógicos (ha)', somando automaticamente os hectares dos talhões lógicos vinculados e vigentes conforme a visão selecionada (Vigentes, Futuros, Encerrados ou consulta em data específica), com indicador de diferença frente à área física e detalhamento individual no tooltip.",
+      },
+      {
         categoria: "novidade",
         modulo: "Indicadores",
         titulo: "Eficiência dos Talhões: Ciclo dos Talhões, Taxa de Otimização & Ociosidade, Evolução entre Safras e Memória de Cálculo",

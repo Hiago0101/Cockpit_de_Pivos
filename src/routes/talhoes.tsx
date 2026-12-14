@@ -700,6 +700,56 @@ function TalhoesPage() {
     return matchesCodigo || matchesDescricao || matchesFazendaNome || matchesId || matchesExterno || matchesIrrigacao;
   });
 
+  // Soma das áreas (ha) dos talhões lógicos vinculados e vigentes conforme a visão selecionada
+  const logicalViewLabel = useMemo(() => {
+    if (vigenciaRefDate) {
+      return `vigentes em ${vigenciaRefDate.split("-").reverse().join("/")}`;
+    }
+    if (vigenciaFilter === "FUTURO") return "futuros";
+    if (vigenciaFilter === "ENCERRADO") return "encerrados";
+    return "vigentes";
+  }, [vigenciaRefDate, vigenciaFilter]);
+
+  const logicalAreaByPhysicalId = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        totalAreaHa: number;
+        count: number;
+        items: Array<{ id: string; codigo: string; areaHa: number }>;
+      }
+    >();
+    const targetStatus: StatusVigenciaTalhao = vigenciaRefDate
+      ? "VIGENTE"
+      : vigenciaFilter === "FUTURO"
+      ? "FUTURO"
+      : vigenciaFilter === "ENCERRADO"
+      ? "ENCERRADO"
+      : "VIGENTE";
+
+    for (const pt of pivotsTalhao) {
+      if (!pt.pivo_fisico || pt.ativo === false) continue;
+      const stPt = pt.status_vigencia || computeStatusVigencia(pt, vigenciaRefDate || undefined);
+      if (stPt !== targetStatus) continue;
+      const physId = String(pt.pivo_fisico);
+      const areaHa = Number(pt.area_ha || 0);
+      const entry = map.get(physId) || { totalAreaHa: 0, count: 0, items: [] };
+      entry.totalAreaHa += Number.isFinite(areaHa) ? areaHa : 0;
+      entry.count += 1;
+      entry.items.push({
+        id: pt.id,
+        codigo: pt.codigo || pt.nome || "Sem código",
+        areaHa: Number.isFinite(areaHa) ? areaHa : 0,
+      });
+      map.set(physId, entry);
+    }
+
+    for (const entry of map.values()) {
+      entry.items.sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }));
+    }
+    return map;
+  }, [pivotsTalhao, vigenciaRefDate, vigenciaFilter]);
+
   const fieldSortAccessors = useMemo(
     () => ({
       kml: (f: Field) => f.kml_nome || (f.geojson_geometria ? "1" : ""),
@@ -710,6 +760,10 @@ function TalhoesPage() {
       codigo: (f: Field) => f.codigo || "",
       descricao: (f: Field) => f.descricao || f.nome || "",
       area_ha: (f: Field) => (f.area_ha != null ? Number(f.area_ha) : null),
+      area_logicos_ha: (f: Field) => {
+        const summary = logicalAreaByPhysicalId.get(f.id);
+        return summary ? Number(summary.totalAreaHa.toFixed(4)) : 0;
+      },
       irrigacao: (f: Field) =>
         `${CONDICAO_IRRIGACAO_LABELS[f.condicao_irrigacao || ""] || "ZZZ"}_${TIPO_IRRIGACAO_LABELS[f.tipo_irrigacao || ""] || ""}`,
       vigencia: (f: Field) => {
@@ -718,7 +772,7 @@ function TalhoesPage() {
         return `${rank}_${f.data_inicio_vigencia || "0000-00-00"}`;
       },
     }),
-    [farms, vigenciaRefDate]
+    [farms, vigenciaRefDate, logicalAreaByPhysicalId]
   );
 
   const {
@@ -1025,6 +1079,16 @@ function TalhoesPage() {
                     <SortableTh columnKey="area_ha" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                       Área (ha)
                     </SortableTh>
+                    <SortableTh
+                      columnKey="area_logicos_ha"
+                      sortKey={fieldSortKey}
+                      sortDir={fieldSortDir}
+                      onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }}
+                      className="px-6 py-3.5"
+                      title={`Soma das áreas (ha) dos talhões lógicos vinculados e ${logicalViewLabel}`}
+                    >
+                      Área Lógicos (ha)
+                    </SortableTh>
                     <SortableTh columnKey="irrigacao" sortKey={fieldSortKey} sortDir={fieldSortDir} onSort={(k) => { toggleFieldSort(k); setCurrentPage(1); }} className="px-6 py-3.5">
                       Irrigação
                     </SortableTh>
@@ -1091,6 +1155,69 @@ function TalhoesPage() {
                           <span className="font-semibold text-foreground text-sm">
                             {field.area_ha ? `${Number(field.area_ha).toFixed(2)} ha` : "—"}
                           </span>
+                        </td>
+
+                        {/* Coluna Área Lógicos (ha) */}
+                        <td className="px-6 py-4">
+                          {(() => {
+                            const logicalSummary = logicalAreaByPhysicalId.get(field.id);
+                            if (!logicalSummary || logicalSummary.count === 0) {
+                              return (
+                                <div
+                                  className="flex flex-col items-start"
+                                  title={`Nenhum talhão lógico vinculado (${logicalViewLabel})`}
+                                >
+                                  <span className="text-muted-foreground text-xs">—</span>
+                                  <span className="text-[10px] text-muted-foreground/70">0 vinculados</span>
+                                </div>
+                              );
+                            }
+
+                            const physicalArea = Number(field.area_ha || 0);
+                            const diff = logicalSummary.totalAreaHa - physicalArea;
+                            const hasDiff = physicalArea > 0 && Math.abs(diff) > 0.05;
+                            const tooltipLines = [
+                              `Talhões lógicos (${logicalViewLabel}):`,
+                              ...logicalSummary.items.map(
+                                (it) => `• ${it.codigo}: ${it.areaHa.toFixed(2)} ha`
+                              ),
+                              `Total: ${logicalSummary.totalAreaHa.toFixed(2)} ha`,
+                            ];
+                            if (hasDiff) {
+                              tooltipLines.push(
+                                `Diferença vs. físico: ${diff > 0 ? "+" : ""}${diff.toFixed(2)} ha`
+                              );
+                            }
+
+                            return (
+                              <div
+                                className="flex flex-col items-start gap-0.5"
+                                title={tooltipLines.join("\n")}
+                              >
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-foreground text-sm whitespace-nowrap">
+                                    {logicalSummary.totalAreaHa.toFixed(2)} ha
+                                  </span>
+                                  {hasDiff && (
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] py-0 h-4 px-1.5 font-mono font-semibold ${
+                                        diff > 0
+                                          ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                          : "bg-muted text-muted-foreground border-border/80"
+                                      }`}
+                                    >
+                                      {diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)} ha
+                                    </Badge>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {logicalSummary.count}{" "}
+                                  {logicalSummary.count === 1 ? "talhão lógico" : "talhões lógicos"}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         {/* Coluna Irrigação */}
@@ -1656,6 +1783,39 @@ function TalhoesPage() {
                   <p className="font-bold text-foreground text-sm">
                     {viewingField.area_ha ? `${Number(viewingField.area_ha).toFixed(2)} ha` : "Não informada"}
                   </p>
+                </div>
+
+                <div className="space-y-1 border-t border-border/40 pt-2.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    Soma Talhões Lógicos ({logicalViewLabel})
+                  </span>
+                  {(() => {
+                    const summary = logicalAreaByPhysicalId.get(viewingField.id);
+                    if (!summary || summary.count === 0) {
+                      return <p className="text-muted-foreground italic text-xs">Nenhum vinculado</p>;
+                    }
+                    return (
+                      <div className="space-y-1">
+                        <p className="font-bold text-foreground text-sm">
+                          {summary.totalAreaHa.toFixed(2)} ha{" "}
+                          <span className="text-[11px] font-normal text-muted-foreground">
+                            ({summary.count} {summary.count === 1 ? "talhão" : "talhões"})
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {summary.items.map((it) => (
+                            <Badge
+                              key={it.id}
+                              variant="outline"
+                              className="text-[10px] font-mono bg-background/80"
+                            >
+                              {it.codigo}: {it.areaHa.toFixed(2)} ha
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-1 border-t border-border/40 pt-2.5">

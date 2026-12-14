@@ -180,9 +180,10 @@ def resolver_versao_na_data(obj: Any, data_ref: Any = None) -> Optional[Any]:
 
 
 def projetar_campos_na_data(obj: Any, data_ref: Any = None) -> Dict[str, Any]:
-    """Retorna os campos efetivos (área e geometria/KML) vigentes na data de referência."""
+    """Retorna os campos efetivos (área, geometria/KML e vínculo físico) vigentes na data de referência."""
     v = resolver_versao_na_data(obj, data_ref)
     if v is not None:
+        pivo_fisico_id = getattr(v, "pivo_fisico_id", None) or getattr(obj, "pivo_fisico_id", None)
         return {
             "vigencia_ativa_id": str(v.id),
             "vigencia_data_inicio": v.data_inicio.isoformat() if v.data_inicio else None,
@@ -194,7 +195,9 @@ def projetar_campos_na_data(obj: Any, data_ref: Any = None) -> Dict[str, Any]:
             "centroide_lat": v.centroide_lat,
             "centroide_lon": v.centroide_lon,
             "kml_conteudo": v.kml_conteudo or "",
+            "pivo_fisico_id": str(pivo_fisico_id) if pivo_fisico_id else None,
         }
+    pivo_fisico_id = getattr(obj, "pivo_fisico_id", None)
     return {
         "vigencia_ativa_id": None,
         "vigencia_data_inicio": obj.data_inicio_vigencia.isoformat() if getattr(obj, "data_inicio_vigencia", None) else None,
@@ -206,6 +209,7 @@ def projetar_campos_na_data(obj: Any, data_ref: Any = None) -> Dict[str, Any]:
         "centroide_lat": obj.centroide_lat,
         "centroide_lon": obj.centroide_lon,
         "kml_conteudo": obj.kml_conteudo or "",
+        "pivo_fisico_id": str(pivo_fisico_id) if pivo_fisico_id else None,
     }
 
 
