@@ -1915,12 +1915,12 @@ export function PivotPlanningGantt({
     return groups;
   }, [planningUnits, farms, farmNameById, groupByUnit, timelineByUnit.eventsMap, sortBy, sortDir, effectiveRefDate, windowStart, windowEnd]);
 
-  // Mapa rápido para resolver o nome real do talhão lógico (ex: P1A, P6B) a partir do evento
+  // Mapa rápido para resolver o código curto do talhão lógico (ex: P1A, P6B) a partir do evento
   const logicalDivisionNameLookup = useMemo(() => {
     const byId = new Map<string, string>();
     const byKey = new Map<string, string>();
     for (const pt of pivotsTalhao) {
-      const displayName = (pt.nome || pt.codigo || "").trim();
+      const displayName = (pt.codigo || pt.nome || "").trim();
       if (!displayName) continue;
       if (pt.id) byId.set(String(pt.id), displayName);
       if (pt.fazenda && pt.codigo) {
