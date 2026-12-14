@@ -778,6 +778,20 @@ export function BatchPivotPlanningView() {
       return;
     }
 
+    const normalizedPtId = formPivoTalhaoId || null;
+    const matchedInlinePt = normalizedPtId
+      ? pivotsTalhao.find((pt) => pt.id === normalizedPtId)
+      : null;
+
+    if (!editingPlan && !matchedInlinePt) {
+      toast.error("Selecione o talhão vinculado (cadastro de Talhão) para salvar o planejamento.");
+      return;
+    }
+    if (editingPlan && canEditPlanField(editingPlan.status, "pivo_talhao") && !matchedInlinePt) {
+      toast.error("Selecione o talhão vinculado (cadastro de Talhão) para salvar o planejamento.");
+      return;
+    }
+
     // Validação preventiva de vigência na data de plantio (também aplicada no backend)
     if (formDataPlantio && formStatus !== "CANCELADO") {
       if (!isVigenteNaData(field, formDataPlantio)) {
@@ -786,13 +800,9 @@ export function BatchPivotPlanningView() {
         );
         return;
       }
-      const chosenPt =
-        formPivoTalhaoId && formPivoTalhaoId !== "__FISICO__"
-          ? pivotsTalhao.find((pt) => pt.id === formPivoTalhaoId)
-          : null;
-      if (chosenPt && !isVigenteNaData(chosenPt, formDataPlantio)) {
+      if (matchedInlinePt && !isVigenteNaData(matchedInlinePt, formDataPlantio)) {
         toast.error(
-          `O talhão "${chosenPt.codigo}" não está vigente em ${formatIsoDateBr(formDataPlantio)} (${formatVigenciaResumo(chosenPt)}).`
+          `O talhão "${matchedInlinePt.codigo}" não está vigente em ${formatIsoDateBr(formDataPlantio)} (${formatVigenciaResumo(matchedInlinePt)}).`
         );
         return;
       }
@@ -801,12 +811,9 @@ export function BatchPivotPlanningView() {
     setFormSubmitting(true);
     try {
       const partnerObj = partners.find((p) => p.id === formParceiroId);
-      const normalizedPtId =
-        formPivoTalhaoId && formPivoTalhaoId !== "__FISICO__" ? formPivoTalhaoId : null;
       if (editingPlan) {
-        await api.updatePlan(editingPlan.id, {
+        const updatePayload: Partial<CropPlan> = {
           ciclo: formCicloId,
-          pivo_talhao: normalizedPtId,
           cultura: formCulturaId,
           variedade: formVariedadeId || null,
           parceiro: formParceiroId || null,
@@ -818,18 +825,19 @@ export function BatchPivotPlanningView() {
           status: formStatus,
           permite_sobreposicao: true,
           justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do talhão",
-        });
+        };
+        if (matchedInlinePt) {
+          updatePayload.pivo_talhao = matchedInlinePt.id;
+        }
+        await api.updatePlan(editingPlan.id, updatePayload);
         toast.success("Linha de planejamento atualizada com sucesso!");
       } else {
-        const targetPtId = normalizedPtId;
-        // Não grava o talhão físico no cadastro de pivô talhão, pois o físico já está no cadastro de talhão físico!
-
         await api.createPlan({
           safra: currentSafraId,
           ciclo: formCicloId,
           fazenda: field.fazenda,
           talhao: field.id,
-          pivo_talhao: targetPtId,
+          pivo_talhao: matchedInlinePt!.id,
           cultura: formCulturaId,
           variedade: formVariedadeId || null,
           parceiro: formParceiroId || null,
@@ -843,7 +851,7 @@ export function BatchPivotPlanningView() {
           justificativa_sobreposicao: "Subdivisão agronômica / múltiplas culturas no mesmo ciclo do talhão",
         });
 
-        toast.success(`Cultura adicionada com sucesso ao talhão ${field.codigo}!`);
+        toast.success(`Cultura adicionada com sucesso ao talhão ${matchedInlinePt!.codigo}!`);
       }
 
       setActiveAddingFieldId(null);
@@ -865,14 +873,22 @@ export function BatchPivotPlanningView() {
     const defaultStatus: CropPlanStatus = allowedCreateStatuses.includes("PLANEJADO")
       ? "PLANEJADO"
       : allowedCreateStatuses[0] || "PLANEJADO";
+    const eligiblePts = pivotsTalhao.filter((pt) => {
+      if (pt.fazenda !== field.fazenda || pt.pivo_fisico !== field.id) return false;
+      if (selectedSafraPeriod.inicio || selectedSafraPeriod.fim) {
+        return isVigenteNoPeriodo(pt, selectedSafraPeriod.inicio, selectedSafraPeriod.fim);
+      }
+      return computeStatusVigencia(pt) !== "ENCERRADO";
+    });
+    const autoPt = eligiblePts.length === 1 ? eligiblePts[0]! : null;
     const newDraft = {
       tempId: `draft-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       cicloId: preferredCicloId || "",
       culturaId: "",
       variedadeId: "",
-      pivoTalhaoId: "",
+      pivoTalhaoId: autoPt ? autoPt.id : "",
       parceiroId: "",
-      areaHa: "",
+      areaHa: autoPt?.area_ha ? String(autoPt.area_ha) : "",
       dataPlantio: "",
       diasColheita: "",
       diasOrigem: "",
@@ -898,15 +914,10 @@ export function BatchPivotPlanningView() {
         if (r.tempId !== tempId) return r;
         const next: any = { ...r, [key]: value };
 
-        // Se alterou o talhão vinculado, auto-preenche a área cadastrada (da subdivisão ou do pivô inteiro)
+        // Se alterou o talhão vinculado, auto-preenche a área cadastrada do talhão lógico
         if (key === "pivoTalhaoId") {
           if (!value) {
             next.areaHa = "";
-          } else if (value === "__FISICO__") {
-            const parentField = fields.find((f) => f.id === fieldId);
-            if (parentField?.area_ha) {
-              next.areaHa = String(parentField.area_ha);
-            }
           } else {
             const pt = pivotsTalhao.find((item) => item.id === value);
             if (pt?.area_ha) {
@@ -1011,8 +1022,11 @@ export function BatchPivotPlanningView() {
 
     for (let i = 0; i < drafts.length; i++) {
       const d = drafts[i]!;
-      if (!d.pivoTalhaoId) {
-        toast.error(`Selecione o talhão na linha ${i + 1}.`);
+      const ptDraft = d.pivoTalhaoId
+        ? pivotsTalhao.find((pt) => pt.id === d.pivoTalhaoId && String(pt.fazenda) === String(field.fazenda))
+        : null;
+      if (!ptDraft) {
+        toast.error(`Selecione um talhão cadastrado (Talhão Lógico) na linha ${i + 1}.`);
         return;
       }
       if (!d.cicloId) {
@@ -1042,11 +1056,7 @@ export function BatchPivotPlanningView() {
           );
           return;
         }
-        const ptDraft =
-          d.pivoTalhaoId && d.pivoTalhaoId !== "__FISICO__"
-            ? pivotsTalhao.find((pt) => pt.id === d.pivoTalhaoId)
-            : null;
-        if (ptDraft && !isVigenteNaData(ptDraft, d.dataPlantio)) {
+        if (!isVigenteNaData(ptDraft, d.dataPlantio)) {
           toast.error(
             `Linha ${i + 1}: o talhão "${ptDraft.codigo}" não está vigente na data de plantio ${formatIsoDateBr(d.dataPlantio)} (${formatVigenciaResumo(ptDraft)}).`
           );
@@ -1629,20 +1639,12 @@ export function BatchPivotPlanningView() {
                                   sensitivity: "base",
                                 })
                               );
-                            const draftTalhaoOptions = [
-                              {
-                                id: "__FISICO__",
-                                label: `${field.codigo}${field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
-                                  }`,
-                                badge: "Inteiro",
-                              },
-                              ...sameFieldPts.map((pt) => ({
-                                id: pt.id,
-                                label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
-                                  }`,
-                                badge: "Divisão",
-                              })),
-                            ];
+                            const draftTalhaoOptions = sameFieldPts.map((pt) => ({
+                              id: pt.id,
+                              label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                                }`,
+                              badge: pt.nome && pt.nome !== pt.codigo ? pt.nome : undefined,
+                            }));
 
                             return (
                               <div
@@ -1670,7 +1672,7 @@ export function BatchPivotPlanningView() {
                                 </div>
 
                                 <div className="flex flex-wrap items-end gap-3 w-full">
-                                  {/* Talhão Vinculado: apenas o próprio pivô físico (inteiro) e suas divisões */}
+                                  {/* Talhão Vinculado: obrigatório selecionar do cadastro de Talhão (Lógico) */}
                                   <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0">
                                     <div className="flex items-center justify-between gap-2">
                                       <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
@@ -1689,7 +1691,11 @@ export function BatchPivotPlanningView() {
                                     </div>
                                     <SearchableFilterSelect
                                       label="Talhão"
-                                      placeholder="Selecione o talhão..."
+                                      placeholder={
+                                        draftTalhaoOptions.length === 0
+                                          ? "Nenhum talhão cadastrado..."
+                                          : "Selecione o talhão..."
+                                      }
                                       searchPlaceholder="Buscar talhão..."
                                       icon={<Grid3x3 className="size-3 text-muted-foreground" />}
                                       singleSelect={true}
@@ -1706,6 +1712,11 @@ export function BatchPivotPlanningView() {
                                       }
                                       className="h-9 w-full text-xs shadow-xs"
                                     />
+                                    {draftTalhaoOptions.length === 0 && (
+                                      <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                                        Cadastre ao menos um talhão em "+ Novo Talhão".
+                                      </p>
+                                    )}
                                   </div>
 
                                   {/* Ciclo */}
@@ -2038,39 +2049,38 @@ export function BatchPivotPlanningView() {
 
                         return (
                       <div className="flex flex-wrap items-end gap-3 w-full">
-                        {/* Talhão Vinculado: apenas o próprio pivô físico (inteiro) e suas divisões */}
+                        {/* Talhão Vinculado: obrigatório selecionar do cadastro de Talhão (Lógico) */}
                         {(() => {
                           const sameFieldPts = pivotsTalhao
-                            .filter(
-                              (pt) => pt.fazenda === field.fazenda && pt.pivo_fisico === field.id
-                            )
+                            .filter((pt) => {
+                              if (pt.fazenda !== field.fazenda || pt.pivo_fisico !== field.id) {
+                                return false;
+                              }
+                              if (formPivoTalhaoId === pt.id) return true;
+                              if (selectedSafraPeriod.inicio || selectedSafraPeriod.fim) {
+                                return isVigenteNoPeriodo(pt, selectedSafraPeriod.inicio, selectedSafraPeriod.fim);
+                              }
+                              return computeStatusVigencia(pt) !== "ENCERRADO";
+                            })
                             .sort((a, b) =>
                               (a.codigo || "").localeCompare(b.codigo || "", "pt-BR", {
                                 numeric: true,
                                 sensitivity: "base",
                               })
                             );
-                          const talhaoOptions = [
-                            {
-                              id: "__FISICO__",
-                              label: `${field.codigo}${field.area_ha ? ` (${Number(field.area_ha).toFixed(2)} ha)` : ""
-                                }`,
-                              badge: "Inteiro",
-                            },
-                            ...sameFieldPts.map((pt) => ({
-                              id: pt.id,
-                              label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
-                                }`,
-                              badge: "Divisão",
-                            })),
-                          ];
+                          const talhaoOptions = sameFieldPts.map((pt) => ({
+                            id: pt.id,
+                            label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
+                              }`,
+                            badge: pt.nome && pt.nome !== pt.codigo ? pt.nome : undefined,
+                          }));
 
                           return (
                             <div className="space-y-1 w-full sm:w-56 md:w-64 shrink-0" title={!canTalhao ? lockHint : undefined}>
                               <div className="flex items-center justify-between gap-2">
                                 <Label className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
                                   <Grid3x3 className="size-3 text-primary" />
-                                  Talhão Vinculado
+                                  Talhão Vinculado *
                                   {!canTalhao && <Lock className="size-2.5 text-amber-500" />}
                                 </Label>
                                 <a
@@ -2085,31 +2095,36 @@ export function BatchPivotPlanningView() {
                               </div>
                               <SearchableFilterSelect
                                 label="Talhão"
-                                placeholder={field.codigo}
+                                placeholder={
+                                  talhaoOptions.length === 0
+                                    ? "Nenhum talhão cadastrado..."
+                                    : "Selecione o talhão..."
+                                }
                                 searchPlaceholder="Buscar talhão..."
                                 icon={<Grid3x3 className="size-3 text-muted-foreground" />}
                                 singleSelect={true}
                                 hideAllOption={true}
                                 options={talhaoOptions}
-                                selectedIds={[formPivoTalhaoId || "__FISICO__"]}
+                                selectedIds={formPivoTalhaoId ? [formPivoTalhaoId] : []}
                                 disabled={!canTalhao}
                                 onChange={(ids) => {
-                                  const val = ids[0] || "__FISICO__";
+                                  const val = ids[0] || "";
                                   setFormPivoTalhaoId(val);
-                                  if (val === "__FISICO__") {
-                                    if (field.area_ha && canArea) setFormAreaHa(String(field.area_ha));
-                                  } else {
-                                    const pt = pivotsTalhao.find((item) => item.id === val);
-                                    if (pt?.area_ha && canArea) {
-                                      setFormAreaHa(String(pt.area_ha));
-                                    }
-                                    if (pt?.ciclo && !formCicloId && canCiclo) {
-                                      setFormCicloId(pt.ciclo);
-                                    }
+                                  const pt = pivotsTalhao.find((item) => item.id === val);
+                                  if (pt?.area_ha && canArea) {
+                                    setFormAreaHa(String(pt.area_ha));
+                                  }
+                                  if (pt?.ciclo && !formCicloId && canCiclo) {
+                                    setFormCicloId(pt.ciclo);
                                   }
                                 }}
                                 className="h-9 w-full text-xs shadow-xs"
                               />
+                              {talhaoOptions.length === 0 && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                                  Cadastre ao menos um talhão em "+ Novo Talhão".
+                                </p>
+                              )}
                             </div>
                           );
                         })()}

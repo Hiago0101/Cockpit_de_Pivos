@@ -276,7 +276,7 @@ export function PlanFormModal({
         variedade: planToEdit.variedade || "",
         parceiro: planToEdit.parceiro || (planToEdit as any).parceiro_id || "",
         fazenda: planToEdit.fazenda || "",
-        talhao: planToEdit.pivo_talhao || planToEdit.talhao || "",
+        talhao: planToEdit.pivo_talhao || "",
         pivo: planToEdit.pivo || "",
         data_plantio: planToEdit.data_plantio || "",
         data_colheita_prevista: planToEdit.data_colheita_prevista || "",
@@ -414,8 +414,9 @@ export function PlanFormModal({
       setError("Preencha todos os campos obrigatórios marcados com asterisco (*).");
       return;
     }
-    if (!formData.talhao) {
-      setError("Selecione o Talhão de Cultivo como unidade de planejamento.");
+    const canEditTalhaoField = !isEditing || canEditModalField("pivo_talhao");
+    if (canEditTalhaoField && (!formData.talhao || !selectedPivotTalhao)) {
+      setError("Selecione um Talhão cadastrado (Talhão Lógico) como unidade de planejamento.");
       return;
     }
     if (!formData.area_planejada_ha || Number(formData.area_planejada_ha) <= 0) {
@@ -439,8 +440,12 @@ export function PlanFormModal({
       variedade: formData.variedade || null,
       parceiro: formData.parceiro || null,
       fazenda: formData.fazenda || null,
-      pivo_talhao: formData.talhao || null,
-      talhao: selectedPivotTalhao?.pivo_fisico || null,
+      ...(selectedPivotTalhao
+        ? {
+            pivo_talhao: selectedPivotTalhao.id,
+            talhao: selectedPivotTalhao.pivo_fisico || null,
+          }
+        : {}),
       pivo: formData.pivo || null,
       data_plantio: formData.data_plantio,
       data_colheita_prevista: formData.data_colheita_prevista,
