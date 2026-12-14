@@ -21,6 +21,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Droplets,
   Eye,
@@ -39,10 +40,22 @@ interface FieldEfficiencySectionProps {
   loading: boolean;
   incluirSemPlanejamento: boolean;
   onIncluirSemPlanejamentoChange: (val: boolean) => void;
+  selectedStatuses: string[];
+  onSelectedStatusesChange: (statuses: string[]) => void;
 }
 
 type ViewMode = "safra" | "evolucao";
-type HierarchyLevel = "empresa" | "fazenda" | "talhao";
+type HierarchyLevel = "empresa" | "fazenda" | "talhao_fisico" | "talhao";
+
+const STATUS_FILTER_OPTIONS = [
+  { code: "RASCUNHO", label: "Rascunho", activeClass: "bg-slate-500/15 text-slate-800 dark:text-slate-200 border-slate-500/40" },
+  { code: "PLANEJADO", label: "Planejado", activeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/40" },
+  { code: "FINALIZADO", label: "Plantado", activeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40" },
+  { code: "COLHIDO", label: "Colhido", activeClass: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40" },
+  { code: "CANCELADO", label: "Cancelado", activeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40" },
+] as const;
+
+const DEFAULT_EFF_STATUSES = ["FINALIZADO", "COLHIDO"];
 
 const BAND_STYLES: Record<
   string,
@@ -129,14 +142,17 @@ export function FieldEfficiencySection({
   loading,
   incluirSemPlanejamento,
   onIncluirSemPlanejamentoChange,
+  selectedStatuses,
+  onSelectedStatusesChange,
 }: FieldEfficiencySectionProps) {
   const [metricMode, setMetricMode] = useState<FieldCycleMetricMode>("proporcional");
   const [viewMode, setViewMode] = useState<ViewMode>("safra");
-  const [level, setLevel] = useState<HierarchyLevel>("fazenda");
+  const [level, setLevel] = useState<HierarchyLevel>("empresa");
 
-  // Filtros locais da tabela de talhões e matriz de evolução
+  // Filtros locais das tabelas de talhões físicos/lógicos e matriz de evolução
   const [searchPlot, setSearchPlot] = useState("");
   const [farmFilterLocal, setFarmFilterLocal] = useState<string>("TODAS");
+  const [physicalFilterLocal, setPhysicalFilterLocal] = useState<string>("TODOS");
   const [bandFilter, setBandFilter] = useState<string>("TODAS");
   const [plotSortField, setPlotSortField] = useState<"ciclo" | "ocupacao" | "area" | "codigo">("ciclo");
   const [plotSortDesc, setPlotSortDesc] = useState<boolean>(true);
@@ -148,7 +164,19 @@ export function FieldEfficiencySection({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchPlot, farmFilterLocal, bandFilter, metricMode, viewMode, level, data?.timestamp]);
+  }, [searchPlot, farmFilterLocal, physicalFilterLocal, bandFilter, metricMode, viewMode, level, data?.timestamp]);
+
+  const toggleStatusFilter = (code: string) => {
+    if (selectedStatuses.includes(code)) {
+      onSelectedStatusesChange(selectedStatuses.filter((s) => s !== code));
+    } else {
+      onSelectedStatusesChange([...selectedStatuses, code]);
+    }
+  };
+
+  const isDefaultStatuses =
+    selectedStatuses.length === DEFAULT_EFF_STATUSES.length &&
+    DEFAULT_EFF_STATUSES.every((s) => selectedStatuses.includes(s));
 
   const metricKey = metricMode === "proporcional" ? "ciclo_proporcional" : "ciclo_colheita";
   const altMetricKey = metricMode === "proporcional" ? "ciclo_colheita" : "ciclo_proporcional";
@@ -156,11 +184,12 @@ export function FieldEfficiencySection({
   const consolidado = data?.resumo_empresa?.consolidado;
   const empresas = data?.resumo_empresa?.empresas ?? [];
   const fazendas = data?.por_fazenda ?? [];
+  const talhoesFisicos = data?.por_talhao_fisico ?? [];
   const talhoes = data?.por_talhao ?? [];
   const evol = data?.evolucao_safras;
   const safrasEvol = evol?.safras ?? [];
 
-  // Fazendas disponíveis para filtro local da tabela de talhões
+  // Fazendas disponíveis para filtro local das tabelas
   const localFarmOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const f of fazendas) {
@@ -172,11 +201,87 @@ export function FieldEfficiencySection({
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [fazendas, evol?.por_fazenda]);
 
-  // Talhões filtrados e ordenados (Visão da Safra)
+  // Talhões Físicos disponíveis para filtro local no nível Talhão Lógico
+  const localPhysicalOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const tf of talhoesFisicos) {
+      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) continue;
+      const id = tf.talhao_fisico_id || tf.id;
+      const label =
+        farmFilterLocal === "TODAS"
+          ? `${tf.talhao_fisico_codigo || tf.nome} (${tf.fazenda_nome})`
+          : tf.talhao_fisico_codigo || tf.nome;
+      map.set(id, label);
+    }
+    for (const tf of evol?.por_talhao_fisico ?? []) {
+      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) continue;
+      if (!map.has(tf.talhao_fisico_id)) {
+        const label =
+          farmFilterLocal === "TODAS"
+            ? `${tf.talhao_fisico_codigo} (${tf.fazenda_nome})`
+            : tf.talhao_fisico_codigo;
+        map.set(tf.talhao_fisico_id, label);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) =>
+      a[1].localeCompare(b[1], undefined, { numeric: true })
+    );
+  }, [talhoesFisicos, evol?.por_talhao_fisico, farmFilterLocal]);
+
+  // Talhões Físicos filtrados e ordenados (Visão da Safra)
+  const filteredFisicos = useMemo(() => {
+    const q = searchPlot.trim().toLowerCase();
+    const list = talhoesFisicos.filter((tf) => {
+      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        tf.talhao_fisico_codigo,
+        tf.nome,
+        tf.fazenda_nome,
+        tf.empresa_nome,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      if (plotSortField === "ciclo") {
+        cmp = a[metricKey] - b[metricKey];
+      } else if (plotSortField === "ocupacao") {
+        cmp = a.taxa_ocupacao_pct - b.taxa_ocupacao_pct;
+      } else if (plotSortField === "area") {
+        cmp = a.area_cadastrada_ha - b.area_cadastrada_ha;
+      } else {
+        cmp = (a.talhao_fisico_codigo || a.nome).localeCompare(
+          b.talhao_fisico_codigo || b.nome,
+          undefined,
+          { numeric: true }
+        );
+      }
+      if (cmp === 0) {
+        cmp = (a.talhao_fisico_codigo || a.nome).localeCompare(
+          b.talhao_fisico_codigo || b.nome,
+          undefined,
+          { numeric: true }
+        );
+      }
+      return plotSortDesc ? -cmp : cmp;
+    });
+  }, [talhoesFisicos, searchPlot, farmFilterLocal, metricKey, plotSortField, plotSortDesc]);
+
+  // Talhões Lógicos filtrados e ordenados (Visão da Safra)
   const filteredTalhoes = useMemo(() => {
     const q = searchPlot.trim().toLowerCase();
     const list = talhoes.filter((t) => {
       if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      if (physicalFilterLocal !== "TODOS" && t.talhao_fisico_id !== physicalFilterLocal) {
         return false;
       }
       const faixa = metricMode === "proporcional" ? t.faixa_proporcional : t.faixa_colheita;
@@ -216,14 +321,34 @@ export function FieldEfficiencySection({
     });
 
     return sorted;
-  }, [talhoes, searchPlot, farmFilterLocal, bandFilter, metricMode, metricKey, plotSortField, plotSortDesc]);
+  }, [talhoes, searchPlot, farmFilterLocal, physicalFilterLocal, bandFilter, metricMode, metricKey, plotSortField, plotSortDesc]);
 
-  // Talhões filtrados (Modo Evolução entre Safras)
+  // Talhões Físicos filtrados (Modo Evolução entre Safras)
+  const filteredEvolFisicos = useMemo(() => {
+    const rows = evol?.por_talhao_fisico ?? [];
+    const q = searchPlot.trim().toLowerCase();
+    return rows.filter((tf) => {
+      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      if (!q) return true;
+      return [tf.talhao_fisico_codigo, tf.fazenda_nome]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [evol?.por_talhao_fisico, searchPlot, farmFilterLocal]);
+
+  // Talhões Lógicos filtrados (Modo Evolução entre Safras)
   const filteredEvolTalhoes = useMemo(() => {
     const rows = evol?.por_talhao ?? [];
     const q = searchPlot.trim().toLowerCase();
     return rows.filter((t) => {
       if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      if (physicalFilterLocal !== "TODOS" && t.talhao_fisico_id !== physicalFilterLocal) {
         return false;
       }
       if (!q) return true;
@@ -237,11 +362,27 @@ export function FieldEfficiencySection({
         .toLowerCase()
         .includes(q);
     });
-  }, [evol?.por_talhao, searchPlot, farmFilterLocal]);
+  }, [evol?.por_talhao, searchPlot, farmFilterLocal, physicalFilterLocal]);
 
   const activeListLength =
-    viewMode === "safra" ? filteredTalhoes.length : filteredEvolTalhoes.length;
+    level === "talhao_fisico"
+      ? viewMode === "safra"
+        ? filteredFisicos.length
+        : filteredEvolFisicos.length
+      : viewMode === "safra"
+        ? filteredTalhoes.length
+        : filteredEvolTalhoes.length;
   const totalPages = Math.ceil(activeListLength / pageSize) || 1;
+  const paginatedFisicos = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredFisicos.slice(start, start + pageSize);
+  }, [filteredFisicos, currentPage, pageSize]);
+
+  const paginatedEvolFisicos = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredEvolFisicos.slice(start, start + pageSize);
+  }, [filteredEvolFisicos, currentPage, pageSize]);
+
   const paginatedTalhoes = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredTalhoes.slice(start, start + pageSize);
@@ -430,31 +571,36 @@ export function FieldEfficiencySection({
               </div>
             </div>
 
-            {/* Nível Hierárquico: Empresa / Fazenda / Talhão */}
-            <div className="flex items-center gap-1.5">
+            {/* Nível Hierárquico: Empresa → Fazenda → Talhão Físico → Talhão Lógico */}
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-semibold text-muted-foreground">Nível:</span>
-              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5 flex-wrap">
                 {(
                   [
                     { key: "empresa", label: "Empresa", icon: Building2 },
                     { key: "fazenda", label: "Fazenda", icon: MapPin },
-                    { key: "talhao", label: "Talhão", icon: Layers },
+                    { key: "talhao_fisico", label: "Talhão Físico", icon: Layers },
+                    { key: "talhao", label: "Talhão Lógico", icon: Sprout },
                   ] as const
-                ).map(({ key, label, icon: Icon }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setLevel(key)}
-                    className={cn(
-                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
-                      level === key
-                        ? "bg-background text-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
+                ).map(({ key, label, icon: Icon }, idx) => (
+                  <React.Fragment key={key}>
+                    {idx > 0 && (
+                      <ChevronRight className="size-3 text-muted-foreground/50 shrink-0" />
                     )}
-                  >
-                    <Icon className="size-3" />
-                    {label}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setLevel(key)}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                        level === key
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Icon className="size-3" />
+                      {label}
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
             </div>
@@ -480,6 +626,57 @@ export function FieldEfficiencySection({
               </Badge>
             )}
           </label>
+        </div>
+
+        {/* Terceira linha: Filtro de Status considerados (Rascunho e Planejado desmarcados por padrão) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+              Status considerados:
+            </span>
+            {STATUS_FILTER_OPTIONS.map((opt) => {
+              const checked = selectedStatuses.includes(opt.code);
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => toggleStatusFilter(opt.code)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer",
+                    checked
+                      ? opt.activeClass
+                      : "border-border bg-background/60 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-grid size-3.5 place-items-center rounded-[3px] border text-[9px] leading-none",
+                      checked
+                        ? "border-current bg-current/15"
+                        : "border-muted-foreground/40 bg-transparent"
+                    )}
+                  >
+                    {checked ? "✓" : ""}
+                  </span>
+                  {opt.label}
+                </button>
+              );
+            })}
+            {!isDefaultStatuses && (
+              <button
+                type="button"
+                onClick={() => onSelectedStatusesChange([...DEFAULT_EFF_STATUSES])}
+                className="ml-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+              >
+                Restaurar padrão (Plantado e Colhido)
+              </button>
+            )}
+          </div>
+          {selectedStatuses.length === 0 && (
+            <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              Selecione ao menos 1 status para contabilizar cultivos.
+            </span>
+          )}
         </div>
 
         {data.contexto.multiplas_safras_ativas && viewMode === "safra" && (
@@ -950,10 +1147,11 @@ export function FieldEfficiencySection({
                                   className="h-7 px-2 text-xs"
                                   onClick={() => {
                                     setFarmFilterLocal(fId);
-                                    setLevel("talhao");
+                                    setPhysicalFilterLocal("TODOS");
+                                    setLevel("talhao_fisico");
                                   }}
                                 >
-                                  Ver Talhões
+                                  Ver Físicos
                                 </Button>
                                 <Button
                                   type="button"
@@ -983,14 +1181,224 @@ export function FieldEfficiencySection({
             </div>
           )}
 
-          {/* NÍVEL TALHÃO */}
-          {level === "talhao" && (
+          {/* NÍVEL TALHÃO FÍSICO */}
+          {level === "talhao_fisico" && (
             <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
               <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <Layers className="size-3.5 text-primary" />
-                    Detalhamento por Talhão ({filteredTalhoes.length})
+                    Análise por Talhão Físico ({filteredFisicos.length})
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Consolidação dos talhões lógicos (subdivisões) por talhão físico, ponderada pela área cadastrada
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-56">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={searchPlot}
+                      onChange={(e) => setSearchPlot(e.target.value)}
+                      placeholder="Buscar talhão físico ou fazenda..."
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+                  <select
+                    value={farmFilterLocal}
+                    onChange={(e) => {
+                      setFarmFilterLocal(e.target.value);
+                      setPhysicalFilterLocal("TODOS");
+                    }}
+                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  >
+                    <option value="TODAS">Todas as fazendas</option>
+                    {localFarmOptions.map(([id, nome]) => (
+                      <option key={id} value={id}>
+                        {nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {filteredFisicos.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">
+                  Nenhum talhão físico encontrado para os filtros aplicados.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <DataTablePagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    pageSize={pageSize}
+                    totalItems={filteredFisicos.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(s) => {
+                      setPageSize(s);
+                      setCurrentPage(1);
+                    }}
+                    itemName="talhão(ões) físico(s)"
+                    position="top"
+                  />
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("codigo")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Talhão Físico / Fazenda
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">Lógicos (Ativos/Total)</th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("area")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Área Cad. (ha)
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("ocupacao")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Ocupação Média
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("ciclo")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Ciclo Prop.
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">Ciclo Colheita</th>
+                        <th className="px-4 py-2.5 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {paginatedFisicos.map((tf) => {
+                        const tfId = tf.talhao_fisico_id || tf.id;
+                        return (
+                          <tr key={tfId} className="hover:bg-muted/30">
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-foreground">
+                                  {tf.talhao_fisico_codigo || tf.nome}
+                                </span>
+                                {tf.condicao_irrigacao === "IRRIGADO" ? (
+                                  <Droplets className="size-3 text-sky-500" />
+                                ) : tf.condicao_irrigacao === "SEQUEIRO" ? (
+                                  <Sun className="size-3 text-amber-500" />
+                                ) : null}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {tf.fazenda_nome} · {tf.total_planos} plano(s)
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono">
+                              {tf.talhoes_com_cultivo}/{tf.total_talhoes}
+                              {tf.talhoes_sem_cultivo > 0 && (
+                                <div className="text-[10px] text-muted-foreground">
+                                  {tf.talhoes_sem_cultivo} ocioso(s)
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono">
+                              {fmtNum(tf.area_cadastrada_ha, 2)} ha
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono">
+                              <div>{fmtNum(tf.taxa_ocupacao_pct, 1)}%</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {fmtNum(tf.media_dias_ocupados, 0)}d / {fmtNum(tf.media_dias_janela, 0)}d
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
+                              <span className={getCycleColorClass(tf.ciclo_proporcional)}>
+                                {fmtNum(tf.ciclo_proporcional, 2)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                              {fmtNum(tf.ciclo_colheita, 2)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => {
+                                    if (tf.fazenda_id) setFarmFilterLocal(tf.fazenda_id);
+                                    setPhysicalFilterLocal(tfId);
+                                    setLevel("talhao");
+                                  }}
+                                >
+                                  Ver Lógicos
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30"
+                                  onClick={() =>
+                                    setAuditTarget({
+                                      level: "talhao_fisico",
+                                      id: tfId,
+                                      safraId: null,
+                                    })
+                                  }
+                                >
+                                  <Eye className="size-3" />
+                                  Detalhar Cálculo
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <DataTablePagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    pageSize={pageSize}
+                    totalItems={filteredFisicos.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(s) => {
+                      setPageSize(s);
+                      setCurrentPage(1);
+                    }}
+                    itemName="talhão(ões) físico(s)"
+                    position="bottom"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* NÍVEL TALHÃO LÓGICO */}
+          {level === "talhao" && (
+            <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                    <Sprout className="size-3.5 text-primary" />
+                    Detalhamento por Talhão Lógico ({filteredTalhoes.length})
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
                     Cada linha exibe os ciclos na janela e abre a Memória de Cálculo completa com os registros usados
@@ -998,7 +1406,7 @@ export function FieldEfficiencySection({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-full sm:w-56">
+                  <div className="relative w-full sm:w-52">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={searchPlot}
@@ -1009,13 +1417,28 @@ export function FieldEfficiencySection({
                   </div>
                   <select
                     value={farmFilterLocal}
-                    onChange={(e) => setFarmFilterLocal(e.target.value)}
+                    onChange={(e) => {
+                      setFarmFilterLocal(e.target.value);
+                      setPhysicalFilterLocal("TODOS");
+                    }}
                     className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                   >
                     <option value="TODAS">Todas as fazendas</option>
                     {localFarmOptions.map(([id, nome]) => (
                       <option key={id} value={id}>
                         {nome}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={physicalFilterLocal}
+                    onChange={(e) => setPhysicalFilterLocal(e.target.value)}
+                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  >
+                    <option value="TODOS">Todos os talhões físicos</option>
+                    {localPhysicalOptions.map(([id, label]) => (
+                      <option key={id} value={id}>
+                        {label}
                       </option>
                     ))}
                   </select>
@@ -1513,21 +1936,177 @@ export function FieldEfficiencySection({
                 </div>
               )}
 
-              {/* NÍVEL TALHÃO — Matriz Talhões × Safras */}
-              {level === "talhao" && (
+              {/* NÍVEL TALHÃO FÍSICO — Matriz Talhões Físicos × Safras */}
+              {level === "talhao_fisico" && (
                 <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
                   <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                         <Layers className="size-3.5 text-primary" />
-                        Evolução por Talhão entre Safras ({filteredEvolTalhoes.length})
+                        Evolução por Talhão Físico entre Safras ({filteredEvolFisicos.length})
                       </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão naquela Safra
+                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão Físico naquela Safra
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="relative w-full sm:w-56">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          value={searchPlot}
+                          onChange={(e) => setSearchPlot(e.target.value)}
+                          placeholder="Buscar talhão físico ou fazenda..."
+                          className="h-8 pl-8 text-xs"
+                        />
+                      </div>
+                      <select
+                        value={farmFilterLocal}
+                        onChange={(e) => {
+                          setFarmFilterLocal(e.target.value);
+                          setPhysicalFilterLocal("TODOS");
+                        }}
+                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                      >
+                        <option value="TODAS">Todas as fazendas</option>
+                        {localFarmOptions.map(([id, nome]) => (
+                          <option key={id} value={id}>
+                            {nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      pageSize={pageSize}
+                      totalItems={filteredEvolFisicos.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões) físico(s)"
+                      position="top"
+                    />
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-2.5">Talhão Físico / Fazenda</th>
+                          {safrasEvol.map((sf) => (
+                            <th
+                              key={sf.id}
+                              className={cn(
+                                "px-3 py-2.5 text-right whitespace-nowrap",
+                                sf.selecionada_no_filtro && "text-primary"
+                              )}
+                            >
+                              {sf.nome}
+                            </th>
+                          ))}
+                          <th className="px-3 py-2.5 text-right">Média</th>
+                          <th className="px-3 py-2.5 text-right">Δ Últ. Safra</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {paginatedEvolFisicos.map((tf) => {
+                          const media =
+                            metricMode === "proporcional"
+                              ? tf.media_proporcional
+                              : tf.media_colheita;
+                          const delta =
+                            metricMode === "proporcional"
+                              ? tf.delta_proporcional
+                              : tf.delta_colheita;
+                          return (
+                            <tr key={tf.talhao_fisico_id} className="hover:bg-muted/30">
+                              <td className="px-4 py-2.5">
+                                <div className="font-semibold text-foreground">
+                                  {tf.talhao_fisico_codigo}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  {tf.fazenda_nome}
+                                </div>
+                              </td>
+                              {safrasEvol.map((sf) => {
+                                const cell = tf.por_safra[sf.id];
+                                if (!cell) {
+                                  return (
+                                    <td key={sf.id} className="px-3 py-2.5 text-right text-muted-foreground">
+                                      —
+                                    </td>
+                                  );
+                                }
+                                const val = cell[metricKey];
+                                return (
+                                  <td key={sf.id} className="px-3 py-2.5 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAuditTarget({
+                                          level: "talhao_fisico",
+                                          id: tf.talhao_fisico_id,
+                                          safraId: sf.id,
+                                        })
+                                      }
+                                      className="inline-flex flex-col items-end hover:underline cursor-pointer"
+                                      title={`Auditar ${tf.talhao_fisico_codigo} na safra ${sf.nome} (Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)})`}
+                                    >
+                                      <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
+                                        {fmtNum(val, 2)}
+                                      </span>
+                                      <span className="text-[9px] text-muted-foreground font-mono">
+                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% · {cell.total_talhoes}l
+                                      </span>
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-2.5 text-right font-mono font-bold text-foreground">
+                                {fmtNum(media, 2)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <DeltaPill delta={delta} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      pageSize={pageSize}
+                      totalItems={filteredEvolFisicos.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões) físico(s)"
+                      position="bottom"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* NÍVEL TALHÃO LÓGICO — Matriz Talhões Lógicos × Safras */}
+              {level === "talhao" && (
+                <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+                  <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                        <Sprout className="size-3.5 text-primary" />
+                        Evolução por Talhão Lógico entre Safras ({filteredEvolTalhoes.length})
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground">
+                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão Lógico naquela Safra
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative w-full sm:w-52">
                         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                         <Input
                           value={searchPlot}
@@ -1538,13 +2117,28 @@ export function FieldEfficiencySection({
                       </div>
                       <select
                         value={farmFilterLocal}
-                        onChange={(e) => setFarmFilterLocal(e.target.value)}
+                        onChange={(e) => {
+                          setFarmFilterLocal(e.target.value);
+                          setPhysicalFilterLocal("TODOS");
+                        }}
                         className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                       >
                         <option value="TODAS">Todas as fazendas</option>
                         {localFarmOptions.map(([id, nome]) => (
                           <option key={id} value={id}>
                             {nome}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={physicalFilterLocal}
+                        onChange={(e) => setPhysicalFilterLocal(e.target.value)}
+                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                      >
+                        <option value="TODOS">Todos os talhões físicos</option>
+                        {localPhysicalOptions.map(([id, label]) => (
+                          <option key={id} value={id}>
+                            {label}
                           </option>
                         ))}
                       </select>
