@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import {
   api,
   type PlanningIndicators as IndicatorsType,
+  type FieldEfficiencyResponse,
   type Season,
   type Farm,
   type Crop,
@@ -11,6 +12,7 @@ import {
 import { StatusBadge } from "./StatusBadge";
 import { getDefaultCurrentSeasonIds } from "./PlanningAlertsView";
 import { PlanningEfficiencySection, getEfficiencyStyle } from "./PlanningEfficiencySection";
+import { FieldEfficiencySection } from "./FieldEfficiencySection";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { IrrigationFilterSelect } from "@/components/common/IrrigationFilterSelect";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -234,6 +236,9 @@ function PeriodFilterSelect({
 export function PlanningIndicators() {
   const [indicators, setIndicators] = useState<IndicatorsType | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fieldEfficiency, setFieldEfficiency] = useState<FieldEfficiencyResponse | null>(null);
+  const [loadingFieldEfficiency, setLoadingFieldEfficiency] = useState(false);
+  const [incluirSemPlanejamento, setIncluirSemPlanejamento] = useState<boolean>(true);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [crops, setCrops] = useState<Crop[]>([]);
@@ -251,7 +256,7 @@ export function PlanningIndicators() {
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [toleranciaDias, setToleranciaDias] = useState<number>(7);
-  const [activeSubTab, setActiveSubTab] = useState<"geral" | "eficiencia">("geral");
+  const [activeSubTab, setActiveSubTab] = useState<"geral" | "eficiencia" | "talhoes">("geral");
 
   const statusOptions = useMemo(
     () => [
@@ -359,6 +364,43 @@ export function PlanningIndicators() {
     if (!catalogLoaded) return;
     loadIndicators();
   }, [catalogLoaded, loadIndicators]);
+
+  const loadFieldEfficiency = useCallback(async () => {
+    setLoadingFieldEfficiency(true);
+    try {
+      const data = await api.getFieldEfficiency({
+        safra: selectedSeasons.length > 0 ? selectedSeasons.join(",") : undefined,
+        fazenda: selectedFarms.length > 0 ? selectedFarms.join(",") : undefined,
+        cultura: selectedCrops.length > 0 ? selectedCrops.join(",") : undefined,
+        parceiro: selectedPartners.length > 0 ? selectedPartners.join(",") : undefined,
+        status: selectedStatuses.length > 0 ? selectedStatuses.join(",") : undefined,
+        irrigacao: selectedIrrigations.length > 0 ? selectedIrrigations.join(",") : undefined,
+        data_inicio: startDate || undefined,
+        data_fim: endDate || undefined,
+        incluir_sem_planejamento: incluirSemPlanejamento,
+      });
+      setFieldEfficiency(data);
+    } catch {
+      setFieldEfficiency(null);
+    } finally {
+      setLoadingFieldEfficiency(false);
+    }
+  }, [
+    selectedSeasons,
+    selectedFarms,
+    selectedCrops,
+    selectedPartners,
+    selectedStatuses,
+    selectedIrrigations,
+    startDate,
+    endDate,
+    incluirSemPlanejamento,
+  ]);
+
+  useEffect(() => {
+    if (!catalogLoaded || activeSubTab !== "talhoes") return;
+    loadFieldEfficiency();
+  }, [catalogLoaded, activeSubTab, loadFieldEfficiency]);
 
   const hasActiveFilters =
     selectedFarms.length > 0 ||
@@ -623,6 +665,30 @@ export function PlanningIndicators() {
               </Badge>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("talhoes")}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer",
+              activeSubTab === "talhoes"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Layers className="size-3.5" />
+            Eficiência dos Talhões
+            {fieldEfficiency?.resumo_empresa?.consolidado && (
+              <Badge
+                variant="outline"
+                className="text-[10px] py-0 px-1.5 font-mono font-semibold ml-0.5 bg-primary/10 text-primary border-primary/25"
+              >
+                {fieldEfficiency.resumo_empresa.consolidado.ciclo_proporcional.toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </Badge>
+            )}
+          </button>
         </div>
       </div>
 
@@ -632,6 +698,13 @@ export function PlanningIndicators() {
           toleranciaDias={toleranciaDias}
           onToleranciaChange={setToleranciaDias}
           loading={loading}
+        />
+      ) : activeSubTab === "talhoes" ? (
+        <FieldEfficiencySection
+          data={fieldEfficiency}
+          loading={loadingFieldEfficiency}
+          incluirSemPlanejamento={incluirSemPlanejamento}
+          onIncluirSemPlanejamentoChange={setIncluirSemPlanejamento}
         />
       ) : (
         <>

@@ -1,0 +1,1692 @@
+import React, { useMemo, useState, useEffect } from "react";
+import {
+  type FieldEfficiencyResponse,
+  type FieldCycleMetricMode,
+  type FieldCyclePlotRow,
+} from "@/services/api";
+import {
+  CalculationAuditModal,
+  type AuditTarget,
+} from "./CalculationAuditModal";
+import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpDown,
+  BarChart3,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Eye,
+  Info,
+  Layers,
+  MapPin,
+  RefreshCw,
+  Search,
+  Sprout,
+  Sun,
+  TrendingUp,
+} from "lucide-react";
+
+interface FieldEfficiencySectionProps {
+  data: FieldEfficiencyResponse | null | undefined;
+  loading: boolean;
+  incluirSemPlanejamento: boolean;
+  onIncluirSemPlanejamentoChange: (val: boolean) => void;
+}
+
+type ViewMode = "safra" | "evolucao";
+type HierarchyLevel = "empresa" | "fazenda" | "talhao";
+
+const BAND_STYLES: Record<
+  string,
+  { bar: string; badge: string; text: string }
+> = {
+  "0": {
+    bar: "bg-slate-400 dark:bg-slate-600",
+    badge: "bg-slate-500/12 text-slate-700 dark:text-slate-300 border-slate-500/30",
+    text: "text-slate-600 dark:text-slate-400",
+  },
+  "0_1": {
+    bar: "bg-amber-500",
+    badge: "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30",
+    text: "text-amber-600 dark:text-amber-400",
+  },
+  "1_2": {
+    bar: "bg-sky-500",
+    badge: "bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/30",
+    text: "text-sky-600 dark:text-sky-400",
+  },
+  "2_3": {
+    bar: "bg-emerald-500",
+    badge: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+    text: "text-emerald-600 dark:text-emerald-400",
+  },
+  "3_plus": {
+    bar: "bg-teal-600",
+    badge: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30",
+    text: "text-teal-600 dark:text-teal-400",
+  },
+};
+
+function fmtNum(val: number | null | undefined, dec = 2): string {
+  if (val == null || Number.isNaN(Number(val))) return "—";
+  return Number(val).toLocaleString("pt-BR", {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  });
+}
+
+function fmtDateBR(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const parts = iso.slice(0, 10).split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function getCycleColorClass(val: number): string {
+  if (val <= 0) return "text-slate-500 dark:text-slate-400";
+  if (val < 1) return "text-amber-600 dark:text-amber-400";
+  if (val < 2) return "text-sky-600 dark:text-sky-400";
+  return "text-emerald-600 dark:text-emerald-400";
+}
+
+function DeltaPill({ delta }: { delta: number | null | undefined }) {
+  if (delta == null) {
+    return <span className="text-[11px] text-muted-foreground">—</span>;
+  }
+  if (Math.abs(delta) < 0.005) {
+    return (
+      <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-muted text-muted-foreground">
+        0,00
+      </span>
+    );
+  }
+  const positive = delta > 0;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold",
+        positive
+          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+          : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+      )}
+    >
+      {positive ? "↑" : "↓"} {positive ? "+" : ""}
+      {fmtNum(delta, 2)}
+    </span>
+  );
+}
+
+export function FieldEfficiencySection({
+  data,
+  loading,
+  incluirSemPlanejamento,
+  onIncluirSemPlanejamentoChange,
+}: FieldEfficiencySectionProps) {
+  const [metricMode, setMetricMode] = useState<FieldCycleMetricMode>("proporcional");
+  const [viewMode, setViewMode] = useState<ViewMode>("safra");
+  const [level, setLevel] = useState<HierarchyLevel>("fazenda");
+
+  // Filtros locais da tabela de talhões e matriz de evolução
+  const [searchPlot, setSearchPlot] = useState("");
+  const [farmFilterLocal, setFarmFilterLocal] = useState<string>("TODAS");
+  const [bandFilter, setBandFilter] = useState<string>("TODAS");
+  const [plotSortField, setPlotSortField] = useState<"ciclo" | "ocupacao" | "area" | "codigo">("ciclo");
+  const [plotSortDesc, setPlotSortDesc] = useState<boolean>(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  // Modal de Memória de Cálculo Auditável
+  const [auditTarget, setAuditTarget] = useState<AuditTarget | null>(null);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchPlot, farmFilterLocal, bandFilter, metricMode, viewMode, level, data?.timestamp]);
+
+  const metricKey = metricMode === "proporcional" ? "ciclo_proporcional" : "ciclo_colheita";
+  const altMetricKey = metricMode === "proporcional" ? "ciclo_colheita" : "ciclo_proporcional";
+
+  const consolidado = data?.resumo_empresa?.consolidado;
+  const empresas = data?.resumo_empresa?.empresas ?? [];
+  const fazendas = data?.por_fazenda ?? [];
+  const talhoes = data?.por_talhao ?? [];
+  const evol = data?.evolucao_safras;
+  const safrasEvol = evol?.safras ?? [];
+
+  // Fazendas disponíveis para filtro local da tabela de talhões
+  const localFarmOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of fazendas) {
+      map.set(f.fazenda_id || f.id, f.fazenda_nome || f.nome);
+    }
+    for (const f of evol?.por_fazenda ?? []) {
+      map.set(f.fazenda_id, f.fazenda_nome);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [fazendas, evol?.por_fazenda]);
+
+  // Talhões filtrados e ordenados (Visão da Safra)
+  const filteredTalhoes = useMemo(() => {
+    const q = searchPlot.trim().toLowerCase();
+    const list = talhoes.filter((t) => {
+      if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      const faixa = metricMode === "proporcional" ? t.faixa_proporcional : t.faixa_colheita;
+      if (bandFilter !== "TODAS" && faixa !== bandFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        t.pivo_talhao_codigo,
+        t.talhao_fisico_codigo,
+        t.fazenda_nome,
+        t.safra_nome,
+        ...t.culturas,
+        ...t.ciclos_agricolas.map((c) => c.descricao),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+
+    const sorted = [...list].sort((a, b) => {
+      let cmp = 0;
+      if (plotSortField === "ciclo") {
+        cmp = a[metricKey] - b[metricKey];
+      } else if (plotSortField === "ocupacao") {
+        cmp = a.taxa_ocupacao_pct - b.taxa_ocupacao_pct;
+      } else if (plotSortField === "area") {
+        cmp = a.area_cadastrada_ha - b.area_cadastrada_ha;
+      } else {
+        cmp = a.pivo_talhao_codigo.localeCompare(b.pivo_talhao_codigo, undefined, { numeric: true });
+      }
+      if (cmp === 0) {
+        cmp = a.pivo_talhao_codigo.localeCompare(b.pivo_talhao_codigo, undefined, { numeric: true });
+      }
+      return plotSortDesc ? -cmp : cmp;
+    });
+
+    return sorted;
+  }, [talhoes, searchPlot, farmFilterLocal, bandFilter, metricMode, metricKey, plotSortField, plotSortDesc]);
+
+  // Talhões filtrados (Modo Evolução entre Safras)
+  const filteredEvolTalhoes = useMemo(() => {
+    const rows = evol?.por_talhao ?? [];
+    const q = searchPlot.trim().toLowerCase();
+    return rows.filter((t) => {
+      if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        t.pivo_talhao_codigo,
+        t.talhao_fisico_codigo,
+        t.fazenda_nome,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [evol?.por_talhao, searchPlot, farmFilterLocal]);
+
+  const activeListLength =
+    viewMode === "safra" ? filteredTalhoes.length : filteredEvolTalhoes.length;
+  const totalPages = Math.ceil(activeListLength / pageSize) || 1;
+  const paginatedTalhoes = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredTalhoes.slice(start, start + pageSize);
+  }, [filteredTalhoes, currentPage, pageSize]);
+
+  const paginatedEvolTalhoes = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredEvolTalhoes.slice(start, start + pageSize);
+  }, [filteredEvolTalhoes, currentPage, pageSize]);
+
+  // Último delta da empresa na evolução (para exibir no card KPI)
+  const latestCompanyEvolutionDelta = useMemo(() => {
+    const pts = evol?.consolidado ?? [];
+    if (pts.length < 2) return null;
+    const selectedPt = [...pts].reverse().find((p) => p.selecionada_no_filtro) || pts[pts.length - 1];
+    return metricMode === "proporcional"
+      ? selectedPt.delta_proporcional
+      : selectedPt.delta_colheita;
+  }, [evol?.consolidado, metricMode]);
+
+  const togglePlotSort = (field: "ciclo" | "ocupacao" | "area" | "codigo") => {
+    if (plotSortField === field) {
+      setPlotSortDesc((d) => !d);
+    } else {
+      setPlotSortField(field);
+      setPlotSortDesc(field !== "codigo");
+    }
+  };
+
+  if (loading && !data) {
+    return (
+      <div className="rounded-xl border border-border bg-card py-16 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+        <RefreshCw className="size-5 animate-spin text-primary" />
+        <span>Calculando Ciclo dos Talhões e evolução histórica entre safras...</span>
+      </div>
+    );
+  }
+
+  if (!data || !consolidado) {
+    return (
+      <div className="rounded-xl border border-border bg-card p-10 text-center text-xs text-muted-foreground">
+        Não foi possível carregar os indicadores de Eficiência dos Talhões.
+      </div>
+    );
+  }
+
+  const distribuicaoAtiva =
+    metricMode === "proporcional"
+      ? consolidado.distribuicao_proporcional
+      : consolidado.distribuicao_colheita;
+
+  const twoPlusCount =
+    metricMode === "proporcional"
+      ? consolidado.talhoes_2_plus_proporcional
+      : consolidado.talhoes_2_plus_colheita;
+  const twoPlusPct =
+    metricMode === "proporcional"
+      ? consolidado.talhoes_2_plus_proporcional_pct
+      : consolidado.talhoes_2_plus_colheita_pct;
+
+  const maxEvolVal = Math.max(
+    3.0,
+    ...(evol?.consolidado ?? []).map((p) =>
+      Math.max(p.ciclo_proporcional, p.ciclo_colheita)
+    )
+  );
+
+  const disabledIdleByFilter =
+    incluirSemPlanejamento && !data.contexto.incluir_sem_planejamento_efetivo;
+
+  return (
+    <div className="space-y-4">
+      {/* Barra Superior de Controles do Indicador (extensível para futuros indicadores de talhões) */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className="bg-primary/10 text-primary border-primary/30 text-xs font-semibold py-1 px-2.5 gap-1.5"
+            >
+              <Layers className="size-3.5" />
+              Indicador: Ciclo dos Talhões
+            </Badge>
+
+            {data.contexto.janelas_ativas.length > 0 && (
+              <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <Calendar className="size-3.5 text-primary/80" />
+                {data.contexto.janelas_ativas
+                  .map(
+                    (j) =>
+                      `${j.nome} (${fmtDateBR(j.data_inicio)} a ${fmtDateBR(j.data_fim)} · ${j.dias_janela}d)`
+                  )
+                  .join(" | ")}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Alternador de Modo: Visão da Safra vs Evolução entre Safras */}
+            <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("safra")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                  viewMode === "safra"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Visão da Safra
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("evolucao")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1",
+                  viewMode === "evolucao"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <TrendingUp className="size-3.5" />
+                Evolução entre Safras
+                {safrasEvol.length > 1 && (
+                  <span className="text-[10px] font-mono px-1 rounded bg-primary/10 text-primary">
+                    {safrasEvol.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Botão Principal de Memória de Cálculo */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs border-primary/40 text-primary hover:bg-primary/5"
+              onClick={() =>
+                setAuditTarget({
+                  level: "consolidado",
+                  id: "CONSOLIDADO",
+                  safraId: null,
+                })
+              }
+            >
+              <Eye className="size-3.5" />
+              Detalhar Cálculo
+            </Button>
+          </div>
+        </div>
+
+        {/* Segunda linha de controles: Critério + Nível + Toggle Ociosos */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Critério de cálculo (Coluna J vs Coluna K) */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-muted-foreground">Critério:</span>
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMetricMode("proporcional")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                    metricMode === "proporcional"
+                      ? "bg-background text-primary shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Fatia cada cultivo proporcionalmente aos dias ocupados dentro da janela da safra (Col. J)"
+                >
+                  Proporcional na Janela
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMetricMode("colheita")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                    metricMode === "colheita"
+                      ? "bg-background text-emerald-600 dark:text-emerald-400 shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                  title="Contabiliza 1,00 ciclo integral na safra em que a colheita acontece (Col. K)"
+                >
+                  Por Data de Colheita
+                </button>
+              </div>
+            </div>
+
+            {/* Nível Hierárquico: Empresa / Fazenda / Talhão */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-muted-foreground">Nível:</span>
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+                {(
+                  [
+                    { key: "empresa", label: "Empresa", icon: Building2 },
+                    { key: "fazenda", label: "Fazenda", icon: MapPin },
+                    { key: "talhao", label: "Talhão", icon: Layers },
+                  ] as const
+                ).map(({ key, label, icon: Icon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setLevel(key)}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
+                      level === key
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="size-3" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Toggle de talhões sem planejamento (0,00) */}
+          <label
+            className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none"
+            title={data.contexto.motivo_base_talhoes}
+          >
+            <input
+              type="checkbox"
+              checked={incluirSemPlanejamento}
+              onChange={(e) => onIncluirSemPlanejamentoChange(e.target.checked)}
+              className="size-3.5 rounded border-border accent-primary cursor-pointer"
+            />
+            <span className="font-medium text-foreground">
+              Incluir talhões sem planejamento (0,00)
+            </span>
+            {disabledIdleByFilter && (
+              <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30">
+                Filtro Cultura/Parceiro ativo
+              </Badge>
+            )}
+          </label>
+        </div>
+
+        {data.contexto.multiplas_safras_ativas && viewMode === "safra" && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
+            <Info className="size-3.5 shrink-0" />
+            <span>
+              Há <strong>{data.contexto.janelas_ativas.length} safras</strong> selecionadas no filtro. Os valores consolidados representam a média ponderada por safra/talhão; para comparar uma safra com a outra, use o modo{" "}
+              <button
+                type="button"
+                onClick={() => setViewMode("evolucao")}
+                className="underline font-semibold cursor-pointer"
+              >
+                Evolução entre Safras
+              </button>
+              .
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Cards KPI Principais (todos com atalho direto para Memória de Cálculo) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() =>
+            setAuditTarget({ level: "consolidado", id: "CONSOLIDADO", safraId: null })
+          }
+          className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold">
+              Ciclo dos Talhões ({metricMode === "proporcional" ? "Proporcional" : "Por Colheita"})
+            </span>
+            <Eye className="size-3.5 text-primary opacity-70 group-hover:opacity-100" />
+          </div>
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className={cn("text-2xl font-bold font-mono", getCycleColorClass(consolidado[metricKey]))}>
+              {fmtNum(consolidado[metricKey], 2)}
+              <span className="text-xs font-sans font-normal text-muted-foreground ml-1">
+                ciclos
+              </span>
+            </span>
+            <DeltaPill delta={latestCompanyEvolutionDelta} />
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-2">
+            <span>
+              {metricMode === "proporcional" ? "Por colheita" : "Proporcional"}:{" "}
+              <strong className="text-foreground font-mono">
+                {fmtNum(consolidado[altMetricKey], 2)}
+              </strong>
+            </span>
+            <span className="text-primary font-medium group-hover:underline">
+              Ver conta →
+            </span>
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAuditTarget({ level: "consolidado", id: "CONSOLIDADO", safraId: null })
+          }
+          className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold">Ocupação Temporal na Safra</span>
+            <Clock className="size-4 text-sky-500" />
+          </div>
+          <div className="mt-2 text-2xl font-bold font-mono text-foreground">
+            {fmtNum(consolidado.taxa_ocupacao_pct, 1)}%
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Média de{" "}
+            <strong className="text-foreground font-mono">
+              {fmtNum(consolidado.media_dias_ocupados, 0)}
+            </strong>{" "}
+            de {fmtNum(consolidado.media_dias_janela, 0)} dias ocupados
+          </p>
+        </button>
+
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold">Talhões com ≥ 2,0 Ciclos</span>
+            <CheckCircle2 className="size-4 text-emerald-500" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {twoPlusCount}
+            </span>
+            <span className="text-xs font-semibold text-muted-foreground">
+              ({fmtNum(twoPlusPct, 1)}% da base)
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Média simples:{" "}
+            <strong className="text-foreground font-mono">
+              {fmtNum(
+                metricMode === "proporcional"
+                  ? consolidado.ciclo_proporcional_medio_simples
+                  : consolidado.ciclo_colheita_medio_simples,
+                2
+              )}
+            </strong>{" "}
+            ciclos/talhão
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAuditTarget({ level: "consolidado", id: "CONSOLIDADO", safraId: null })
+          }
+          className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold">Base & Registros Auditados</span>
+            <BarChart3 className="size-4 text-primary" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-bold font-mono text-foreground">
+              {consolidado.talhoes_com_cultivo}
+              <span className="text-sm text-muted-foreground font-normal">
+                /{consolidado.total_talhoes}
+              </span>
+            </span>
+            <span className="text-xs text-muted-foreground">talhões ativos</span>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-2">
+            <span>
+              {fmtNum(consolidado.area_cadastrada_ha, 1)} ha · {data.contexto.total_planos_considerados} planos
+            </span>
+            {data.contexto.total_registros_excluidos > 0 && (
+              <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                {data.contexto.total_registros_excluidos} fora
+              </span>
+            )}
+          </p>
+        </button>
+      </div>
+
+      {/* =================================================================== */}
+      {/* MODO 1: VISÃO DA SAFRA                                              */}
+      {/* =================================================================== */}
+      {viewMode === "safra" && (
+        <>
+          {/* Painel Visual: Distribuição por Faixa + Mini Evolução da Empresa */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Distribuição de Talhões por Faixa de Ciclos */}
+            <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Distribuição de Talhões por Faixa de Ciclos
+                </h4>
+                {bandFilter !== "TODAS" && (
+                  <button
+                    type="button"
+                    onClick={() => setBandFilter("TODAS")}
+                    className="text-[11px] text-primary hover:underline cursor-pointer"
+                  >
+                    Limpar faixa
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {distribuicaoAtiva.map((b) => {
+                  const st = BAND_STYLES[b.chave] || BAND_STYLES["1_2"];
+                  const isSelected = bandFilter === b.chave;
+                  return (
+                    <button
+                      key={b.chave}
+                      type="button"
+                      onClick={() => {
+                        setBandFilter(isSelected ? "TODAS" : b.chave);
+                        setLevel("talhao");
+                      }}
+                      className={cn(
+                        "w-full text-left rounded-lg border px-3 py-2 transition-all cursor-pointer",
+                        isSelected
+                          ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                          : "border-border/70 bg-muted/15 hover:bg-muted/35"
+                      )}
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="font-semibold text-foreground">{b.label}</span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          <strong className="text-foreground">{b.quantidade}</strong> talhão(ões) ({fmtNum(b.pct, 1)}%) ·{" "}
+                          {fmtNum(b.area_ha, 1)} ha
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn("h-full rounded-full transition-all", st.bar)}
+                          style={{ width: `${Math.min(100, b.pct)}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Mini-gráfico de Evolução da Empresa entre Safras */}
+            <div className="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                    <TrendingUp className="size-3.5 text-primary" />
+                    Evolução da Empresa entre Safras
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Clique em qualquer barra para abrir a Memória de Cálculo daquela safra
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs gap-1 text-primary shrink-0"
+                  onClick={() => setViewMode("evolucao")}
+                >
+                  Evolução Completa
+                  <ArrowRight className="size-3" />
+                </Button>
+              </div>
+
+              {(evol?.consolidado?.length ?? 0) === 0 ? (
+                <div className="py-10 text-center text-xs text-muted-foreground">
+                  Sem histórico de safras com datas para exibir evolução.
+                </div>
+              ) : (
+                <div className="flex items-end justify-around gap-3 pt-4 pb-1 px-2 min-h-[190px] border-t border-border/50">
+                  {evol!.consolidado.map((pt) => {
+                    const val = metricMode === "proporcional" ? pt.ciclo_proporcional : pt.ciclo_colheita;
+                    const delta = metricMode === "proporcional" ? pt.delta_proporcional : pt.delta_colheita;
+                    const heightPct = Math.max(8, Math.round((val / maxEvolVal) * 100));
+                    return (
+                      <button
+                        key={pt.safra_id}
+                        type="button"
+                        onClick={() =>
+                          setAuditTarget({
+                            level: "consolidado",
+                            id: "CONSOLIDADO",
+                            safraId: pt.safra_id,
+                          })
+                        }
+                        className="flex-1 max-w-[92px] flex flex-col items-center gap-1 group cursor-pointer"
+                        title={`Safra ${pt.safra_nome}: ${fmtNum(pt.ciclo_proporcional, 2)} (Prop.) / ${fmtNum(pt.ciclo_colheita, 2)} (Colh.) · Clique para auditar`}
+                      >
+                        <div className="text-[10px] h-4 flex items-center">
+                          <DeltaPill delta={delta} />
+                        </div>
+                        <span className="text-xs font-bold font-mono text-foreground group-hover:text-primary">
+                          {fmtNum(val, 2)}
+                        </span>
+                        <div className="w-full h-28 bg-muted/40 rounded-md flex items-end p-1 overflow-hidden">
+                          <div
+                            className={cn(
+                              "w-full rounded-sm transition-all",
+                              pt.selecionada_no_filtro
+                                ? "bg-primary group-hover:bg-primary/90"
+                                : "bg-primary/45 group-hover:bg-primary/70"
+                            )}
+                            style={{ height: `${heightPct}%` }}
+                          />
+                        </div>
+                        <span
+                          className={cn(
+                            "text-[11px] font-semibold mt-0.5 truncate max-w-full",
+                            pt.selecionada_no_filtro ? "text-primary" : "text-muted-foreground"
+                          )}
+                        >
+                          {pt.safra_nome}
+                        </span>
+                        <span className="text-[9px] text-muted-foreground font-mono">
+                          {fmtNum(pt.taxa_ocupacao_pct, 0)}% ocup.
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* NÍVEL EMPRESA */}
+          {level === "empresa" && (
+            <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <Building2 className="size-3.5 text-primary" />
+                  Análise por Empresa ({empresas.length})
+                </h4>
+                <span className="text-[11px] text-muted-foreground">
+                  Ponderado pela área cadastrada vigente dos talhões
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Empresa</th>
+                      <th className="px-4 py-2.5 text-right">Fazendas</th>
+                      <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
+                      <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
+                      <th className="px-4 py-2.5 text-right">Ocupação</th>
+                      <th className="px-4 py-2.5 text-right">Ciclo Proporcional</th>
+                      <th className="px-4 py-2.5 text-right">Ciclo por Colheita</th>
+                      <th className="px-4 py-2.5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {empresas.map((emp) => {
+                      const empId = emp.empresa_id || emp.id;
+                      return (
+                        <tr key={empId} className="hover:bg-muted/30">
+                          <td className="px-4 py-3 font-semibold text-foreground">
+                            {emp.empresa_nome || emp.nome}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono">{emp.fazendas_count ?? 0}</td>
+                          <td className="px-4 py-3 text-right font-mono">
+                            {emp.talhoes_com_cultivo}/{emp.total_talhoes}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono">
+                            {fmtNum(emp.area_cadastrada_ha, 2)} ha
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono">
+                            {fmtNum(emp.taxa_ocupacao_pct, 1)}%
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-primary">
+                            {fmtNum(emp.ciclo_proporcional, 2)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {fmtNum(emp.ciclo_colheita, 2)}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => setLevel("fazenda")}
+                              >
+                                Ver Fazendas
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30"
+                                onClick={() =>
+                                  setAuditTarget({
+                                    level: "empresa",
+                                    id: empId,
+                                    safraId: null,
+                                  })
+                                }
+                              >
+                                <Eye className="size-3" />
+                                Detalhar Cálculo
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* NÍVEL FAZENDA */}
+          {level === "fazenda" && (
+            <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <MapPin className="size-3.5 text-primary" />
+                  Ranking e Comparativo por Fazenda ({fazendas.length})
+                </h4>
+                <span className="text-[11px] text-muted-foreground">
+                  Clique em "Detalhar Cálculo" para abrir a fórmula e os registros da fazenda
+                </span>
+              </div>
+              {fazendas.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">
+                  Nenhuma fazenda encontrada para os filtros selecionados.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-2.5">Fazenda</th>
+                        <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
+                        <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
+                        <th className="px-4 py-2.5 text-right">Ocupação Média</th>
+                        <th className="px-4 py-2.5 text-right">≥ 2,0 Ciclos</th>
+                        <th className="px-4 py-2.5 text-right">Ciclo Proporcional</th>
+                        <th className="px-4 py-2.5 text-right">Ciclo por Colheita</th>
+                        <th className="px-4 py-2.5 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {fazendas.map((fz) => {
+                        const fId = fz.fazenda_id || fz.id;
+                        const twoPlusF =
+                          metricMode === "proporcional"
+                            ? `${fz.talhoes_2_plus_proporcional} (${fmtNum(fz.talhoes_2_plus_proporcional_pct, 0)}%)`
+                            : `${fz.talhoes_2_plus_colheita} (${fmtNum(fz.talhoes_2_plus_colheita_pct, 0)}%)`;
+                        return (
+                          <tr key={fId} className="hover:bg-muted/30">
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-foreground">{fz.fazenda_nome || fz.nome}</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {fz.empresa_nome} · {fz.total_planos} plano(s)
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono">
+                              {fz.talhoes_com_cultivo}/{fz.total_talhoes}
+                              {fz.talhoes_sem_cultivo > 0 && (
+                                <div className="text-[10px] text-muted-foreground">
+                                  {fz.talhoes_sem_cultivo} ocioso(s)
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono">
+                              {fmtNum(fz.area_cadastrada_ha, 2)} ha
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono">
+                              <div>{fmtNum(fz.taxa_ocupacao_pct, 1)}%</div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {fmtNum(fz.media_dias_ocupados, 0)}d / {fmtNum(fz.media_dias_janela, 0)}d
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono">{twoPlusF}</td>
+                            <td className="px-4 py-3 text-right">
+                              <span
+                                className={cn(
+                                  "font-mono font-bold text-sm",
+                                  metricMode === "proporcional"
+                                    ? getCycleColorClass(fz.ciclo_proporcional)
+                                    : "text-foreground"
+                                )}
+                              >
+                                {fmtNum(fz.ciclo_proporcional, 2)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <span
+                                className={cn(
+                                  "font-mono font-bold text-sm",
+                                  metricMode === "colheita"
+                                    ? getCycleColorClass(fz.ciclo_colheita)
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                )}
+                              >
+                                {fmtNum(fz.ciclo_colheita, 2)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => {
+                                    setFarmFilterLocal(fId);
+                                    setLevel("talhao");
+                                  }}
+                                >
+                                  Ver Talhões
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30"
+                                  onClick={() =>
+                                    setAuditTarget({
+                                      level: "fazenda",
+                                      id: fId,
+                                      safraId: null,
+                                    })
+                                  }
+                                >
+                                  <Eye className="size-3" />
+                                  Detalhar Cálculo
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* NÍVEL TALHÃO */}
+          {level === "talhao" && (
+            <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                    <Layers className="size-3.5 text-primary" />
+                    Detalhamento por Talhão ({filteredTalhoes.length})
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Cada linha exibe os ciclos na janela e abre a Memória de Cálculo completa com os registros usados
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-56">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={searchPlot}
+                      onChange={(e) => setSearchPlot(e.target.value)}
+                      placeholder="Buscar talhão, cultura, ciclo..."
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+                  <select
+                    value={farmFilterLocal}
+                    onChange={(e) => setFarmFilterLocal(e.target.value)}
+                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  >
+                    <option value="TODAS">Todas as fazendas</option>
+                    {localFarmOptions.map(([id, nome]) => (
+                      <option key={id} value={id}>
+                        {nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {filteredTalhoes.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">
+                  Nenhum talhão encontrado para os filtros aplicados.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <DataTablePagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    pageSize={pageSize}
+                    totalItems={filteredTalhoes.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(s) => {
+                      setPageSize(s);
+                      setCurrentPage(1);
+                    }}
+                    itemName="talhão(ões)"
+                    position="top"
+                  />
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("codigo")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Talhão / Fazenda
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5">Safra / Culturas & Ciclos</th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("area")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Área Cad. (ha)
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("ocupacao")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Dias na Janela
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => togglePlotSort("ciclo")}
+                            className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          >
+                            Ciclo Prop.
+                            <ArrowUpDown className="size-3" />
+                          </button>
+                        </th>
+                        <th className="px-4 py-2.5 text-right">Ciclo Colheita</th>
+                        <th className="px-4 py-2.5 text-right">Memória de Cálculo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {paginatedTalhoes.map((t: FieldCyclePlotRow) => (
+                        <tr key={t.row_id} className="hover:bg-muted/30">
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-foreground">
+                                {t.pivo_talhao_codigo}
+                              </span>
+                              {t.talhao_fisico_codigo &&
+                                t.talhao_fisico_codigo !== t.pivo_talhao_codigo && (
+                                  <span className="text-[10px] px-1.5 py-0 rounded bg-muted text-muted-foreground">
+                                    {t.talhao_fisico_codigo}
+                                  </span>
+                                )}
+                              {t.condicao_irrigacao === "IRRIGADO" ? (
+                                <Droplets className="size-3 text-sky-500" />
+                              ) : t.condicao_irrigacao === "SEQUEIRO" ? (
+                                <Sun className="size-3 text-amber-500" />
+                              ) : null}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              {t.fazenda_nome}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                                {t.safra_nome}
+                              </Badge>
+                              {t.ocioso ? (
+                                <span className="text-[11px] text-muted-foreground italic">
+                                  Sem planejamento na janela
+                                </span>
+                              ) : (
+                                <>
+                                  {t.ciclos_agricolas.map((ca) => (
+                                    <span
+                                      key={ca.descricao}
+                                      className="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-semibold border"
+                                      style={{
+                                        borderColor: `${ca.cor}55`,
+                                        backgroundColor: `${ca.cor}18`,
+                                        color: ca.cor,
+                                      }}
+                                    >
+                                      {ca.descricao}
+                                    </span>
+                                  ))}
+                                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <Sprout className="size-3 text-primary" />
+                                    {t.culturas.join(", ")} ({t.planos_count})
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                            <div>{fmtNum(t.area_cadastrada_ha, 2)}</div>
+                            {t.alerta_area_excedida && (
+                              <span
+                                className="inline-flex items-center gap-0.5 text-[9px] text-red-600 dark:text-red-400 font-semibold"
+                                title="Há registro com área planejada maior que a cadastrada no talhão"
+                              >
+                                <AlertTriangle className="size-2.5" /> Área excedida
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                            <div className="font-semibold text-foreground">
+                              {t.dias_ocupados_unicos}d{" "}
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                / {t.dias_janela}d
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-20 ml-auto rounded-full bg-muted overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-sky-500"
+                                style={{ width: `${Math.min(100, t.taxa_ocupacao_pct)}%` }}
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
+                            <span className={getCycleColorClass(t.ciclo_proporcional)}>
+                              {fmtNum(t.ciclo_proporcional, 2)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                            {fmtNum(t.ciclo_colheita, 2)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30"
+                              onClick={() =>
+                                setAuditTarget({
+                                  level: "talhao",
+                                  id: t.row_id,
+                                  safraId: null,
+                                })
+                              }
+                            >
+                              <Eye className="size-3" />
+                              Detalhar Cálculo
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <DataTablePagination
+                    currentPage={currentPage}
+                    totalPages={totalPages}
+                    pageSize={pageSize}
+                    totalItems={filteredTalhoes.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(s) => {
+                      setPageSize(s);
+                      setCurrentPage(1);
+                    }}
+                    itemName="talhão(ões)"
+                    position="bottom"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODO 2: EVOLUÇÃO ENTRE SAFRAS (EMPRESA / FAZENDA / TALHÃO)          */}
+      {/* =================================================================== */}
+      {viewMode === "evolucao" && (
+        <div className="space-y-4">
+          {safrasEvol.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-10 text-center text-xs text-muted-foreground">
+              Nenhuma safra com datas válidas encontrada para montar a evolução histórica.
+            </div>
+          ) : (
+            <>
+              {/* NÍVEL EMPRESA — Gráfico comparativo + Tabela Empresas × Safras */}
+              {level === "empresa" && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                          <TrendingUp className="size-4 text-primary" />
+                          Curva Evolutiva — Consolidado da Empresa ({safrasEvol.length} safra(s))
+                        </h4>
+                        <p className="text-[11px] text-muted-foreground">
+                          Comparativo entre Proporcional na Janela e Por Data de Colheita. Clique em qualquer safra para auditar os cálculos.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-2.5 rounded-xs bg-primary" />
+                          Proporcional na Janela
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="size-2.5 rounded-xs bg-emerald-500" />
+                          Por Data de Colheita
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
+                      {evol!.consolidado.map((pt) => {
+                        const hProp = Math.max(8, Math.round((pt.ciclo_proporcional / maxEvolVal) * 100));
+                        const hColh = Math.max(8, Math.round((pt.ciclo_colheita / maxEvolVal) * 100));
+                        const delta =
+                          metricMode === "proporcional"
+                            ? pt.delta_proporcional
+                            : pt.delta_colheita;
+                        return (
+                          <button
+                            key={pt.safra_id}
+                            type="button"
+                            onClick={() =>
+                              setAuditTarget({
+                                level: "consolidado",
+                                id: "CONSOLIDADO",
+                                safraId: pt.safra_id,
+                              })
+                            }
+                            className={cn(
+                              "rounded-xl border p-3 text-left transition-all cursor-pointer hover:border-primary/60 hover:shadow-sm",
+                              pt.selecionada_no_filtro
+                                ? "border-primary/50 bg-primary/5"
+                                : "border-border bg-muted/15"
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-2">
+                              <span className="text-xs font-bold text-foreground">
+                                {pt.safra_nome}
+                              </span>
+                              <DeltaPill delta={delta} />
+                            </div>
+                            <div className="h-24 flex items-end justify-center gap-2 px-2 py-1 rounded bg-background/70 border border-border/50">
+                              <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
+                                <span className="text-[10px] font-mono font-bold text-primary">
+                                  {fmtNum(pt.ciclo_proporcional, 2)}
+                                </span>
+                                <div
+                                  className="w-full max-w-[26px] rounded-t bg-primary"
+                                  style={{ height: `${hProp}%` }}
+                                />
+                              </div>
+                              <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
+                                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                  {fmtNum(pt.ciclo_colheita, 2)}
+                                </span>
+                                <div
+                                  className="w-full max-w-[26px] rounded-t bg-emerald-500"
+                                  style={{ height: `${hColh}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+                              <span>{fmtNum(pt.taxa_ocupacao_pct, 0)}% ocup.</span>
+                              <span className="text-primary font-medium">Auditar →</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Tabela por Empresa × Safras */}
+                  <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+                    <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                        Matriz Evolutiva por Empresa ({metricMode === "proporcional" ? "Proporcional" : "Por Colheita"})
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        Clique em qualquer célula para abrir a Memória de Cálculo daquela safra
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                          <tr>
+                            <th className="px-4 py-2.5">Empresa</th>
+                            {safrasEvol.map((sf) => (
+                              <th
+                                key={sf.id}
+                                className={cn(
+                                  "px-3 py-2.5 text-right whitespace-nowrap",
+                                  sf.selecionada_no_filtro && "text-primary"
+                                )}
+                              >
+                                {sf.nome}
+                              </th>
+                            ))}
+                            <th className="px-3 py-2.5 text-right">Média</th>
+                            <th className="px-3 py-2.5 text-right">Δ Últ. Safra</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {evol!.empresas.map((emp) => {
+                            const media =
+                              metricMode === "proporcional"
+                                ? emp.media_proporcional
+                                : emp.media_colheita;
+                            const delta =
+                              metricMode === "proporcional"
+                                ? emp.delta_proporcional
+                                : emp.delta_colheita;
+                            return (
+                              <tr key={emp.empresa_id} className="hover:bg-muted/30">
+                                <td className="px-4 py-2.5 font-semibold text-foreground">
+                                  {emp.empresa_nome}
+                                </td>
+                                {safrasEvol.map((sf) => {
+                                  const cell = emp.por_safra[sf.id];
+                                  if (!cell) {
+                                    return (
+                                      <td key={sf.id} className="px-3 py-2.5 text-right text-muted-foreground">
+                                        —
+                                      </td>
+                                    );
+                                  }
+                                  const val = cell[metricKey];
+                                  return (
+                                    <td key={sf.id} className="px-3 py-2.5 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAuditTarget({
+                                            level: "empresa",
+                                            id: emp.empresa_id,
+                                            safraId: sf.id,
+                                          })
+                                        }
+                                        className="inline-flex flex-col items-end hover:underline cursor-pointer"
+                                        title={`Clique para auditar ${emp.empresa_nome} na safra ${sf.nome}`}
+                                      >
+                                        <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
+                                          {fmtNum(val, 2)}
+                                        </span>
+                                        <span className="text-[9px] text-muted-foreground font-mono">
+                                          {fmtNum(cell.taxa_ocupacao_pct, 0)}%
+                                        </span>
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                                <td className="px-3 py-2.5 text-right font-mono font-bold text-foreground">
+                                  {fmtNum(media, 2)}
+                                </td>
+                                <td className="px-3 py-2.5 text-right">
+                                  <DeltaPill delta={delta} />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* NÍVEL FAZENDA — Matriz Fazendas × Safras */}
+              {level === "fazenda" && (
+                <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+                  <div className="px-4 py-3 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                        <MapPin className="size-3.5 text-primary" />
+                        Evolução por Fazenda entre Safras ({evol!.por_fazenda.length})
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground">
+                        Critério ativo: <strong>{metricMode === "proporcional" ? "Proporcional na Janela" : "Por Data de Colheita"}</strong>. Clique em qualquer número para auditar a Fazenda naquela Safra.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-2.5">Fazenda</th>
+                          {safrasEvol.map((sf) => (
+                            <th
+                              key={sf.id}
+                              className={cn(
+                                "px-3 py-2.5 text-right whitespace-nowrap",
+                                sf.selecionada_no_filtro && "text-primary"
+                              )}
+                            >
+                              {sf.nome}
+                            </th>
+                          ))}
+                          <th className="px-3 py-2.5 text-right">Média</th>
+                          <th className="px-3 py-2.5 text-right">Δ Últ. Safra</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {evol!.por_fazenda.map((fz) => {
+                          const media =
+                            metricMode === "proporcional"
+                              ? fz.media_proporcional
+                              : fz.media_colheita;
+                          const delta =
+                            metricMode === "proporcional"
+                              ? fz.delta_proporcional
+                              : fz.delta_colheita;
+                          return (
+                            <tr key={fz.fazenda_id} className="hover:bg-muted/30">
+                              <td className="px-4 py-2.5">
+                                <div className="font-semibold text-foreground">{fz.fazenda_nome}</div>
+                                <div className="text-[10px] text-muted-foreground">{fz.empresa_nome}</div>
+                              </td>
+                              {safrasEvol.map((sf) => {
+                                const cell = fz.por_safra[sf.id];
+                                if (!cell) {
+                                  return (
+                                    <td key={sf.id} className="px-3 py-2.5 text-right text-muted-foreground">
+                                      —
+                                    </td>
+                                  );
+                                }
+                                const val = cell[metricKey];
+                                return (
+                                  <td key={sf.id} className="px-3 py-2.5 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAuditTarget({
+                                          level: "fazenda",
+                                          id: fz.fazenda_id,
+                                          safraId: sf.id,
+                                        })
+                                      }
+                                      className="inline-flex flex-col items-end hover:underline cursor-pointer"
+                                      title={`Auditar ${fz.fazenda_nome} na safra ${sf.nome} (Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)})`}
+                                    >
+                                      <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
+                                        {fmtNum(val, 2)}
+                                      </span>
+                                      <span className="text-[9px] text-muted-foreground font-mono">
+                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% · {cell.total_talhoes}t
+                                      </span>
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-2.5 text-right font-mono font-bold text-foreground">
+                                {fmtNum(media, 2)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <DeltaPill delta={delta} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* NÍVEL TALHÃO — Matriz Talhões × Safras */}
+              {level === "talhao" && (
+                <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+                  <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                        <Layers className="size-3.5 text-primary" />
+                        Evolução por Talhão entre Safras ({filteredEvolTalhoes.length})
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground">
+                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão naquela Safra
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative w-full sm:w-56">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          value={searchPlot}
+                          onChange={(e) => setSearchPlot(e.target.value)}
+                          placeholder="Buscar talhão ou fazenda..."
+                          className="h-8 pl-8 text-xs"
+                        />
+                      </div>
+                      <select
+                        value={farmFilterLocal}
+                        onChange={(e) => setFarmFilterLocal(e.target.value)}
+                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                      >
+                        <option value="TODAS">Todas as fazendas</option>
+                        {localFarmOptions.map(([id, nome]) => (
+                          <option key={id} value={id}>
+                            {nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      pageSize={pageSize}
+                      totalItems={filteredEvolTalhoes.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões)"
+                      position="top"
+                    />
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-2.5">Talhão / Fazenda</th>
+                          {safrasEvol.map((sf) => (
+                            <th
+                              key={sf.id}
+                              className={cn(
+                                "px-3 py-2.5 text-right whitespace-nowrap",
+                                sf.selecionada_no_filtro && "text-primary"
+                              )}
+                            >
+                              {sf.nome}
+                            </th>
+                          ))}
+                          <th className="px-3 py-2.5 text-right">Média</th>
+                          <th className="px-3 py-2.5 text-right">Δ Últ. Safra</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {paginatedEvolTalhoes.map((t) => {
+                          const media =
+                            metricMode === "proporcional"
+                              ? t.media_proporcional
+                              : t.media_colheita;
+                          const delta =
+                            metricMode === "proporcional"
+                              ? t.delta_proporcional
+                              : t.delta_colheita;
+                          return (
+                            <tr key={t.talhao_key} className="hover:bg-muted/30">
+                              <td className="px-4 py-2.5">
+                                <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                  <span>{t.pivo_talhao_codigo}</span>
+                                  {t.talhao_fisico_codigo &&
+                                    t.talhao_fisico_codigo !== t.pivo_talhao_codigo && (
+                                      <span className="text-[10px] px-1 rounded bg-muted text-muted-foreground">
+                                        {t.talhao_fisico_codigo}
+                                      </span>
+                                    )}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  {t.fazenda_nome}
+                                </div>
+                              </td>
+                              {safrasEvol.map((sf) => {
+                                const cell = t.por_safra[sf.id];
+                                if (!cell) {
+                                  return (
+                                    <td key={sf.id} className="px-3 py-2.5 text-right text-muted-foreground">
+                                      —
+                                    </td>
+                                  );
+                                }
+                                const val = cell[metricKey];
+                                return (
+                                  <td key={sf.id} className="px-3 py-2.5 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setAuditTarget({
+                                          level: "talhao",
+                                          id: cell.row_id || `${t.talhao_key}@${sf.id}`,
+                                          safraId: sf.id,
+                                        })
+                                      }
+                                      className="inline-flex flex-col items-end hover:underline cursor-pointer"
+                                      title={`Auditar ${t.pivo_talhao_codigo} na safra ${sf.nome} (Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)} · ${cell.dias_ocupados_unicos}/${cell.dias_janela}d)`}
+                                    >
+                                      <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
+                                        {fmtNum(val, 2)}
+                                      </span>
+                                      <span className="text-[9px] text-muted-foreground font-mono">
+                                        {cell.dias_ocupados_unicos ?? 0}d
+                                      </span>
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                              <td className="px-3 py-2.5 text-right font-mono font-bold text-foreground">
+                                {fmtNum(media, 2)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <DeltaPill delta={delta} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      pageSize={pageSize}
+                      totalItems={filteredEvolTalhoes.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões)"
+                      position="bottom"
+                    />
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Modal Reutilizável de Memória de Cálculo Auditável */}
+      <CalculationAuditModal
+        open={Boolean(auditTarget)}
+        onOpenChange={(open) => {
+          if (!open) setAuditTarget(null);
+        }}
+        target={auditTarget}
+        onNavigateTarget={setAuditTarget}
+        data={data}
+        metricMode={metricMode}
+      />
+    </div>
+  );
+}

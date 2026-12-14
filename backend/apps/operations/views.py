@@ -3,7 +3,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
-from apps.pivots.models import Pivo, Fazenda
+from apps.pivots.models import Pivo, Fazenda, PivoTalhao
 from apps.pivots.vigencia import resolver_versao_na_data
 from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove, is_user_admin
 from .models import (
@@ -466,6 +466,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "retrieve",
             "calendario",
             "indicadores",
+            "eficiencia_talhoes",
             "alertas_datas",
             "historico_auditoria",
             "minhas_permissoes",
@@ -1125,6 +1126,176 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             "proximos_plantios": proximos_plantios,
             "filtros_disponiveis": filtros_disponiveis,
         })
+
+    @action(detail=False, methods=["get"], url_path="eficiencia-talhoes", permission_classes=[IsAuthenticated])
+    def eficiencia_talhoes(self, request):
+        """
+        Retorna indicadores de Eficiência dos Talhões (Ciclo dos Talhões),
+        nos níveis Empresa, Fazenda e Talhão, com Evolução entre Safras
+        e Memória de Cálculo 100% auditável.
+        """
+        from .field_efficiency import calcular_ciclo_talhoes, _parse_date_safe
+
+        user = request.user
+        allowed_fazenda_ids = None
+        if user.is_authenticated and not is_user_admin(user):
+            profile = getattr(user, "profile", None)
+            if profile and profile.fazendas.exists():
+                allowed_fazenda_ids = list(profile.fazendas.values_list("id", flat=True))
+
+        # 1. Base de planos respeitando RBAC (sem pré-filtrar por safra_id/data_plantio
+        #    para que culturas que cruzam safras e a evolução histórica sejam calculadas corretamente)
+        planos_qs = (
+            PlanoOperacional.objects.select_related(
+                "safra",
+                "ciclo",
+                "cultura",
+                "variedade",
+                "parceiro",
+                "fazenda",
+                "fazenda__empresa",
+                "talhao",
+                "pivo_talhao",
+                "pivo_talhao__pivo_fisico",
+                "pivo_talhao__fazenda",
+                "pivo_talhao__fazenda__empresa",
+                "pivo",
+            )
+            .prefetch_related("pivo_talhao__vigencias", "talhao__vigencias")
+            .defer(
+                "geojson_snapshot",
+                "cultura__imagem",
+                "talhao__kml_conteudo",
+                "talhao__geojson_geometria",
+                "pivo_talhao__kml_conteudo",
+                "pivo_talhao__geojson_geometria",
+                "pivo_talhao__pivo_fisico__kml_conteudo",
+                "pivo_talhao__pivo_fisico__geojson_geometria",
+            )
+        )
+
+        talhoes_qs = (
+            PivoTalhao.objects.filter(ativo=True)
+            .select_related("fazenda", "fazenda__empresa", "pivo_fisico")
+            .prefetch_related("vigencias", "pivo_fisico__vigencias")
+            .defer(
+                "kml_conteudo",
+                "geojson_geometria",
+                "pivo_fisico__kml_conteudo",
+                "pivo_fisico__geojson_geometria",
+            )
+        )
+
+        if allowed_fazenda_ids is not None:
+            planos_qs = planos_qs.filter(fazenda_id__in=allowed_fazenda_ids)
+            talhoes_qs = talhoes_qs.filter(fazenda_id__in=allowed_fazenda_ids)
+
+        # Filtros dimensionais (Fazenda, Empresa, Cultura, Parceiro, Status, Irrigação)
+        fazenda_param = (request.query_params.get("fazenda") or "").strip()
+        selected_fazendas = [i.strip() for i in fazenda_param.split(",") if i.strip()]
+        if selected_fazendas:
+            planos_qs = planos_qs.filter(fazenda_id__in=selected_fazendas)
+            talhoes_qs = talhoes_qs.filter(fazenda_id__in=selected_fazendas)
+
+        empresa_param = (request.query_params.get("empresa") or "").strip()
+        selected_empresas = [i.strip() for i in empresa_param.split(",") if i.strip()]
+        if selected_empresas:
+            planos_qs = planos_qs.filter(fazenda__empresa_id__in=selected_empresas)
+            talhoes_qs = talhoes_qs.filter(fazenda__empresa_id__in=selected_empresas)
+
+        cultura_param = (request.query_params.get("cultura") or "").strip()
+        selected_culturas = [i.strip() for i in cultura_param.split(",") if i.strip()]
+        if selected_culturas:
+            planos_qs = planos_qs.filter(cultura_id__in=selected_culturas)
+
+        parceiro_param = (request.query_params.get("parceiro") or "").strip()
+        selected_parceiros = [i.strip() for i in parceiro_param.split(",") if i.strip()]
+        if selected_parceiros:
+            planos_qs = planos_qs.filter(parceiro_id__in=selected_parceiros)
+
+        status_param = (request.query_params.get("status") or "").strip().upper()
+        requested_statuses = [s.strip() for s in status_param.split(",") if s.strip()]
+
+        irrigacao_param = (request.query_params.get("irrigacao") or "").strip().upper()
+        requested_irrig = {k.strip() for k in irrigacao_param.split(",") if k.strip()}
+
+        # Separa ativos x cancelados para manter transparência na Memória de Cálculo
+        planos_todos = list(planos_qs)
+        if requested_irrig:
+            planos_todos = [
+                p for p in planos_todos
+                if self._resolve_plano_irrigacao(p)[2] in requested_irrig
+            ]
+
+        if requested_statuses:
+            if "CANCELADO" in requested_statuses:
+                planos_ativos = [p for p in planos_todos if p.status in requested_statuses]
+                planos_cancelados = []
+            else:
+                planos_ativos = [p for p in planos_todos if p.status in requested_statuses]
+                planos_cancelados = [p for p in planos_todos if p.status == "CANCELADO"]
+        else:
+            planos_ativos = [p for p in planos_todos if p.status != "CANCELADO"]
+            planos_cancelados = [p for p in planos_todos if p.status == "CANCELADO"]
+
+        # Filtra talhões base por irrigação (quando o filtro está ativo)
+        talhoes_base = list(talhoes_qs)
+        if requested_irrig:
+            def _talhao_irrig_key(pt):
+                tl = getattr(pt, "pivo_fisico", None)
+                pt_cond = (getattr(pt, "condicao_irrigacao", "") or "").strip().upper()
+                pt_tipo = (getattr(pt, "tipo_irrigacao", "") or "").strip().upper()
+                tl_cond = (getattr(tl, "condicao_irrigacao", "") or "").strip().upper() if tl else ""
+                tl_tipo = (getattr(tl, "tipo_irrigacao", "") or "").strip().upper() if tl else ""
+                cond = pt_cond or tl_cond
+                tipo = pt_tipo if pt_cond else tl_tipo
+                if cond == "SEQUEIRO":
+                    return "SEQUEIRO"
+                if cond == "IRRIGADO":
+                    if tipo == "PIVO":
+                        return "IRRIGADO:PIVO"
+                    if tipo == "GOTEJAMENTO":
+                        return "IRRIGADO:GOTEJAMENTO"
+                    return "IRRIGADO:SEM_TIPO"
+                return "NAO_INFORMADO"
+
+            talhoes_base = [pt for pt in talhoes_base if _talhao_irrig_key(pt) in requested_irrig]
+
+        # Parâmetros de janela (Safra / Período customizado) e toggle de talhões sem planejamento
+        safra_param = (request.query_params.get("safra") or "").strip()
+        selected_safras = [i.strip() for i in safra_param.split(",") if i.strip()]
+        data_inicio_custom = _parse_date_safe(request.query_params.get("data_inicio"))
+        data_fim_custom = _parse_date_safe(request.query_params.get("data_fim"))
+
+        incluir_param = (request.query_params.get("incluir_sem_planejamento") or "true").strip().lower()
+        incluir_sem_planejamento = incluir_param not in ("false", "0", "nao", "no")
+
+        todas_safras = list(Safra.objects.all())
+
+        resultado = calcular_ciclo_talhoes(
+            planos_ativos=planos_ativos,
+            planos_cancelados=planos_cancelados,
+            talhoes_base=talhoes_base,
+            todas_safras=todas_safras,
+            selected_safra_ids=selected_safras,
+            data_inicio_custom=data_inicio_custom,
+            data_fim_custom=data_fim_custom,
+            incluir_sem_planejamento=incluir_sem_planejamento,
+            filtro_cultura_ou_parceiro_ativo=bool(selected_culturas or selected_parceiros),
+            contexto_filtros={
+                "safras": selected_safras,
+                "fazendas": selected_fazendas,
+                "empresas": selected_empresas,
+                "culturas": selected_culturas,
+                "parceiros": selected_parceiros,
+                "status": requested_statuses,
+                "irrigacao": sorted(requested_irrig),
+                "data_inicio": str(data_inicio_custom) if data_inicio_custom else None,
+                "data_fim": str(data_fim_custom) if data_fim_custom else None,
+            },
+        )
+        resultado["timestamp"] = timezone.now().isoformat()
+        return Response(resultado)
 
     @action(detail=False, methods=["get"], url_path="alertas-datas", permission_classes=[IsAuthenticated])
     def alertas_datas(self, request):
