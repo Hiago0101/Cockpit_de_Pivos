@@ -461,6 +461,69 @@ export function FieldEfficiencySection({
   const disabledIdleByFilter =
     incluirSemPlanejamento && !data.contexto.incluir_sem_planejamento_efetivo;
 
+  // Barra de seleção de nível hierárquico posicionada diretamente acima das tabelas
+  const levelSwitcherBar = (
+    <div className="rounded-xl border border-border bg-card px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          Nível de visualização:
+        </span>
+        <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5 flex-wrap">
+          {(
+            [
+              { key: "empresa", label: "Empresa", count: empresas.length, icon: Building2 },
+              { key: "fazenda", label: "Fazenda", count: fazendas.length, icon: MapPin },
+              { key: "talhao_fisico", label: "Talhão Físico", count: talhoesFisicos.length, icon: Layers },
+              { key: "talhao", label: "Talhão Lógico", count: talhoes.length, icon: Sprout },
+            ] as const
+          ).map(({ key, label, count, icon: Icon }, idx) => (
+            <React.Fragment key={key}>
+              {idx > 0 && (
+                <ChevronRight className="size-3 text-muted-foreground/50 shrink-0" />
+              )}
+              <button
+                type="button"
+                onClick={() => setLevel(key)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                  level === key
+                    ? "bg-background text-primary shadow-xs ring-1 ring-primary/20"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Icon className="size-3.5" />
+                <span>{label}</span>
+                <span
+                  className={cn(
+                    "text-[10px] font-mono px-1 rounded",
+                    level === key
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  {count}
+                </span>
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+
+      {(farmFiltersLocal.length > 0 || physicalFiltersLocal.length > 0) && (
+        <button
+          type="button"
+          onClick={() => {
+            setFarmFiltersLocal([]);
+            setPhysicalFiltersLocal([]);
+          }}
+          className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+        >
+          Limpar filtro de tabela
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       {/* Barra Superior de Controles do Indicador (extensível para futuros indicadores de talhões) */}
@@ -561,7 +624,7 @@ export function FieldEfficiencySection({
           </div>
         </div>
 
-        {/* Segunda linha de controles: Critério + Nível + Toggle Ociosos */}
+        {/* Segunda linha de controles: Critério + Toggle Ociosos */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-border/60">
           <div className="flex flex-wrap items-center gap-3">
             {/* Critério de cálculo (Coluna J vs Coluna K) */}
@@ -594,40 +657,6 @@ export function FieldEfficiencySection({
                 >
                   Por Colheita (Colheitas na Safra)
                 </button>
-              </div>
-            </div>
-
-            {/* Nível Hierárquico: Empresa → Fazenda → Talhão Físico → Talhão Lógico */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-semibold text-muted-foreground">Nível:</span>
-              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5 flex-wrap">
-                {(
-                  [
-                    { key: "empresa", label: "Empresa", icon: Building2 },
-                    { key: "fazenda", label: "Fazenda", icon: MapPin },
-                    { key: "talhao_fisico", label: "Talhão Físico", icon: Layers },
-                    { key: "talhao", label: "Talhão Lógico", icon: Sprout },
-                  ] as const
-                ).map(({ key, label, icon: Icon }, idx) => (
-                  <React.Fragment key={key}>
-                    {idx > 0 && (
-                      <ChevronRight className="size-3 text-muted-foreground/50 shrink-0" />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setLevel(key)}
-                      className={cn(
-                        "inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer",
-                        level === key
-                          ? "bg-background text-foreground shadow-xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <Icon className="size-3" />
-                      {label}
-                    </button>
-                  </React.Fragment>
-                ))}
               </div>
             </div>
           </div>
@@ -1035,6 +1064,9 @@ export function FieldEfficiencySection({
               )}
             </div>
           </div>
+
+          {/* Seletor de Nível diretamente acima da tabela */}
+          {levelSwitcherBar}
 
           {/* NÍVEL EMPRESA */}
           {level === "empresa" && (
@@ -1852,6 +1884,9 @@ export function FieldEfficiencySection({
             );
           })()}
 
+          {/* Seletor de Nível diretamente acima do ranking de ociosidade */}
+          {levelSwitcherBar}
+
           {/* Ranking de Ociosidade conforme o Nível selecionado (Empresa / Fazenda / Talhão Físico / Talhão Lógico) */}
           <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
             <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -2175,6 +2210,9 @@ export function FieldEfficiencySection({
             </div>
           ) : (
             <>
+              {/* Seletor de Nível diretamente acima da evolução */}
+              {levelSwitcherBar}
+
               {/* NÍVEL EMPRESA — Gráfico comparativo + Tabela Empresas × Safras */}
               {level === "empresa" && (
                 <div className="space-y-4">
