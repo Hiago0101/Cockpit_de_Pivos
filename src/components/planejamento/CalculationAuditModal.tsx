@@ -50,6 +50,49 @@ export interface AuditTarget {
   initialTab?: AuditInnerTab;
 }
 
+export function getUnitTerms(isOnlyPivot: boolean) {
+  if (isOnlyPivot) {
+    return {
+      singular: "Pivô",
+      plural: "Pivôs",
+      singularLower: "pivô",
+      pluralLower: "pivôs",
+      singularPluralLower: "pivô(s)",
+      fisico: "Pivô Físico",
+      fisicos: "Pivôs Físicos",
+      fisicoLower: "pivô físico",
+      fisicosLower: "pivô(s) físico(s)",
+      logico: "Pivô Lógico",
+      logicos: "Pivôs Lógicos",
+      logicoLower: "pivô lógico",
+      doSingular: "do pivô",
+      dosPlural: "dos pivôs",
+      dosPluralCap: "dos Pivôs",
+      todosFisicos: "Todos os pivôs físicos",
+      semPlanejamento: "Incluir pivôs sem planejamento (0,00)",
+    };
+  }
+  return {
+    singular: "Talhão",
+    plural: "Talhões",
+    singularLower: "talhão",
+    pluralLower: "talhões",
+    singularPluralLower: "talhão(ões)",
+    fisico: "Talhão Físico",
+    fisicos: "Talhões Físicos",
+    fisicoLower: "talhão físico",
+    fisicosLower: "talhão(ões) físico(s)",
+    logico: "Talhão Lógico",
+    logicos: "Talhões Lógicos",
+    logicoLower: "talhão lógico",
+    doSingular: "do talhão",
+    dosPlural: "dos talhões",
+    dosPluralCap: "dos Talhões",
+    todosFisicos: "Todos os talhões físicos",
+    semPlanejamento: "Incluir talhões sem planejamento (0,00)",
+  };
+}
+
 interface CalculationAuditModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -57,6 +100,7 @@ interface CalculationAuditModalProps {
   onNavigateTarget: (next: AuditTarget) => void;
   data: FieldEfficiencyResponse;
   metricMode: FieldCycleMetricMode;
+  isOnlyPivot?: boolean;
 }
 
 function fmtDateBR(iso: string | null | undefined): string {
@@ -89,7 +133,9 @@ export function CalculationAuditModal({
   onNavigateTarget,
   data,
   metricMode,
+  isOnlyPivot = false,
 }: CalculationAuditModalProps) {
+  const t = useMemo(() => getUnitTerms(isOnlyPivot), [isOnlyPivot]);
   const [innerTab, setInnerTab] = useState<AuditInnerTab>("composicao");
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -157,7 +203,7 @@ export function CalculationAuditModal({
     if (target.level === "consolidado") {
       aggregate = sourceConsolidado;
       title = sourceConsolidado.nome || "Consolidado Geral (Empresa)";
-      subtitle = `${sourceConsolidado.fazendas_count ?? sourceFazendas.length} fazenda(s) · ${sourceConsolidado.total_talhoes} talhão(ões)`;
+      subtitle = `${sourceConsolidado.fazendas_count ?? sourceFazendas.length} fazenda(s) · ${sourceConsolidado.total_talhoes} ${t.singularPluralLower}`;
       scopedPlots = sourceTalhoes;
       scopedExcluidos = sourceExcluidos;
       if (sourceEmpresas.length > 1) {
@@ -176,7 +222,7 @@ export function CalculationAuditModal({
         sourceConsolidado;
       const empId = aggregate.empresa_id || aggregate.id;
       title = aggregate.empresa_nome || aggregate.nome;
-      subtitle = `${aggregate.fazendas_count ?? 0} fazenda(s) · ${aggregate.total_talhoes} talhão(ões)`;
+      subtitle = `${aggregate.fazendas_count ?? 0} fazenda(s) · ${aggregate.total_talhoes} ${t.singularPluralLower}`;
       childLevel = "fazenda";
       childAggregates = sourceFazendas.filter((f) => f.empresa_id === empId);
       scopedPlots = sourceTalhoes.filter((t) => t.empresa_id === empId);
@@ -191,7 +237,7 @@ export function CalculationAuditModal({
         sourceFazendas.find((f) => f.fazenda_id === target.id || f.id === target.id) || null;
       const fId = aggregate?.fazenda_id || target.id;
       title = aggregate?.fazenda_nome || aggregate?.nome || "Fazenda";
-      subtitle = `${aggregate?.empresa_nome || ""} · ${aggregate?.talhoes_fisicos_count ?? 0} talhão(ões) físico(s) · ${aggregate?.total_talhoes ?? 0} lógico(s)`;
+      subtitle = `${aggregate?.empresa_nome || ""} · ${aggregate?.talhoes_fisicos_count ?? 0} ${t.fisicosLower} · ${aggregate?.total_talhoes ?? 0} lógico(s)`;
       childLevel = "talhao_fisico";
       childAggregates = sourceFisicos.filter((tf) => tf.fazenda_id === fId);
       scopedPlots = sourceTalhoes.filter((t) => t.fazenda_id === fId);
@@ -212,8 +258,8 @@ export function CalculationAuditModal({
       aggregate =
         sourceFisicos.find((tf) => tf.talhao_fisico_id === target.id || tf.id === target.id) || null;
       const tfId = aggregate?.talhao_fisico_id || target.id;
-      title = aggregate?.talhao_fisico_codigo || aggregate?.nome || "Talhão Físico";
-      subtitle = `${aggregate?.fazenda_nome || ""} · ${aggregate?.total_talhoes ?? 0} talhão(ões) lógico(s)`;
+      title = aggregate?.talhao_fisico_codigo || aggregate?.nome || t.fisico;
+      subtitle = `${aggregate?.fazenda_nome || ""} · ${aggregate?.total_talhoes ?? 0} ${t.singularPluralLower} lógico(s)`;
       childLevel = "talhao";
       childPlots = sourceTalhoes.filter((t) => t.talhao_fisico_id === tfId);
       scopedPlots = childPlots;
@@ -650,12 +696,12 @@ export function CalculationAuditModal({
               ) : (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ(Ciclos dos Talhões) ÷ Qtd. de Talhões
+                    Σ(Ciclos {t.dosPluralCap}) ÷ Qtd. de {t.plural}
                   </p>
                   <p className="text-foreground/90 font-mono text-[11px]">
                     = <strong>{fmtNum(somaCiclosProp, 2)} ciclos</strong> ÷{" "}
-                    <strong>{totalTalhoesBase} talhão(ões)</strong> ={" "}
-                    <strong className="text-primary">{fmtNum(valProp, 2)} ciclos/talhão</strong>
+                    <strong>{totalTalhoesBase} {t.singularPluralLower}</strong> ={" "}
+                    <strong className="text-primary">{fmtNum(valProp, 2)} ciclos/{t.singularLower}</strong>
                   </p>
                 </div>
               )}
@@ -704,13 +750,13 @@ export function CalculationAuditModal({
               ) : (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ(Colheitas dos Talhões) ÷ Qtd. de Talhões
+                    Σ(Colheitas {t.dosPluralCap}) ÷ Qtd. de {t.plural}
                   </p>
                   <p className="text-foreground/90 font-mono text-[11px]">
                     = <strong>{fmtNum(somaCiclosColh, 2)} colheitas</strong> ÷{" "}
-                    <strong>{totalTalhoesBase} talhão(ões)</strong> ={" "}
+                    <strong>{totalTalhoesBase} {t.singularPluralLower}</strong> ={" "}
                     <strong className="text-emerald-600 dark:text-emerald-400">
-                      {fmtNum(valColh, 2)} colheitas/talhão
+                      {fmtNum(valColh, 2)} colheitas/{t.singularLower}
                     </strong>
                   </p>
                 </div>
@@ -745,16 +791,16 @@ export function CalculationAuditModal({
                   <strong className="text-primary">{fmtNum(taxaOcupPct, 1)}%</strong>
                 </p>
                 <p className="text-[10px] text-muted-foreground">
-                  Média de dias ociosos por talhão:{" "}
+                  Média de dias ociosos por {t.singularLower}:{" "}
                   <strong className="text-foreground">{fmtNum(mediaDiasOciosos, 1)}d</strong>
                 </p>
               </div>
               <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
                 <div className="font-semibold text-foreground">
-                  2. Taxa de Otimização (Dias da Safra × Talhões vs. Dias Ociosos)
+                  2. Taxa de Otimização (Dias da Safra × {t.plural} vs. Dias Ociosos)
                 </div>
                 <p className="font-mono text-[10px] text-muted-foreground">
-                  Dias Safra × Talhões = {fmtNum(mediaDiasJanela, 0)}d × {totalTalhoesBase} ={" "}
+                  Dias Safra × {t.plural} = {fmtNum(mediaDiasJanela, 0)}d × {totalTalhoesBase} ={" "}
                   <strong className="text-foreground">{diasDispTotais.toLocaleString("pt-BR")}</strong> ·
                   Dias Ociosos Totais ={" "}
                   <strong className="text-amber-600 dark:text-amber-400">{diasOciososTotais.toLocaleString("pt-BR")}</strong>
@@ -816,8 +862,8 @@ export function CalculationAuditModal({
                     : resolved.childLevel === "fazenda"
                       ? "Fazenda"
                       : resolved.childLevel === "talhao_fisico"
-                        ? "Talhão Físico"
-                        : "Talhão Lógico"}{" "}
+                        ? t.fisico
+                        : t.logico}{" "}
                   (
                   {resolved.childLevel === "talhao"
                     ? resolved.childPlots.length
@@ -883,8 +929,8 @@ export function CalculationAuditModal({
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder={
                     innerTab === "ociosidade"
-                      ? "Filtrar talhão, fazenda, motivo..."
-                      : "Filtrar talhão, cultura, ciclo..."
+                      ? `Filtrar ${t.singularLower}, fazenda, motivo...`
+                      : `Filtrar ${t.singularLower}, cultura, ciclo...`
                   }
                   className="h-8 pl-8 text-xs"
                 />
@@ -904,10 +950,10 @@ export function CalculationAuditModal({
                         : resolved.childLevel === "fazenda"
                           ? "Fazenda"
                           : resolved.childLevel === "talhao_fisico"
-                            ? "Talhão Físico"
-                            : "Talhão Lógico"}
+                            ? t.fisico
+                            : t.logico}
                     </th>
-                    <th className="px-3 py-2.5 text-right">Talhões</th>
+                    <th className="px-3 py-2.5 text-right">{t.plural}</th>
                     <th className="px-3 py-2.5 text-right">Dias Ocup. / Ociosos</th>
                     <th className="px-3 py-2.5 text-right">Otimiz. / Ocios.</th>
                     <th className="px-3 py-2.5 text-right">Maior Ociosidade</th>
@@ -1027,7 +1073,7 @@ export function CalculationAuditModal({
                                   </span>
                                   {row.maior_ocioso_talhao && (
                                     <div className="text-[9px] text-muted-foreground">
-                                      Talhão {row.maior_ocioso_talhao}
+                                      {t.singular} {row.maior_ocioso_talhao}
                                     </div>
                                   )}
                                 </div>
@@ -1106,7 +1152,7 @@ export function CalculationAuditModal({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50 border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2.5">Talhão / Fazenda</th>
+                      <th className="px-3 py-2.5">{t.singular} / Fazenda</th>
                       <th className="px-3 py-2.5">Cultura / Ciclo</th>
                       <th className="px-3 py-2.5">Janela Safra</th>
                       <th className="px-3 py-2.5">Plantio → Colheita</th>
@@ -1219,7 +1265,7 @@ export function CalculationAuditModal({
                         TOTAL DOS {filteredRegistros.length} REGISTRO(S) LISTADOS
                         {!isPlot && totalTalhoesBase > 0 && (
                           <span className="ml-2 font-normal text-muted-foreground">
-                            (Soma: {fmtNum(somaCiclosProp, 2)} Prop. · {fmtNum(somaCiclosColh, 2)} Colh. ÷ {totalTalhoesBase} talhões)
+                            (Soma: {fmtNum(somaCiclosProp, 2)} Prop. · {fmtNum(somaCiclosColh, 2)} Colh. ÷ {totalTalhoesBase} {t.pluralLower})
                           </span>
                         )}
                       </td>
@@ -1250,13 +1296,13 @@ export function CalculationAuditModal({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50 border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2.5">Talhão / Fazenda</th>
+                      <th className="px-3 py-2.5">{t.singular} / Fazenda</th>
                       <th className="px-3 py-2.5">Safra</th>
                       <th className="px-3 py-2.5">Período Ocioso (Início → Fim)</th>
                       <th className="px-3 py-2.5">Classificação</th>
                       <th className="px-3 py-2.5 text-right">Dias Ociosos</th>
                       <th className="px-3 py-2.5 text-right">% da Safra</th>
-                      {!isPlot && <th className="px-3 py-2.5 text-right">Talhão</th>}
+                      {!isPlot && <th className="px-3 py-2.5 text-right">{t.singular}</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">

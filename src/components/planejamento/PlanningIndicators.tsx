@@ -457,6 +457,37 @@ export function PlanningIndicators() {
   const effColheita = ind?.eficiencia_planejamento?.colheita;
   const effStyle = getEfficiencyStyle(effResumo?.classificacao || "SEM_DADOS");
 
+  // Detecta automaticamente quando o recorte é 100% Pivô (pelo filtro Irrigado > Pivô ou pela composição dos dados)
+  const isOnlyPivot = useMemo(() => {
+    if (selectedIrrigations.length === 1 && selectedIrrigations[0] === "IRRIGADO:PIVO") {
+      return true;
+    }
+    if (selectedIrrigations.length > 0) {
+      return false;
+    }
+    const irr = ind?.area_por_irrigacao;
+    if (
+      irr &&
+      irr.pivo_planos > 0 &&
+      irr.gotejamento_planos === 0 &&
+      irr.sequeiro_planos === 0 &&
+      irr.irrigado_sem_tipo_planos === 0 &&
+      irr.nao_informado_planos === 0
+    ) {
+      return true;
+    }
+    const plots = fieldEfficiency?.por_talhao ?? [];
+    if (
+      plots.length > 0 &&
+      plots.every(
+        (p) => p.condicao_irrigacao === "IRRIGADO" && p.tipo_irrigacao === "PIVO"
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }, [selectedIrrigations, ind?.area_por_irrigacao, fieldEfficiency?.por_talhao]);
+
   return (
     <div className="space-y-4">
       {/* Barra de Filtros dos Indicadores */}
@@ -694,7 +725,7 @@ export function PlanningIndicators() {
             )}
           >
             <Layers className="size-3.5" />
-            Eficiência dos Talhões
+            {isOnlyPivot ? "Eficiência dos Pivôs" : "Eficiência dos Talhões"}
             {fieldEfficiency?.resumo_empresa?.consolidado && (
               <Badge
                 variant="outline"
@@ -725,6 +756,7 @@ export function PlanningIndicators() {
           onIncluirSemPlanejamentoChange={setIncluirSemPlanejamento}
           selectedStatuses={fieldEffStatuses}
           onSelectedStatusesChange={setFieldEffStatuses}
+          isOnlyPivot={isOnlyPivot}
         />
       ) : (
         <>
