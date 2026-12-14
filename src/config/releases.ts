@@ -25,6 +25,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "melhoria",
+        modulo: "Planejamento",
+        titulo: "Vínculo obrigatório de Talhão (cadastro de Talhão) no Planejamento",
+        descricao:
+          "Ao criar ou editar planejamentos agrícolas, a seleção do Talhão vinculado passa a listar exclusivamente os talhões cadastrados (sem opção de vincular apenas o talhão físico inteiro), com validação garantida também no servidor.",
+      },
+      {
+        categoria: "melhoria",
         modulo: "Plataforma",
         titulo: "Menu lateral otimizado em 2 níveis (Operação × Cadastros) com busca rápida",
         descricao:

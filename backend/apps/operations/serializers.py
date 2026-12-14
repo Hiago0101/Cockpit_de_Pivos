@@ -516,11 +516,24 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
                 "area_planejada_ha": "A área planejada deve ser maior que zero hectares."
             })
 
-        # 4. Consistência e integridade de Fazenda
+        # 4. Consistência e integridade de Fazenda e obrigatoriedade de Talhão Lógico (PivoTalhao)
         fazenda = attrs.get("fazenda") if "fazenda" in attrs else (self.instance.fazenda if self.instance else None)
         pivo_talhao = attrs.get("pivo_talhao") if "pivo_talhao" in attrs else (self.instance.pivo_talhao if self.instance else None)
         talhao = attrs.get("talhao") if "talhao" in attrs else (self.instance.talhao if self.instance else None)
         pivo = attrs.get("pivo") if "pivo" in attrs else (self.instance.pivo if self.instance else None)
+
+        if self.instance is None and not pivo_talhao:
+            raise serializers.ValidationError({
+                "pivo_talhao": "É obrigatório vincular um Talhão (cadastro de Talhão) ao planejamento."
+            })
+        if self.instance is not None and "pivo_talhao" in attrs and not pivo_talhao:
+            raise serializers.ValidationError({
+                "pivo_talhao": "É obrigatório manter um Talhão (cadastro de Talhão) vinculado ao planejamento."
+            })
+
+        if pivo_talhao and not talhao and pivo_talhao.pivo_fisico:
+            talhao = pivo_talhao.pivo_fisico
+            attrs["talhao"] = talhao
 
         if not fazenda:
             if pivo_talhao:
