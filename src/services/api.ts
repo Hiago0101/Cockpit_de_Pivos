@@ -716,6 +716,279 @@ export interface PlanningIndicators {
   }>;
 }
 
+// --- EFICIÊNCIA DOS TALHÕES (CICLO DOS TALHÕES + EVOLUÇÃO ENTRE SAFRAS + MEMÓRIA DE CÁLCULO) ---
+export type FieldCycleMetricMode = "proporcional" | "colheita";
+
+export interface FieldCycleWindowInfo {
+  id: string;
+  safra_id: string | null;
+  nome: string;
+  data_inicio: string;
+  data_fim: string;
+  dias_janela: number;
+  selecionada_no_filtro: boolean;
+  origem_datas: "CADASTRO_SAFRA" | "INFERIDA_NOME" | "PERIODO_CUSTOMIZADO" | string;
+}
+
+export interface FieldCycleDistributionBand {
+  chave: "0" | "0_1" | "1_2" | "2_3" | "3_plus" | string;
+  label: string;
+  quantidade: number;
+  pct: number;
+  area_ha: number;
+  area_pct: number;
+}
+
+export interface FieldCycleAggregateRow {
+  id: string;
+  nome: string;
+  fazenda_id?: string;
+  fazenda_nome?: string;
+  empresa_id?: string;
+  empresa_nome?: string;
+  fazendas_count?: number;
+  empresas_count?: number;
+  total_talhoes: number;
+  talhoes_com_cultivo: number;
+  talhoes_sem_cultivo: number;
+  total_planos: number;
+  area_cadastrada_ha: number;
+  area_cultivada_ha: number;
+  hectares_ciclo_proporcional: number;
+  hectares_ciclo_colheita: number;
+  ciclo_proporcional: number;
+  ciclo_colheita: number;
+  ciclo_proporcional_medio_simples: number;
+  ciclo_colheita_medio_simples: number;
+  criterio_agregacao: "PONDERADO_AREA" | "MEDIA_SIMPLES_FALLBACK" | "SEM_DADOS" | string;
+  taxa_ocupacao_pct: number;
+  media_dias_ocupados: number;
+  media_dias_janela: number;
+  talhoes_2_plus_proporcional: number;
+  talhoes_2_plus_proporcional_pct: number;
+  talhoes_2_plus_colheita: number;
+  talhoes_2_plus_colheita_pct: number;
+  distribuicao_proporcional: FieldCycleDistributionBand[];
+  distribuicao_colheita: FieldCycleDistributionBand[];
+}
+
+export interface FieldCyclePlanRecord {
+  plano_id: string;
+  id_externo?: string;
+  safra_id: string;
+  safra_nome: string;
+  plano_safra_nome?: string;
+  janela_inicio: string;
+  janela_fim: string;
+  fazenda_id: string;
+  fazenda_nome: string;
+  empresa_id: string;
+  empresa_nome: string;
+  pivo_talhao_codigo: string;
+  talhao_fisico_codigo: string;
+  ciclo_agricola: string;
+  ciclo_agricola_cor: string;
+  cultura_nome: string;
+  variedade_descricao?: string;
+  parceiro_nome?: string | null;
+  status: CropPlanStatus | string;
+  status_display: string;
+  data_plantio: string;
+  data_colheita: string;
+  origem_plantio: "REAL" | "PREVISTO";
+  origem_colheita: "REAL" | "PREVISTO";
+  inicio_na_janela: string;
+  fim_na_janela: string;
+  ciclo_total_dias: number;
+  ciclo_total_inclusivo: number;
+  dias_na_janela: number;
+  colheita_na_janela: boolean;
+  area_planejada_ha: number;
+  area_talhao_ha: number;
+  origem_area: string;
+  fator_area: number;
+  fator_temporal_proporcional: number;
+  ciclo_proporcional: number;
+  ciclo_proporcional_exato: number;
+  ciclo_colheita: number;
+  ciclo_colheita_exato: number;
+  hectares_ciclo_proporcional: number;
+  hectares_ciclo_colheita: number;
+  alerta_area_excedida: boolean;
+  alerta_sem_area_talhao: boolean;
+  cruza_safra: boolean;
+}
+
+export interface FieldCyclePlotRow {
+  row_id: string;
+  talhao_key: string;
+  safra_id: string;
+  safra_nome: string;
+  janela_inicio: string;
+  janela_fim: string;
+  dias_janela: number;
+  pivo_talhao_id: string | null;
+  pivo_talhao_codigo: string;
+  talhao_fisico_codigo: string;
+  fazenda_id: string;
+  fazenda_nome: string;
+  empresa_id: string;
+  empresa_nome: string;
+  condicao_irrigacao?: CondicaoIrrigacao | string;
+  tipo_irrigacao?: TipoIrrigacao | string;
+  area_cadastrada_ha: number;
+  origem_area: string;
+  area_cultivada_ha: number;
+  planos_count: number;
+  ocioso: boolean;
+  dias_na_janela_soma: number;
+  dias_ocupados_unicos: number;
+  taxa_ocupacao_pct: number;
+  ciclo_proporcional: number;
+  ciclo_colheita: number;
+  hectares_ciclo_proporcional: number;
+  hectares_ciclo_colheita: number;
+  faixa_proporcional: string;
+  faixa_colheita: string;
+  culturas: string[];
+  ciclos_agricolas: Array<{ descricao: string; cor: string }>;
+  alerta_sem_area_talhao: boolean;
+  alerta_area_excedida: boolean;
+  registros: FieldCyclePlanRecord[];
+}
+
+export interface FieldCycleExcludedRecord {
+  plano_id: string;
+  id_externo?: string;
+  safra_id: string;
+  safra_nome: string;
+  plano_safra_nome?: string;
+  fazenda_id: string;
+  fazenda_nome: string;
+  pivo_talhao_codigo: string;
+  cultura_nome: string;
+  status: string;
+  status_display: string;
+  data_plantio: string | null;
+  data_colheita: string | null;
+  area_planejada_ha: number;
+  motivo: string;
+}
+
+export interface FieldCycleEvolutionPoint {
+  safra_id: string;
+  safra_nome: string;
+  data_inicio: string;
+  data_fim: string;
+  dias_janela: number;
+  selecionada_no_filtro: boolean;
+  ciclo_proporcional: number;
+  ciclo_colheita: number;
+  taxa_ocupacao_pct: number;
+  area_cadastrada_ha: number;
+  area_cultivada_ha: number;
+  total_talhoes: number;
+  talhoes_com_cultivo: number;
+  total_planos: number;
+  delta_proporcional: number | null;
+  delta_proporcional_pct: number | null;
+  delta_colheita: number | null;
+  delta_colheita_pct: number | null;
+}
+
+export interface FieldCycleEvolutionCell {
+  row_id?: string;
+  ciclo_proporcional: number;
+  ciclo_colheita: number;
+  taxa_ocupacao_pct: number;
+  dias_ocupados_unicos?: number;
+  dias_janela?: number;
+  area_cadastrada_ha: number;
+  total_talhoes?: number;
+  total_planos?: number;
+  planos_count?: number;
+  ocioso?: boolean;
+  culturas?: string[];
+}
+
+export interface FieldCycleEvolutionCompanyRow {
+  empresa_id: string;
+  empresa_nome: string;
+  media_proporcional: number;
+  media_colheita: number;
+  delta_proporcional: number | null;
+  delta_colheita: number | null;
+  por_safra: Record<string, FieldCycleEvolutionCell>;
+}
+
+export interface FieldCycleEvolutionFarmRow {
+  fazenda_id: string;
+  fazenda_nome: string;
+  empresa_id: string;
+  empresa_nome: string;
+  media_proporcional: number;
+  media_colheita: number;
+  delta_proporcional: number | null;
+  delta_colheita: number | null;
+  por_safra: Record<string, FieldCycleEvolutionCell>;
+}
+
+export interface FieldCycleEvolutionPlotRow {
+  talhao_key: string;
+  pivo_talhao_id: string | null;
+  pivo_talhao_codigo: string;
+  talhao_fisico_codigo: string;
+  fazenda_id: string;
+  fazenda_nome: string;
+  empresa_id: string;
+  empresa_nome: string;
+  condicao_irrigacao?: string;
+  tipo_irrigacao?: string;
+  media_proporcional: number;
+  media_colheita: number;
+  delta_proporcional: number | null;
+  delta_colheita: number | null;
+  por_safra: Record<string, FieldCycleEvolutionCell>;
+}
+
+export interface FieldCycleSeasonSnapshot {
+  janela: FieldCycleWindowInfo;
+  consolidado: FieldCycleAggregateRow;
+  empresas: FieldCycleAggregateRow[];
+  por_fazenda: FieldCycleAggregateRow[];
+  por_talhao: FieldCyclePlotRow[];
+  registros_excluidos: FieldCycleExcludedRecord[];
+}
+
+export interface FieldEfficiencyResponse {
+  timestamp?: string;
+  contexto: {
+    incluir_sem_planejamento_solicitado: boolean;
+    incluir_sem_planejamento_efetivo: boolean;
+    motivo_base_talhoes: string;
+    janelas_ativas: FieldCycleWindowInfo[];
+    multiplas_safras_ativas: boolean;
+    total_planos_considerados: number;
+    total_registros_excluidos: number;
+    filtros: Record<string, any>;
+  };
+  resumo_empresa: {
+    consolidado: FieldCycleAggregateRow;
+    empresas: FieldCycleAggregateRow[];
+  };
+  por_fazenda: FieldCycleAggregateRow[];
+  por_talhao: FieldCyclePlotRow[];
+  registros_excluidos: FieldCycleExcludedRecord[];
+  evolucao_safras: {
+    safras: FieldCycleWindowInfo[];
+    consolidado: FieldCycleEvolutionPoint[];
+    empresas: FieldCycleEvolutionCompanyRow[];
+    por_fazenda: FieldCycleEvolutionFarmRow[];
+    por_talhao: FieldCycleEvolutionPlotRow[];
+    detalhes_por_safra: Record<string, FieldCycleSeasonSnapshot>;
+  };
+}
+
 export interface PlanAuditItem {
   id: string;
   tabela?: string;
@@ -2595,6 +2868,35 @@ export const api = {
     }
     const qs = query.toString() ? `?${query.toString()}` : "";
     return request<PlanningIndicators>(`/operations/planos/indicadores/${qs}`);
+  },
+
+  getFieldEfficiency: (filters?: {
+    safra?: string | undefined;
+    fazenda?: string | undefined;
+    empresa?: string | undefined;
+    cultura?: string | undefined;
+    parceiro?: string | undefined;
+    status?: string | undefined;
+    irrigacao?: string | undefined;
+    data_inicio?: string | undefined;
+    data_fim?: string | undefined;
+    incluir_sem_planejamento?: boolean | undefined;
+  }) => {
+    const query = new URLSearchParams();
+    if (filters?.safra) query.set("safra", filters.safra);
+    if (filters?.fazenda) query.set("fazenda", filters.fazenda);
+    if (filters?.empresa) query.set("empresa", filters.empresa);
+    if (filters?.cultura) query.set("cultura", filters.cultura);
+    if (filters?.parceiro) query.set("parceiro", filters.parceiro);
+    if (filters?.status) query.set("status", filters.status);
+    if (filters?.irrigacao) query.set("irrigacao", filters.irrigacao);
+    if (filters?.data_inicio) query.set("data_inicio", filters.data_inicio);
+    if (filters?.data_fim) query.set("data_fim", filters.data_fim);
+    if (filters?.incluir_sem_planejamento !== undefined) {
+      query.set("incluir_sem_planejamento", String(filters.incluir_sem_planejamento));
+    }
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<FieldEfficiencyResponse>(`/operations/planos/eficiencia-talhoes/${qs}`);
   },
 
   getPlanAudit: (id: string) =>

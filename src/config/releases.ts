@@ -24,6 +24,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Nova organização do menu lateral em 2 níveis separando Operação e Cadastros (com busca rápida e breadcrumb dinâmico), além dos novos cadastros de Grupos de Produto, Produtos e Operações Agrícolas integrados a permissões, auditoria e API.",
     alteracoes: [
       {
+        categoria: "novidade",
+        modulo: "Indicadores",
+        titulo: "Eficiência dos Talhões: Ciclo dos Talhões, Evolução entre Safras e Memória de Cálculo",
+        descricao:
+          "Criada a nova aba 'Eficiência dos Talhões' nos Indicadores inaugurando o indicador 'Ciclo dos Talhões' nos níveis Empresa, Fazenda e Talhão, com cálculo pela janela da safra (Proporcional aos dias na janela e Por data de colheita), visão de Evolução entre Safras com variação safra a safra e Memória de Cálculo Auditável exibindo fórmulas com valores reais, drill-down, todos os registros utilizados/excluídos e exportação CSV.",
+      },
+      {
         categoria: "melhoria",
         modulo: "Cockpit",
         titulo: "Novo alerta de Área Planejada maior que a área cadastrada no Talhão",
