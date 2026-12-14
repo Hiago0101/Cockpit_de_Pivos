@@ -441,22 +441,6 @@ export function PlanningIndicators() {
     setIncluirSemPlanejamento(true);
   };
 
-  if (loading && !indicators) {
-    return (
-      <div className="py-20 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
-        <RefreshCw className="size-5 animate-spin text-primary" />
-        <span>Calculando indicadores consolidados de safras e áreas...</span>
-      </div>
-    );
-  }
-
-  const ind = indicators;
-  const totalArea = ind?.area_total_planejada_ha || 0;
-  const effResumo = ind?.eficiencia_planejamento?.resumo;
-  const effPlantio = ind?.eficiencia_planejamento?.plantio;
-  const effColheita = ind?.eficiencia_planejamento?.colheita;
-  const effStyle = getEfficiencyStyle(effResumo?.classificacao || "SEM_DADOS");
-
   // Detecta automaticamente quando o recorte é 100% Pivô (pelo filtro Irrigado > Pivô ou pela composição dos dados)
   const isOnlyPivot = useMemo(() => {
     if (selectedIrrigations.length === 1 && selectedIrrigations[0] === "IRRIGADO:PIVO") {
@@ -465,7 +449,7 @@ export function PlanningIndicators() {
     if (selectedIrrigations.length > 0) {
       return false;
     }
-    const irr = ind?.area_por_irrigacao;
+    const irr = indicators?.area_por_irrigacao;
     if (
       irr &&
       irr.pivo_planos > 0 &&
@@ -486,7 +470,23 @@ export function PlanningIndicators() {
       return true;
     }
     return false;
-  }, [selectedIrrigations, ind?.area_por_irrigacao, fieldEfficiency?.por_talhao]);
+  }, [selectedIrrigations, indicators?.area_por_irrigacao, fieldEfficiency?.por_talhao]);
+
+  if (loading && !indicators) {
+    return (
+      <div className="py-20 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+        <RefreshCw className="size-5 animate-spin text-primary" />
+        <span>Calculando indicadores consolidados de safras e áreas...</span>
+      </div>
+    );
+  }
+
+  const ind = indicators;
+  const totalArea = ind?.area_total_planejada_ha || 0;
+  const effResumo = ind?.eficiencia_planejamento?.resumo;
+  const effPlantio = ind?.eficiencia_planejamento?.plantio;
+  const effColheita = ind?.eficiencia_planejamento?.colheita;
+  const effStyle = getEfficiencyStyle(effResumo?.classificacao || "SEM_DADOS");
 
   return (
     <div className="space-y-4">
