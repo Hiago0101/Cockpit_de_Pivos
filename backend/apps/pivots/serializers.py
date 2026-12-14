@@ -575,6 +575,8 @@ class PivoTalhaoSerializer(serializers.ModelSerializer):
             data["vigencia_ativa_id"] = proj["vigencia_ativa_id"]
             data["vigencia_data_inicio"] = proj["vigencia_data_inicio"]
             data["vigencia_data_fim"] = proj["vigencia_data_fim"]
+            if proj.get("pivo_fisico_id"):
+                data["pivo_fisico"] = proj["pivo_fisico_id"]
         return data
 
     def validate(self, attrs):
