@@ -19,10 +19,17 @@ export const APP_RELEASES: ReleaseEntry[] = [
   {
     versao: "1.10.0",
     data: "14/12/2026",
-    titulo: "Novos Cadastros: Grupos de Produto, Produtos e Operações",
+    titulo: "Menu Multinível e Novos Cadastros: Grupos de Produto, Produtos e Operações",
     resumo:
-      "Inclusão da nova seção 'Insumos & Operações' no menu lateral com cadastros completos de Grupos de Produto, Produtos e Operações Agrícolas, totalmente integrados a permissões por grupo, auditoria e sincronização via API externa.",
+      "Nova organização do menu lateral em 2 níveis separando Operação e Cadastros (com busca rápida e breadcrumb dinâmico), além dos novos cadastros de Grupos de Produto, Produtos e Operações Agrícolas integrados a permissões, auditoria e API.",
     alteracoes: [
+      {
+        categoria: "melhoria",
+        modulo: "Plataforma",
+        titulo: "Menu lateral otimizado em 2 níveis (Operação × Cadastros) com busca rápida",
+        descricao:
+          "O menu lateral foi reorganizado separando telas de rotina diária (Operação: Cockpit e Planejamento) dos cadastros mestres em submenus expansíveis por domínio (Estrutura & Áreas, Agrícola & Safra, Insumos & Operações e Parceiros), com filtro rápido de telas (Ctrl+K), menu flutuante quando recolhido e breadcrumb dinâmico no topo.",
+      },
       {
         categoria: "novidade",
         modulo: "Cadastros",

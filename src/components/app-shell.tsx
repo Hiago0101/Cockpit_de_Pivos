@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
-import { getPageTitle } from "@/config/navigation";
+import { getPageBreadcrumb } from "@/config/navigation";
 import { api, getStoredUser, type UserData } from "@/services/api";
 
 const SCREEN_QUICK_HELP: Record<
@@ -135,7 +135,11 @@ function AppHeader() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { toggleSidebar } = useSidebar();
   const router = useRouter();
-  const title = getPageTitle(pathname);
+  const breadcrumb = getPageBreadcrumb(pathname);
+  const title = breadcrumb.title;
+  const breadcrumbTrail = breadcrumb.group
+    ? `${breadcrumb.section} › ${breadcrumb.group}`
+    : breadcrumb.section;
   const [user, setUser] = useState<UserData | null>(getStoredUser());
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -190,7 +194,7 @@ function AppHeader() {
         <Menu />
       </Button>
       <div className="min-w-0">
-        <p className="truncate text-[11px] font-medium text-muted-foreground">Gestão agrícola</p>
+        <p className="truncate text-[11px] font-medium text-muted-foreground">{breadcrumbTrail}</p>
         <p className="truncate text-sm font-semibold text-foreground">{title}</p>
       </div>
       <div className="flex items-center gap-2.5" aria-label="Status do sistema e usuário">
