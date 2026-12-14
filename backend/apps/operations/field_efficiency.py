@@ -206,6 +206,78 @@ def _calcular_dias_unicos(intervalos: List[Tuple[datetime.date, datetime.date]])
     return total
 
 
+def _calcular_periodos_ociosos(
+    intervalos: List[Tuple[datetime.date, datetime.date]],
+    w_ini: datetime.date,
+    w_fim: datetime.date,
+) -> List[Dict[str, Any]]:
+    """
+    Calcula os intervalos exatos de ociosidade [inicio, fim] dentro da janela [w_ini, w_fim].
+    Garante matematicamente que a soma dos dias ociosos + dias ocupados únicos == dias_janela.
+    """
+    dias_janela = (w_fim - w_ini).days + 1
+    if not intervalos:
+        return [
+            {
+                "inicio": _fmt_date_iso(w_ini),
+                "fim": _fmt_date_iso(w_fim),
+                "dias": dias_janela,
+                "tipo": "Sem plantio na safra",
+            }
+        ]
+
+    ordenados = sorted(intervalos, key=lambda x: (x[0], x[1]))
+    mesclados: List[Tuple[datetime.date, datetime.date]] = []
+    cur_ini, cur_fim = ordenados[0]
+    for ini, fim in ordenados[1:]:
+        if ini <= cur_fim + datetime.timedelta(days=1):
+            if fim > cur_fim:
+                cur_fim = fim
+        else:
+            mesclados.append((cur_ini, cur_fim))
+            cur_ini, cur_fim = ini, fim
+    mesclados.append((cur_ini, cur_fim))
+
+    gaps: List[Dict[str, Any]] = []
+    # 1. Antes do primeiro cultivo
+    first_ini = mesclados[0][0]
+    if first_ini > w_ini:
+        gap_fim = first_ini - datetime.timedelta(days=1)
+        gaps.append({
+            "inicio": _fmt_date_iso(w_ini),
+            "fim": _fmt_date_iso(gap_fim),
+            "dias": (gap_fim - w_ini).days + 1,
+            "tipo": "Antes do 1º plantio",
+        })
+
+    # 2. Entre cultivos
+    for idx in range(len(mesclados) - 1):
+        prev_fim = mesclados[idx][1]
+        next_ini = mesclados[idx + 1][0]
+        gap_ini = prev_fim + datetime.timedelta(days=1)
+        gap_fim = next_ini - datetime.timedelta(days=1)
+        if gap_ini <= gap_fim:
+            gaps.append({
+                "inicio": _fmt_date_iso(gap_ini),
+                "fim": _fmt_date_iso(gap_fim),
+                "dias": (gap_fim - gap_ini).days + 1,
+                "tipo": "Entre cultivos",
+            })
+
+    # 3. Após o último cultivo
+    last_fim = mesclados[-1][1]
+    if last_fim < w_fim:
+        gap_ini = last_fim + datetime.timedelta(days=1)
+        gaps.append({
+            "inicio": _fmt_date_iso(gap_ini),
+            "fim": _fmt_date_iso(w_fim),
+            "dias": (w_fim - gap_ini).days + 1,
+            "tipo": "Após última colheita",
+        })
+
+    return gaps
+
+
 def _classificar_faixa(valor: float) -> str:
     val = round(valor, 4)
     if val <= 0.0:
@@ -255,8 +327,9 @@ def _agregar_grupo(
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Agrega um conjunto de linhas de talhão (em uma ou mais janelas) para Fazenda ou Empresa,
-    calculando tanto a média ponderada por área cadastrada quanto a média simples.
+    Agrega um conjunto de linhas de talhão (em uma ou mais janelas) para Talhão Físico,
+    Fazenda ou Empresa usando média direta dos talhões (sem ponderação por área),
+    além de consolidar Ocupação Temporal, Taxa de Otimização e Ociosidade em Talhão-Dias.
     """
     total_talhoes = len(talhoes_rows)
     talhoes_com_cultivo = sum(1 for r in talhoes_rows if not r["ocioso"] and r["planos_count"] > 0)
@@ -265,39 +338,20 @@ def _agregar_grupo(
     area_cadastrada_ha = round(sum(float(r["area_cadastrada_ha"] or 0) for r in talhoes_rows), 2)
     area_cultivada_ha = round(sum(float(r["area_cultivada_ha"] or 0) for r in talhoes_rows), 2)
 
-    ha_ciclo_prop = sum(float(r["hectares_ciclo_proporcional"] or 0) for r in talhoes_rows)
-    ha_ciclo_colh = sum(float(r["hectares_ciclo_colheita"] or 0) for r in talhoes_rows)
+    soma_ciclos_prop = sum(float(r["ciclo_proporcional"] or 0) for r in talhoes_rows)
+    soma_ciclos_colh = sum(float(r["ciclo_colheita"] or 0) for r in talhoes_rows)
 
-    soma_prop_simples = sum(float(r["ciclo_proporcional"] or 0) for r in talhoes_rows)
-    soma_colh_simples = sum(float(r["ciclo_colheita"] or 0) for r in talhoes_rows)
-
-    if area_cadastrada_ha > 0:
-        ciclo_prop = round(ha_ciclo_prop / area_cadastrada_ha, 2)
-        ciclo_colh = round(ha_ciclo_colh / area_cadastrada_ha, 2)
-        criterio_agregacao = "PONDERADO_AREA"
-    elif total_talhoes > 0:
-        ciclo_prop = round(soma_prop_simples / total_talhoes, 2)
-        ciclo_colh = round(soma_colh_simples / total_talhoes, 2)
-        criterio_agregacao = "MEDIA_SIMPLES_FALLBACK"
+    if total_talhoes > 0:
+        ciclo_prop = round(soma_ciclos_prop / total_talhoes, 2)
+        ciclo_colh = round(soma_ciclos_colh / total_talhoes, 2)
+        criterio_agregacao = "MEDIA_TALHOES"
     else:
         ciclo_prop = 0.0
         ciclo_colh = 0.0
         criterio_agregacao = "SEM_DADOS"
 
-    ciclo_prop_simples = round(soma_prop_simples / total_talhoes, 2) if total_talhoes > 0 else 0.0
-    ciclo_colh_simples = round(soma_colh_simples / total_talhoes, 2) if total_talhoes > 0 else 0.0
-
-    # Taxa de ocupação temporal ponderada por área (ou média simples se sem área)
-    if area_cadastrada_ha > 0:
-        ocup_num = sum(float(r["taxa_ocupacao_pct"] or 0) * float(r["area_cadastrada_ha"] or 0) for r in talhoes_rows)
-        taxa_ocupacao_pct = round(ocup_num / area_cadastrada_ha, 1)
-    elif total_talhoes > 0:
-        taxa_ocupacao_pct = round(
-            sum(float(r["taxa_ocupacao_pct"] or 0) for r in talhoes_rows) / total_talhoes,
-            1,
-        )
-    else:
-        taxa_ocupacao_pct = 0.0
+    ciclo_prop_simples = ciclo_prop
+    ciclo_colh_simples = ciclo_colh
 
     media_dias_ocupados = round(
         sum(int(r["dias_ocupados_unicos"] or 0) for r in talhoes_rows) / total_talhoes,
@@ -308,23 +362,42 @@ def _agregar_grupo(
         1,
     ) if total_talhoes > 0 else 0.0
 
-    # Taxa de Otimização e Ociosidade por Talhão-Dias:
-    # Dias Disponíveis Totais = Σ(Dias da Safra por talhão) [= Dias da Safra × Qtd. de Talhões]
-    # Dias Ociosos Totais = Σ(Dias Ociosos por talhão)
-    # Taxa de Ociosidade (%) = Dias Ociosos Totais ÷ Dias Disponíveis Totais × 100
-    # Taxa de Otimização (%) = (Dias Disponíveis Totais − Dias Ociosos Totais) ÷ Dias Disponíveis Totais × 100
+    # Taxa de Otimização e Ociosidade em Talhão-Dias:
+    # Dias Disponíveis = Σ(Dias da Safra) [= Dias da Safra × Qtd. de Talhões]
+    # Dias Ociosos = Σ(Dias Ociosos) [= Média Dias Ociosos × Qtd. de Talhões]
+    # % Ociosidade = Dias Ociosos ÷ Dias Disponíveis × 100
+    # % Otimização = (Dias Disponíveis − Dias Ociosos) ÷ Dias Disponíveis × 100
     dias_disponiveis_totais = sum(int(r["dias_janela"] or 0) for r in talhoes_rows)
     dias_ocupados_totais = sum(int(r["dias_ocupados_unicos"] or 0) for r in talhoes_rows)
     dias_ociosos_totais = sum(
         int(r.get("dias_ociosos", max(0, int(r["dias_janela"] or 0) - int(r["dias_ocupados_unicos"] or 0))))
         for r in talhoes_rows
     )
+    media_dias_ociosos = round(dias_ociosos_totais / total_talhoes, 1) if total_talhoes > 0 else 0.0
+
     if dias_disponiveis_totais > 0:
         taxa_ociosidade_pct = round((dias_ociosos_totais / dias_disponiveis_totais) * 100.0, 1)
         taxa_otimizacao_pct = round(((dias_disponiveis_totais - dias_ociosos_totais) / dias_disponiveis_totais) * 100.0, 1)
     else:
         taxa_ociosidade_pct = 0.0
         taxa_otimizacao_pct = 0.0
+
+    # Ocupação temporal média dos talhões (média de % ocupação por talhão)
+    taxa_ocupacao_pct = round(
+        sum(float(r["taxa_ocupacao_pct"] or 0) for r in talhoes_rows) / total_talhoes,
+        1,
+    ) if total_talhoes > 0 else 0.0
+
+    # Destaques de ociosidade no grupo (quem tem mais dias ociosos e maior janela livre contínua)
+    maior_ocioso_row = max(
+        talhoes_rows,
+        key=lambda r: (int(r.get("dias_ociosos", 0) or 0), int(r.get("maior_periodo_ocioso_dias", 0) or 0)),
+        default=None,
+    )
+    maior_periodo_ocioso_dias = max(
+        (int(r.get("maior_periodo_ocioso_dias", 0) or 0) for r in talhoes_rows),
+        default=0,
+    )
 
     talhoes_2_plus_prop = sum(1 for r in talhoes_rows if float(r["ciclo_proporcional"] or 0) >= 2.0)
     talhoes_2_plus_colh = sum(1 for r in talhoes_rows if float(r["ciclo_colheita"] or 0) >= 2.0)
@@ -338,8 +411,10 @@ def _agregar_grupo(
         "total_planos": total_planos,
         "area_cadastrada_ha": area_cadastrada_ha,
         "area_cultivada_ha": area_cultivada_ha,
-        "hectares_ciclo_proporcional": round(ha_ciclo_prop, 2),
-        "hectares_ciclo_colheita": round(ha_ciclo_colh, 2),
+        "soma_ciclos_proporcional": round(soma_ciclos_prop, 2),
+        "soma_ciclos_colheita": round(soma_ciclos_colh, 2),
+        "hectares_ciclo_proporcional": round(soma_ciclos_prop, 2),
+        "hectares_ciclo_colheita": round(soma_ciclos_colh, 2),
         "ciclo_proporcional": ciclo_prop,
         "ciclo_colheita": ciclo_colh,
         "ciclo_proporcional_medio_simples": ciclo_prop_simples,
@@ -352,7 +427,11 @@ def _agregar_grupo(
         "dias_ocupados_totais": dias_ocupados_totais,
         "dias_ociosos_totais": dias_ociosos_totais,
         "media_dias_ocupados": media_dias_ocupados,
+        "media_dias_ociosos": media_dias_ociosos,
         "media_dias_janela": media_dias_janela,
+        "maior_periodo_ocioso_dias": maior_periodo_ocioso_dias,
+        "maior_ocioso_talhao": maior_ocioso_row["pivo_talhao_codigo"] if maior_ocioso_row else "",
+        "maior_ocioso_dias": int(maior_ocioso_row.get("dias_ociosos", 0) or 0) if maior_ocioso_row else 0,
         "talhoes_2_plus_proporcional": talhoes_2_plus_prop,
         "talhoes_2_plus_proporcional_pct": round((talhoes_2_plus_prop / total_talhoes) * 100.0, 1) if total_talhoes > 0 else 0.0,
         "talhoes_2_plus_colheita": talhoes_2_plus_colh,
@@ -403,7 +482,7 @@ def _calcular_janela_unica(
         cond_irr, tipo_irr = _resolver_irrigacao_talhao(pivo_talhao, talhao_fisico)
         emp = getattr(fazenda, "empresa", None) if fazenda is not None else None
         emp_id = str(emp.id) if emp is not None else "sem-empresa"
-        emp_nome = str(emp.nome) if emp is not None else "Grupo Farroupilha (Sem empresa vinculada)"
+        emp_nome = str(emp.nome) if emp is not None else "Todas Fazendas"
 
         pt_codigo = (
             getattr(pivo_talhao, "codigo", None)
@@ -563,17 +642,12 @@ def _calcular_janela_unica(
         alerta_sem_area = area_cad <= 0
         alerta_area_excedida = (area_cad > 0 and area_plan > area_cad)
 
-        if area_cad > 0:
-            fator_area = area_plan / area_cad
-            ha_base_calculo = area_plan
-        else:
-            fator_area = 1.0 if area_plan > 0 else 0.0
-            ha_base_calculo = area_plan
-
-        ciclo_prop_reg = fator_temporal_prop * fator_area
-        ciclo_colh_reg = fator_temporal_colh * fator_area
-        ha_ciclo_prop_reg = fator_temporal_prop * ha_base_calculo
-        ha_ciclo_colh_reg = fator_temporal_colh * ha_base_calculo
+        # Cálculo puro em dias conforme planilha de referência (sem fator de área)
+        fator_area = 1.0
+        ciclo_prop_reg = fator_temporal_prop
+        ciclo_colh_reg = fator_temporal_colh
+        ha_ciclo_prop_reg = fator_temporal_prop * area_plan
+        ha_ciclo_colh_reg = fator_temporal_colh * area_plan
 
         ciclo_obj = getattr(p, "ciclo", None)
         ciclo_desc = str(getattr(ciclo_obj, "descricao", "") or "") if ciclo_obj is not None else ""
@@ -685,7 +759,9 @@ def _calcular_janela_unica(
     por_talhao: List[Dict[str, Any]] = []
     for bucket in talhoes_map.values():
         dias_unicos = min(dias_janela, _calcular_dias_unicos(bucket["_intervalos"]))
-        dias_ociosos = max(0, dias_janela - dias_unicos)
+        periodos_ociosos = _calcular_periodos_ociosos(bucket["_intervalos"], w_ini, w_fim)
+        dias_ociosos = sum(g["dias"] for g in periodos_ociosos)
+        maior_gap = max(periodos_ociosos, key=lambda g: g["dias"], default=None)
         taxa_ocup = round(min(100.0, (dias_unicos / dias_janela) * 100.0), 1) if dias_janela > 0 else 0.0
         taxa_ocios = round((dias_ociosos / dias_janela) * 100.0, 1) if dias_janela > 0 else 0.0
         ciclo_prop = round(bucket["_ciclo_prop_raw"], 2)
@@ -719,6 +795,12 @@ def _calcular_janela_unica(
             "dias_na_janela_soma": bucket["dias_na_janela_soma"],
             "dias_ocupados_unicos": dias_unicos,
             "dias_ociosos": dias_ociosos,
+            "periodos_ociosos": periodos_ociosos,
+            "qtd_periodos_ociosos": len(periodos_ociosos),
+            "maior_periodo_ocioso_dias": maior_gap["dias"] if maior_gap else 0,
+            "maior_periodo_ocioso_inicio": maior_gap["inicio"] if maior_gap else None,
+            "maior_periodo_ocioso_fim": maior_gap["fim"] if maior_gap else None,
+            "maior_periodo_ocioso_tipo": maior_gap["tipo"] if maior_gap else "",
             "taxa_ocupacao_pct": taxa_ocup,
             "taxa_otimizacao_pct": taxa_ocup,
             "taxa_ociosidade_pct": taxa_ocios,
