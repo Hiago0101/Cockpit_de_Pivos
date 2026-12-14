@@ -1,4 +1,5 @@
 import { SincronizacaoModal } from "@/components/common/SincronizacaoModal";
+import { KmlBatchImportModal } from "@/components/common/KmlBatchImportModal";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -249,6 +250,7 @@ function PivosTalhaoPage() {
   const [vigenciaFilter, setVigenciaFilter] = useState<StatusVigenciaTalhao | "TODOS">("VIGENTE");
   const [vigenciaRefDate, setVigenciaRefDate] = useState("");
   const [vigenciasModalItem, setVigenciasModalItem] = useState<PivotTalhao | null>(null);
+  const [isBatchKmlModalOpen, setIsBatchKmlModalOpen] = useState(false);
 
   // Paginação
   const [currentPage, setCurrentPage] = useState(1);
@@ -470,7 +472,7 @@ function PivosTalhaoPage() {
     setFormCicloId(
       selectedCicloFilters.length === 1 && selectedCicloFilters[0]
         ? selectedCicloFilters[0]
-        : ciclos[0]?.id || ""
+        : ""
     );
     setFormCodigo("");
     setFormDescricao("");
@@ -497,7 +499,7 @@ function PivosTalhaoPage() {
     setEditingItem(item);
     setFormFazendaId(item.fazenda);
     setFormPivoFisicoId(item.pivo_fisico || "");
-    setFormCicloId(item.ciclo || ciclos[0]?.id || "");
+    setFormCicloId(item.ciclo || "");
     setFormCodigo(item.codigo || "");
     setFormDescricao(item.descricao || item.nome || "");
     setFormAreaHa(item.area_ha ? String(item.area_ha) : "");
@@ -524,7 +526,7 @@ function PivosTalhaoPage() {
     setEditingItem(null);
     setFormFazendaId(item.fazenda);
     setFormPivoFisicoId(item.pivo_fisico || "");
-    setFormCicloId(item.ciclo || ciclos[0]?.id || "");
+    setFormCicloId(item.ciclo || "");
     setFormCodigo(item.codigo || "");
     setFormDescricao(item.descricao || item.nome || "");
     setFormAreaHa(item.area_ha ? String(item.area_ha) : "");
@@ -560,11 +562,6 @@ function PivosTalhaoPage() {
 
     if (!cleanFazendaId) {
       setModalError("Selecione a fazenda vinculada ao talhão.");
-      return;
-    }
-
-    if (!cleanCicloId) {
-      setModalError("Selecione o ciclo vinculado ao talhão.");
       return;
     }
 
@@ -910,6 +907,15 @@ function PivosTalhaoPage() {
     label: p.codigo + (p.descricao && p.descricao !== p.codigo ? ` (${p.descricao})` : ""),
   }));
 
+  const formCicloOptions = useMemo(
+    () =>
+      ciclos.map((c) => ({
+        id: c.id,
+        label: c.descricao,
+      })),
+    [ciclos]
+  );
+
   const cicloOptions = useMemo(() => {
     const relevantItems = items.filter((it) => {
       if (selectedFarmFilters.length > 0 && !selectedFarmFilters.includes(it.fazenda)) {
@@ -961,6 +967,20 @@ function PivosTalhaoPage() {
             <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
+
+          {(canEdit("pivos_talhao") || canEdit("talhoes")) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsBatchKmlModalOpen(true)}
+              disabled={farms.length === 0}
+              className="h-9 gap-1.5 text-xs font-medium cursor-pointer shadow-xs border-emerald-500/35 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+              title="Importar múltiplos arquivos KML por fazenda com revisão estilo Merge"
+            >
+              <Upload className="size-3.5" />
+              <span>KML em Lote</span>
+            </Button>
+          )}
 
           {canSync("pivos_talhao") && (
             <Button
@@ -1549,19 +1569,19 @@ function PivosTalhaoPage() {
                 />
               </div>
 
-              {/* Vincular Ciclo */}
+              {/* Vincular Ciclo (Opcional) */}
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">
-                  Ciclo Vinculado *
+                  Ciclo Vinculado (Opcional)
                 </Label>
                 <SearchableFilterSelect
                   label="Ciclo"
-                  placeholder="Selecione o ciclo..."
+                  placeholder="Nenhum (Sem ciclo)"
                   searchPlaceholder="Buscar ciclo..."
                   icon={<Clock className="size-3.5 text-muted-foreground" />}
                   singleSelect={true}
                   hideAllOption={true}
-                  options={cicloOptions}
+                  options={[{ id: "", label: "Nenhum (Sem ciclo)" }, ...formCicloOptions]}
                   selectedIds={formCicloId ? [formCicloId] : []}
                   onChange={(ids) => setFormCicloId(ids[0] || "")}
                   className="h-9 w-full"
@@ -2261,6 +2281,17 @@ function PivosTalhaoPage() {
         canEdit={canEdit("pivos_talhao") || canEdit("talhoes")}
         canDelete={canDelete("pivos_talhao") || canDelete("talhoes")}
         onChanged={() => loadData()}
+      />
+
+      {/* MODAL: Importação de KML em Lote por Fazenda (estilo Merge) */}
+      <KmlBatchImportModal
+        open={isBatchKmlModalOpen}
+        onOpenChange={setIsBatchKmlModalOpen}
+        entityType="logico"
+        farms={farms}
+        records={items}
+        defaultFarmId={selectedFarmFilters.length === 1 ? selectedFarmFilters[0] : undefined}
+        onCompleted={() => loadData()}
       />
     </div>
   );
