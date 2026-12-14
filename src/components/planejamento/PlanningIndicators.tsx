@@ -404,25 +404,41 @@ export function PlanningIndicators() {
     loadFieldEfficiency();
   }, [catalogLoaded, activeSubTab, loadFieldEfficiency]);
 
+  const defaultSeasonIds = useMemo(() => getDefaultCurrentSeasonIds(seasons), [seasons]);
+
+  const isDefaultSeasonsSelected = useMemo(() => {
+    if (selectedSeasons.length !== defaultSeasonIds.length) return false;
+    const defSet = new Set(defaultSeasonIds.map(String));
+    return selectedSeasons.every((id) => defSet.has(String(id)));
+  }, [selectedSeasons, defaultSeasonIds]);
+
+  const isDefaultFieldEffStatuses =
+    fieldEffStatuses.length === 2 &&
+    fieldEffStatuses.includes("FINALIZADO") &&
+    fieldEffStatuses.includes("COLHIDO");
+
   const hasActiveFilters =
     selectedFarms.length > 0 ||
-    selectedSeasons.length > 0 ||
+    !isDefaultSeasonsSelected ||
     selectedCrops.length > 0 ||
     selectedPartners.length > 0 ||
     selectedStatuses.length > 0 ||
     selectedIrrigations.length > 0 ||
     Boolean(startDate) ||
-    Boolean(endDate);
+    Boolean(endDate) ||
+    (activeSubTab === "talhoes" && (!isDefaultFieldEffStatuses || !incluirSemPlanejamento));
 
   const handleClearAllFilters = () => {
     setSelectedFarms([]);
-    setSelectedSeasons([]);
+    setSelectedSeasons(defaultSeasonIds);
     setSelectedCrops([]);
     setSelectedPartners([]);
     setSelectedStatuses([]);
     setSelectedIrrigations([]);
     setStartDate("");
     setEndDate("");
+    setFieldEffStatuses(["FINALIZADO", "COLHIDO"]);
+    setIncluirSemPlanejamento(true);
   };
 
   if (loading && !indicators) {
@@ -475,7 +491,7 @@ export function PlanningIndicators() {
               className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors self-start sm:self-auto cursor-pointer"
             >
               <FilterX className="size-3.5" />
-              Limpar todos os filtros
+              Restaurar filtros padrão
             </button>
           )}
         </div>
