@@ -34,6 +34,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { KmlLinkField } from "@/components/common/KmlLinkField";
 import { KmlPreviewModal } from "@/components/common/KmlPreviewModal";
+import { KmlBatchImportModal } from "@/components/common/KmlBatchImportModal";
 import { FieldShapeModal } from "@/components/common/FieldShapeModal";
 import { CultureShapeModal } from "@/components/planejamento/CultureShapeModal";
 import { parseKmlString, calculatePolygonAreaHa } from "@/lib/kml-parser";
@@ -279,6 +280,9 @@ function TalhoesPage() {
 
   // Modal de Preview de KML no Mapa
   const [kmlPreviewItem, setKmlPreviewItem] = useState<Field | null>(null);
+
+  // Modal de Importação de KML em Lote por Fazenda
+  const [isBatchKmlModalOpen, setIsBatchKmlModalOpen] = useState(false);
 
   // Modal de Sincronização com PIMS (Exclusivo Oracle direto)
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -843,6 +847,20 @@ function TalhoesPage() {
             <RefreshCw className={`size-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">Atualizar</span>
           </Button>
+
+          {canEdit("talhoes") && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsBatchKmlModalOpen(true)}
+              disabled={farms.length === 0}
+              className="h-9 gap-1.5 text-xs font-medium cursor-pointer shadow-xs border-emerald-500/35 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+              title="Importar múltiplos arquivos KML por fazenda com revisão estilo Merge"
+            >
+              <Upload className="size-3.5" />
+              <span>KML em Lote</span>
+            </Button>
+          )}
 
           {canSync("talhoes") && (
             <Button
@@ -2108,6 +2126,17 @@ function TalhoesPage() {
         canEdit={canEdit("talhoes")}
         canDelete={canDelete("talhoes")}
         onChanged={() => loadData()}
+      />
+
+      {/* MODAL: Importação de KML em Lote por Fazenda (estilo Merge) */}
+      <KmlBatchImportModal
+        open={isBatchKmlModalOpen}
+        onOpenChange={setIsBatchKmlModalOpen}
+        entityType="fisico"
+        farms={farms}
+        records={fields}
+        defaultFarmId={selectedFarmFilters.length === 1 ? selectedFarmFilters[0] : undefined}
+        onCompleted={() => loadData()}
       />
 
     </div>

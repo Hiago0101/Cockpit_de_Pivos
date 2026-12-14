@@ -24,6 +24,20 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Nova organização do menu lateral em 2 níveis separando Operação e Cadastros (com busca rápida e breadcrumb dinâmico), além dos novos cadastros de Grupos de Produto, Produtos e Operações Agrícolas integrados a permissões, auditoria e API.",
     alteracoes: [
       {
+        categoria: "novidade",
+        modulo: "Cadastros",
+        titulo: "Importação de KML em Lote por Fazenda (Confirmação estilo Merge)",
+        descricao:
+          "Disponibilizada nos cadastros de Talhão Físico e Talhão (Lógico) a opção 'KML em Lote', permitindo selecionar a fazenda e enviar múltiplos arquivos .kml (ou um único KML com vários polígonos). O sistema identifica automaticamente os talhões pelo código, exibe prévia visual comparando o shape atual e o novo, permite optar individualmente ou em massa pela atualização do Shape/KML e/ou da Área do Talhão (ha), escolher entre atualizar a vigência atual ou criar nova vigência, e confirmar individualmente ou em lote.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Cadastros",
+        titulo: "Campo Ciclo opcional no cadastro de Talhões",
+        descricao:
+          "O vínculo de Ciclo no cadastro de Talhões (lógicos) passou a ser opcional, permitindo criar, editar ou limpar o ciclo vinculado sem obrigatoriedade (o cadastro de Talhão Físico já não exige ciclo).",
+      },
+      {
         categoria: "melhoria",
         modulo: "Cadastros",
         titulo: "Coluna de Área Total dos Talhões Lógicos no Cadastro de Talhão Físico",

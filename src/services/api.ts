@@ -1,5 +1,6 @@
 import {
   encodeJustificationHeader,
+  getBatchAuditJustification,
   requestAuditJustification,
   type JustificationRequiredPayload,
 } from "@/lib/audit-justification-bus";
@@ -1871,6 +1872,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (token) {
     headers["Authorization"] = `Token ${token}`;
+  }
+  if (!headers["X-Audit-Justification"]) {
+    const batchJust = getBatchAuditJustification();
+    if (batchJust) {
+      headers["X-Audit-Justification"] = encodeJustificationHeader(batchJust);
+    }
   }
 
   try {
