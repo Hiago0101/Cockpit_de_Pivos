@@ -45,7 +45,7 @@ interface FieldEfficiencySectionProps {
   onSelectedStatusesChange: (statuses: string[]) => void;
 }
 
-type ViewMode = "safra" | "evolucao";
+type ViewMode = "safra" | "ociosidade" | "evolucao";
 type HierarchyLevel = "empresa" | "fazenda" | "talhao_fisico" | "talhao";
 
 const STATUS_FILTER_OPTIONS = [
@@ -489,8 +489,8 @@ export function FieldEfficiencySection({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Alternador de Modo: Visão da Safra vs Evolução entre Safras */}
-            <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+            {/* Alternador de Modo: Visão da Safra | Ociosidade | Evolução entre Safras */}
+            <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setViewMode("safra")}
@@ -502,6 +502,24 @@ export function FieldEfficiencySection({
                 )}
               >
                 Visão da Safra
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("ociosidade")}
+                className={cn(
+                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1",
+                  viewMode === "ociosidade"
+                    ? "bg-background text-amber-700 dark:text-amber-300 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Clock className="size-3.5" />
+                Ociosidade
+                {consolidado.taxa_ociosidade_pct > 0 && (
+                  <span className="text-[10px] font-mono px-1 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    {fmtNum(consolidado.taxa_ociosidade_pct, 1)}%
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -705,7 +723,7 @@ export function FieldEfficiencySection({
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
             <Info className="size-3.5 shrink-0" />
             <span>
-              Há <strong>{data.contexto.janelas_ativas.length} safras</strong> selecionadas no filtro. Os valores consolidados representam a média ponderada por safra/talhão; para comparar uma safra com a outra, use o modo{" "}
+              Há <strong>{data.contexto.janelas_ativas.length} safras</strong> selecionadas no filtro. Os valores consolidados representam a média por safra/talhão; para comparar uma safra com a outra, use o modo{" "}
               <button
                 type="button"
                 onClick={() => setViewMode("evolucao")}
@@ -719,8 +737,8 @@ export function FieldEfficiencySection({
         )}
       </div>
 
-      {/* Cards KPI Principais (todos com atalho direto para Memória de Cálculo) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Cards KPI Principais (5 cards: mantendo Ocupação Temporal e adicionando Taxa de Otimização) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() =>
@@ -730,9 +748,9 @@ export function FieldEfficiencySection({
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="font-semibold">
-              Ciclo dos Talhões ({metricMode === "proporcional" ? "Ocupação na Safra" : "Colheitas na Safra"})
+              Ciclo dos Talhões ({metricMode === "proporcional" ? "Ocupação" : "Colheitas"})
             </span>
-            <Eye className="size-3.5 text-primary opacity-70 group-hover:opacity-100" />
+            <Eye className="size-3.5 text-primary opacity-70 group-hover:opacity-100 shrink-0" />
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className={cn("text-2xl font-bold font-mono", getCycleColorClass(consolidado[metricKey]))}>
@@ -756,6 +774,7 @@ export function FieldEfficiencySection({
           </p>
         </button>
 
+        {/* Card 2 (mantido): Ocupação Temporal na Safra */}
         <button
           type="button"
           onClick={() =>
@@ -764,32 +783,50 @@ export function FieldEfficiencySection({
           className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-semibold">Ocupação & Otimização</span>
-            <Clock className="size-4 text-sky-500" />
+            <span className="font-semibold">Ocupação Temporal na Safra</span>
+            <Clock className="size-4 text-sky-500 shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-bold font-mono text-foreground">
-              {fmtNum(consolidado.taxa_otimizacao_pct, 1)}%
-              <span className="text-[11px] font-sans font-normal text-muted-foreground ml-1">
-                otim.
-              </span>
-            </span>
+          <div className="mt-2 text-2xl font-bold font-mono text-foreground">
+            {fmtNum(consolidado.taxa_ocupacao_pct, 1)}%
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Média de{" "}
+            <strong className="text-foreground font-mono">
+              {fmtNum(consolidado.media_dias_ocupados, 0)}
+            </strong>{" "}
+            de {fmtNum(consolidado.media_dias_janela, 0)} dias ocupados
+          </p>
+        </button>
+
+        {/* Card 3 (adicionado): Taxa de Otimização & Ociosidade */}
+        <button
+          type="button"
+          onClick={() => setViewMode("ociosidade")}
+          className={cn(
+            "rounded-xl border bg-card p-4 shadow-sm text-left hover:border-amber-500/60 hover:shadow-md transition-all cursor-pointer group",
+            viewMode === "ociosidade" ? "border-amber-500 ring-1 ring-amber-500/25" : "border-border"
+          )}
+          title="Clique para abrir o ranking e detalhamento completo de onde está a ociosidade"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold">Taxa de Otimização</span>
             <Badge
               variant="outline"
-              className="text-[10px] py-0 px-1.5 font-mono bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
-              title="Ocupação temporal ponderada pela área cadastrada dos talhões"
+              className="text-[10px] py-0 px-1.5 font-mono bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/30"
             >
-              Pond. área: {fmtNum(consolidado.taxa_ocupacao_pct, 1)}%
+              Ocios.: {fmtNum(consolidado.taxa_ociosidade_pct, 1)}%
             </Badge>
+          </div>
+          <div className="mt-2 text-2xl font-bold font-mono text-sky-600 dark:text-sky-400">
+            {fmtNum(consolidado.taxa_otimizacao_pct, 1)}%
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-1">
             <span>
-              Ociosidade:{" "}
-              <strong className="text-foreground font-mono">
-                {fmtNum(consolidado.taxa_ociosidade_pct, 1)}%
-              </strong>{" "}
-              ({consolidado.dias_ociosos_totais.toLocaleString("pt-BR")} /{" "}
-              {consolidado.dias_disponiveis_totais.toLocaleString("pt-BR")}d)
+              {consolidado.dias_ociosos_totais.toLocaleString("pt-BR")} /{" "}
+              {consolidado.dias_disponiveis_totais.toLocaleString("pt-BR")}d ociosos
+            </span>
+            <span className="text-amber-700 dark:text-amber-300 font-medium group-hover:underline">
+              Detalhar →
             </span>
           </p>
         </button>
@@ -1008,7 +1045,7 @@ export function FieldEfficiencySection({
                   Análise por Empresa ({empresas.length})
                 </h4>
                 <span className="text-[11px] text-muted-foreground">
-                  Ponderado pela área cadastrada vigente dos talhões
+                  Média direta entre os talhões
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -1046,7 +1083,7 @@ export function FieldEfficiencySection({
                               <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
                             </div>
                             <div className="text-[10px] text-muted-foreground">
-                              Pond. área: {fmtNum(emp.taxa_ocupacao_pct, 1)}%
+                              Ocios.: {fmtNum(emp.taxa_ociosidade_pct, 1)}% ({emp.dias_ociosos_totais.toLocaleString("pt-BR")}d)
                             </div>
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-primary">
@@ -1156,7 +1193,7 @@ export function FieldEfficiencySection({
                                 <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
                               </div>
                               <div className="text-[10px] text-muted-foreground">
-                                Pond. área: {fmtNum(fz.taxa_ocupacao_pct, 1)}% · {fz.dias_ociosos_totais}d ociosos
+                                Ocios.: {fmtNum(fz.taxa_ociosidade_pct, 1)}% · {fz.dias_ociosos_totais.toLocaleString("pt-BR")}d
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right font-mono">{twoPlusF}</td>
@@ -1237,7 +1274,7 @@ export function FieldEfficiencySection({
                     Análise por Talhão Físico ({filteredFisicos.length})
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
-                    Consolidação dos talhões lógicos (subdivisões) por talhão físico, ponderada pela área cadastrada
+                    Consolidação dos talhões lógicos (subdivisões) por talhão físico (média direta dos talhões)
                   </p>
                 </div>
 
@@ -1372,7 +1409,7 @@ export function FieldEfficiencySection({
                                 <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
                               </div>
                               <div className="text-[10px] text-muted-foreground">
-                                Pond. área: {fmtNum(tf.taxa_ocupacao_pct, 1)}% · {tf.dias_ociosos_totais}d ociosos
+                                Ocios.: {fmtNum(tf.taxa_ociosidade_pct, 1)}% · {tf.dias_ociosos_totais.toLocaleString("pt-BR")}d
                               </div>
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
@@ -1690,7 +1727,445 @@ export function FieldEfficiencySection({
       )}
 
       {/* =================================================================== */}
-      {/* MODO 2: EVOLUÇÃO ENTRE SAFRAS (EMPRESA / FAZENDA / TALHÃO)          */}
+      {/* MODO 2: DETALHAMENTO DE OCIOSIDADE & TAXA DE OTIMIZAÇÃO             */}
+      {/* =================================================================== */}
+      {viewMode === "ociosidade" && (
+        <div className="space-y-4">
+          {/* Destaques: Onde está a maior ociosidade? */}
+          {(() => {
+            const topFazenda = [...fazendas].sort(
+              (a, b) => b.dias_ociosos_totais - a.dias_ociosos_totais || b.taxa_ociosidade_pct - a.taxa_ociosidade_pct
+            )[0];
+            const topFisico = [...talhoesFisicos].sort(
+              (a, b) => b.dias_ociosos_totais - a.dias_ociosos_totais || b.taxa_ociosidade_pct - a.taxa_ociosidade_pct
+            )[0];
+            const topTalhao = [...talhoes].sort(
+              (a, b) => b.dias_ociosos - a.dias_ociosos || (b.maior_periodo_ocioso_dias ?? 0) - (a.maior_periodo_ocioso_dias ?? 0)
+            )[0];
+            const topGapTalhao = [...talhoes].sort(
+              (a, b) => (b.maior_periodo_ocioso_dias ?? 0) - (a.maior_periodo_ocioso_dias ?? 0)
+            )[0];
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  disabled={!topFazenda}
+                  onClick={() =>
+                    topFazenda &&
+                    setAuditTarget({
+                      level: "fazenda",
+                      id: topFazenda.fazenda_id || topFazenda.id,
+                      safraId: null,
+                      initialTab: "ociosidade",
+                    })
+                  }
+                  className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-left hover:border-amber-500/60 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="font-semibold">Fazenda com Mais Dias Ociosos</span>
+                    <MapPin className="size-4 text-amber-600 dark:text-amber-400" />
+                  </div>
+                  <div className="mt-1.5 text-base font-bold text-foreground truncate">
+                    {topFazenda ? topFazenda.fazenda_nome || topFazenda.nome : "—"}
+                  </div>
+                  {topFazenda && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      <strong className="text-amber-700 dark:text-amber-300 font-mono">
+                        {topFazenda.dias_ociosos_totais.toLocaleString("pt-BR")}d ociosos
+                      </strong>{" "}
+                      ({fmtNum(topFazenda.taxa_ociosidade_pct, 1)}% · Otimização:{" "}
+                      {fmtNum(topFazenda.taxa_otimizacao_pct, 1)}%)
+                    </p>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!topFisico}
+                  onClick={() =>
+                    topFisico &&
+                    setAuditTarget({
+                      level: "talhao_fisico",
+                      id: topFisico.talhao_fisico_id || topFisico.id,
+                      safraId: null,
+                      initialTab: "ociosidade",
+                    })
+                  }
+                  className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-left hover:border-amber-500/60 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="font-semibold">Talhão Físico com Maior Ociosidade</span>
+                    <Layers className="size-4 text-amber-600 dark:text-amber-400" />
+                  </div>
+                  <div className="mt-1.5 text-base font-bold text-foreground truncate">
+                    {topFisico
+                      ? `${topFisico.talhao_fisico_codigo || topFisico.nome} · ${topFisico.fazenda_nome}`
+                      : "—"}
+                  </div>
+                  {topFisico && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      <strong className="text-amber-700 dark:text-amber-300 font-mono">
+                        {topFisico.dias_ociosos_totais.toLocaleString("pt-BR")}d ociosos
+                      </strong>{" "}
+                      ({fmtNum(topFisico.taxa_ociosidade_pct, 1)}% · {topFisico.total_talhoes} lógico(s))
+                    </p>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!topGapTalhao}
+                  onClick={() =>
+                    topGapTalhao &&
+                    setAuditTarget({
+                      level: "talhao",
+                      id: topGapTalhao.row_id,
+                      safraId: null,
+                      initialTab: "ociosidade",
+                    })
+                  }
+                  className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 text-left hover:border-rose-500/60 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span className="font-semibold">Maior Janela Ociosa Contínua</span>
+                    <AlertTriangle className="size-4 text-rose-500" />
+                  </div>
+                  <div className="mt-1.5 text-base font-bold text-foreground truncate">
+                    {topGapTalhao
+                      ? `${topGapTalhao.pivo_talhao_codigo} · ${topGapTalhao.maior_periodo_ocioso_dias ?? 0}d seguidos`
+                      : "—"}
+                  </div>
+                  {topGapTalhao && (
+                    <p className="mt-1 text-[11px] text-muted-foreground truncate">
+                      {topGapTalhao.fazenda_nome}
+                      {topGapTalhao.maior_periodo_ocioso_inicio
+                        ? ` · ${fmtDateBR(topGapTalhao.maior_periodo_ocioso_inicio)} → ${fmtDateBR(topGapTalhao.maior_periodo_ocioso_fim)}`
+                        : ""}
+                      {topTalhao && topTalhao.row_id !== topGapTalhao.row_id
+                        ? ` (Total máx: ${topTalhao.pivo_talhao_codigo} ${topTalhao.dias_ociosos}d)`
+                        : ""}
+                    </p>
+                  )}
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Ranking de Ociosidade conforme o Nível selecionado (Empresa / Fazenda / Talhão Físico / Talhão Lógico) */}
+          <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-border flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <Clock className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  Ranking de Ociosidade por{" "}
+                  {level === "empresa"
+                    ? "Empresa"
+                    : level === "fazenda"
+                      ? "Fazenda"
+                      : level === "talhao_fisico"
+                        ? "Talhão Físico"
+                        : "Talhão Lógico"}{" "}
+                  (Maior → Menor)
+                </h4>
+                <p className="text-[11px] text-muted-foreground">
+                  Fórmula: Dias da Safra × Talhões vs. Dias Ociosos Totais. Clique em "Ver Janelas Ociosas" para listar cada intervalo livre com datas exatas.
+                </p>
+              </div>
+
+              {(level === "talhao_fisico" || level === "talhao") && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-52">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={searchPlot}
+                      onChange={(e) => setSearchPlot(e.target.value)}
+                      placeholder="Buscar talhão ou fazenda..."
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+                  <div className="w-full sm:w-52">
+                    <SearchableFilterSelect
+                      label="Fazendas"
+                      allLabel="Todas as fazendas"
+                      searchPlaceholder="Pesquisar fazenda..."
+                      icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                      options={localFarmOptions}
+                      selectedIds={farmFiltersLocal}
+                      onChange={(ids) => {
+                        setFarmFiltersLocal(ids);
+                        setPhysicalFiltersLocal([]);
+                      }}
+                    />
+                  </div>
+                  {level === "talhao" && (
+                    <div className="w-full sm:w-56">
+                      <SearchableFilterSelect
+                        label="Talhões Físicos"
+                        allLabel="Todos os talhões físicos"
+                        searchPlaceholder="Pesquisar talhão físico..."
+                        icon={<Layers className="size-3.5 text-muted-foreground" />}
+                        options={localPhysicalOptions}
+                        selectedIds={physicalFiltersLocal}
+                        onChange={setPhysicalFiltersLocal}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {level === "talhao" ? (
+              (() => {
+                const sortedIdlePlots = [...filteredTalhoes].sort(
+                  (a, b) =>
+                    b.dias_ociosos - a.dias_ociosos ||
+                    (b.maior_periodo_ocioso_dias ?? 0) - (a.maior_periodo_ocioso_dias ?? 0)
+                );
+                const idlePages = Math.ceil(sortedIdlePlots.length / pageSize) || 1;
+                const pageItems = sortedIdlePlots.slice(
+                  (currentPage - 1) * pageSize,
+                  currentPage * pageSize
+                );
+                return (
+                  <div className="overflow-x-auto">
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={idlePages}
+                      pageSize={pageSize}
+                      totalItems={sortedIdlePlots.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões)"
+                      position="top"
+                    />
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-2.5">Talhão Lógico / Fazenda</th>
+                          <th className="px-4 py-2.5 text-right">Dias Safra</th>
+                          <th className="px-4 py-2.5 text-right">Dias Ocupados</th>
+                          <th className="px-4 py-2.5 text-right">Dias Ociosos</th>
+                          <th className="px-4 py-2.5 text-right">% Ociosidade</th>
+                          <th className="px-4 py-2.5 text-right">Otimização</th>
+                          <th className="px-4 py-2.5">Maior Janela Ociosa</th>
+                          <th className="px-4 py-2.5 text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {pageItems.map((t) => (
+                          <tr key={t.row_id} className="hover:bg-muted/30">
+                            <td className="px-4 py-2.5">
+                              <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                <span>{t.pivo_talhao_codigo}</span>
+                                {t.talhao_fisico_codigo && t.talhao_fisico_codigo !== t.pivo_talhao_codigo && (
+                                  <span className="text-[10px] px-1 rounded bg-muted text-muted-foreground">
+                                    {t.talhao_fisico_codigo}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {t.fazenda_nome} · {t.safra_nome}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono">{t.dias_janela}d</td>
+                            <td className="px-4 py-2.5 text-right font-mono text-emerald-600 dark:text-emerald-400">
+                              {t.dias_ocupados_unicos}d
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
+                              {t.dias_ociosos}d
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-semibold">
+                              {fmtNum(t.taxa_ociosidade_pct, 1)}%
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-semibold text-sky-600 dark:text-sky-400">
+                              {fmtNum(t.taxa_otimizacao_pct, 1)}%
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {(t.maior_periodo_ocioso_dias ?? 0) > 0 ? (
+                                <div>
+                                  <span className="font-mono font-semibold text-amber-700 dark:text-amber-300">
+                                    {t.maior_periodo_ocioso_dias}d
+                                  </span>
+                                  {t.maior_periodo_ocioso_inicio && (
+                                    <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
+                                      ({fmtDateBR(t.maior_periodo_ocioso_inicio)} → {fmtDateBR(t.maior_periodo_ocioso_fim)})
+                                    </span>
+                                  )}
+                                  <div className="text-[10px] text-muted-foreground">
+                                    {t.maior_periodo_ocioso_tipo}
+                                    {(t.qtd_periodos_ociosos ?? 0) > 1 && ` · +${(t.qtd_periodos_ociosos ?? 1) - 1} outra(s) janela(s)`}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                  Sem ociosidade
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs gap-1 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                onClick={() =>
+                                  setAuditTarget({
+                                    level: "talhao",
+                                    id: t.row_id,
+                                    safraId: null,
+                                    initialTab: "ociosidade",
+                                  })
+                                }
+                              >
+                                <Eye className="size-3" />
+                                Ver Janelas ({t.qtd_periodos_ociosos ?? 0})
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <DataTablePagination
+                      currentPage={currentPage}
+                      totalPages={idlePages}
+                      pageSize={pageSize}
+                      totalItems={sortedIdlePlots.length}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={(s) => {
+                        setPageSize(s);
+                        setCurrentPage(1);
+                      }}
+                      itemName="talhão(ões)"
+                      position="bottom"
+                    />
+                  </div>
+                );
+              })()
+            ) : (
+              (() => {
+                const rawRows =
+                  level === "empresa"
+                    ? empresas
+                    : level === "fazenda"
+                      ? fazendas
+                      : filteredFisicos;
+                const sortedAgg = [...rawRows].sort(
+                  (a, b) =>
+                    b.dias_ociosos_totais - a.dias_ociosos_totais ||
+                    b.taxa_ociosidade_pct - a.taxa_ociosidade_pct
+                );
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-2.5">
+                            {level === "empresa"
+                              ? "Empresa"
+                              : level === "fazenda"
+                                ? "Fazenda"
+                                : "Talhão Físico"}
+                          </th>
+                          <th className="px-4 py-2.5 text-right">Talhões</th>
+                          <th className="px-4 py-2.5 text-right">Dias Safra × Talh.</th>
+                          <th className="px-4 py-2.5 text-right">Dias Ociosos</th>
+                          <th className="px-4 py-2.5 text-right">% Ociosidade</th>
+                          <th className="px-4 py-2.5 text-right">Taxa Otimização</th>
+                          <th className="px-4 py-2.5">Maior Ocioso</th>
+                          <th className="px-4 py-2.5 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {sortedAgg.map((row) => {
+                          const rowId =
+                            level === "empresa"
+                              ? row.empresa_id || row.id
+                              : level === "fazenda"
+                                ? row.fazenda_id || row.id
+                                : row.talhao_fisico_id || row.id;
+                          return (
+                            <tr key={rowId} className="hover:bg-muted/30">
+                              <td className="px-4 py-2.5">
+                                <div className="font-semibold text-foreground">{row.nome}</div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  {level === "talhao_fisico"
+                                    ? `${row.fazenda_nome} · `
+                                    : ""}
+                                  {row.talhoes_sem_cultivo > 0
+                                    ? `${row.talhoes_sem_cultivo} sem plantio na safra`
+                                    : "Todos com plantio"}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono">{row.total_talhoes}</td>
+                              <td className="px-4 py-2.5 text-right font-mono">
+                                {row.dias_disponiveis_totais.toLocaleString("pt-BR")}d
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
+                                {row.dias_ociosos_totais.toLocaleString("pt-BR")}d
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-700 dark:text-amber-300">
+                                {fmtNum(row.taxa_ociosidade_pct, 1)}%
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-sky-600 dark:text-sky-400">
+                                {fmtNum(row.taxa_otimizacao_pct, 1)}%
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {(row.maior_ocioso_dias ?? 0) > 0 ? (
+                                  <div>
+                                    <span className="font-semibold text-foreground">
+                                      {row.maior_ocioso_talhao}
+                                    </span>{" "}
+                                    <span className="font-mono text-amber-700 dark:text-amber-300">
+                                      ({row.maior_ocioso_dias}d)
+                                    </span>
+                                    {(row.maior_periodo_ocioso_dias ?? 0) > 0 && (
+                                      <div className="text-[10px] text-muted-foreground">
+                                        Maior janela contínua: {row.maior_periodo_ocioso_dias}d
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-emerald-600 dark:text-emerald-400">0d</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs gap-1 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                  onClick={() =>
+                                    setAuditTarget({
+                                      level,
+                                      id: rowId,
+                                      safraId: null,
+                                      initialTab: "ociosidade",
+                                    })
+                                  }
+                                >
+                                  <Eye className="size-3" />
+                                  Ver Janelas Ociosas
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODO 3: EVOLUÇÃO ENTRE SAFRAS (EMPRESA / FAZENDA / TALHÃO)          */}
       {/* =================================================================== */}
       {viewMode === "evolucao" && (
         <div className="space-y-4">

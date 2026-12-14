@@ -40,11 +40,14 @@ import {
 
 export type AuditLevel = "consolidado" | "empresa" | "fazenda" | "talhao_fisico" | "talhao";
 
+export type AuditInnerTab = "composicao" | "registros" | "ociosidade" | "excluidos";
+
 export interface AuditTarget {
   level: AuditLevel;
   id: string;
   /** Quando informado, audita a fotografia exata daquela safra em evolucao_safras.detalhes_por_safra */
   safraId?: string | null;
+  initialTab?: AuditInnerTab;
 }
 
 interface CalculationAuditModalProps {
@@ -87,18 +90,26 @@ export function CalculationAuditModal({
   data,
   metricMode,
 }: CalculationAuditModalProps) {
-  const [innerTab, setInnerTab] = useState<"composicao" | "registros" | "excluidos">("composicao");
+  const [innerTab, setInnerTab] = useState<AuditInnerTab>("composicao");
   const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
     if (!target) return;
     setSearchTerm("");
+    if (target.initialTab) {
+      if (target.initialTab === "composicao" && target.level === "talhao") {
+        setInnerTab("registros");
+      } else {
+        setInnerTab(target.initialTab);
+      }
+      return;
+    }
     if (target.level === "talhao") {
       setInnerTab("registros");
     } else {
       setInnerTab("composicao");
     }
-  }, [target?.level, target?.id, target?.safraId]);
+  }, [target?.level, target?.id, target?.safraId, target?.initialTab]);
 
   const resolved = useMemo(() => {
     if (!target) return null;
@@ -275,6 +286,43 @@ export function CalculationAuditModal({
 
     const idlePlots = scopedPlots.filter((p) => p.ocioso || p.planos_count === 0);
 
+    // Lista detalhada de TODAS as janelas ociosas no recorte (ordenada da maior para a menor)
+    const janelasOciosas: Array<{
+      key: string;
+      row_id: string;
+      pivo_talhao_codigo: string;
+      talhao_fisico_codigo: string;
+      fazenda_nome: string;
+      safra_nome: string;
+      inicio: string;
+      fim: string;
+      dias: number;
+      tipo: string;
+      dias_janela: number;
+      pct_safra: number;
+    }> = [];
+    for (const p of scopedPlots) {
+      const gaps = p.periodos_ociosos || [];
+      for (let i = 0; i < gaps.length; i++) {
+        const g = gaps[i];
+        janelasOciosas.push({
+          key: `${p.row_id}-${i}-${g.inicio}`,
+          row_id: p.row_id,
+          pivo_talhao_codigo: p.pivo_talhao_codigo,
+          talhao_fisico_codigo: p.talhao_fisico_codigo,
+          fazenda_nome: p.fazenda_nome,
+          safra_nome: p.safra_nome,
+          inicio: g.inicio,
+          fim: g.fim,
+          dias: g.dias,
+          tipo: g.tipo,
+          dias_janela: p.dias_janela,
+          pct_safra: p.dias_janela > 0 ? Math.round((g.dias / p.dias_janela) * 1000) / 10 : 0,
+        });
+      }
+    }
+    janelasOciosas.sort((a, b) => b.dias - a.dias || a.fazenda_nome.localeCompare(b.fazenda_nome));
+
     return {
       title,
       subtitle,
@@ -287,11 +335,25 @@ export function CalculationAuditModal({
       registros,
       scopedExcluidos,
       idlePlots,
+      janelasOciosas,
       janelas,
       breadcrumbs,
       safraCtx,
     };
   }, [target, data]);
+
+  const filteredOciosas = useMemo(() => {
+    if (!resolved) return [];
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return resolved.janelasOciosas;
+    return resolved.janelasOciosas.filter((g) =>
+      [g.pivo_talhao_codigo, g.talhao_fisico_codigo, g.fazenda_nome, g.safra_nome, g.tipo]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [resolved, searchTerm]);
 
   const filteredRegistros = useMemo(() => {
     if (!resolved) return [];
@@ -397,23 +459,24 @@ export function CalculationAuditModal({
 
   const valProp = isPlot ? plot!.ciclo_proporcional : agg?.ciclo_proporcional ?? 0;
   const valColh = isPlot ? plot!.ciclo_colheita : agg?.ciclo_colheita ?? 0;
-  const areaCad = isPlot ? plot!.area_cadastrada_ha : agg?.area_cadastrada_ha ?? 0;
-  const haCicloProp = isPlot ? plot!.hectares_ciclo_proporcional : agg?.hectares_ciclo_proporcional ?? 0;
-  const haCicloColh = isPlot ? plot!.hectares_ciclo_colheita : agg?.hectares_ciclo_colheita ?? 0;
+  const somaCiclosProp = isPlot ? plot!.ciclo_proporcional : agg?.soma_ciclos_proporcional ?? 0;
+  const somaCiclosColh = isPlot ? plot!.ciclo_colheita : agg?.soma_ciclos_colheita ?? 0;
   const diasDispTotais = isPlot ? plot!.dias_janela : agg?.dias_disponiveis_totais ?? 0;
   const diasOcupTotais = isPlot ? plot!.dias_ocupados_unicos : agg?.dias_ocupados_totais ?? 0;
   const diasOciososTotais = isPlot ? plot!.dias_ociosos : agg?.dias_ociosos_totais ?? 0;
+  const mediaDiasOcup = isPlot ? plot!.dias_ocupados_unicos : agg?.media_dias_ocupados ?? 0;
+  const mediaDiasOciosos = isPlot ? plot!.dias_ociosos : agg?.media_dias_ociosos ?? 0;
+  const mediaDiasJanela = isPlot ? plot!.dias_janela : agg?.media_dias_janela ?? 0;
   const taxaOtimPct = isPlot ? plot!.taxa_otimizacao_pct : agg?.taxa_otimizacao_pct ?? 0;
   const taxaOciosPct = isPlot ? plot!.taxa_ociosidade_pct : agg?.taxa_ociosidade_pct ?? 0;
-  const taxaOcupAreaPct = isPlot ? plot!.taxa_ocupacao_pct : agg?.taxa_ocupacao_pct ?? 0;
+  const taxaOcupPct = isPlot ? plot!.taxa_ocupacao_pct : agg?.taxa_ocupacao_pct ?? 0;
   const totalTalhoesBase = isPlot ? 1 : agg?.total_talhoes ?? 0;
 
   const totalDiasJanelaRegs = filteredRegistros.reduce((acc, r) => acc + r.dias_na_janela, 0);
   const totalAreaPlanRegs = filteredRegistros.reduce((acc, r) => acc + r.area_planejada_ha, 0);
   const totalPropRegs = filteredRegistros.reduce((acc, r) => acc + r.ciclo_proporcional_exato, 0);
   const totalColhRegs = filteredRegistros.reduce((acc, r) => acc + r.ciclo_colheita_exato, 0);
-  const totalHaPropRegs = filteredRegistros.reduce((acc, r) => acc + r.hectares_ciclo_proporcional, 0);
-  const totalHaColhRegs = filteredRegistros.reduce((acc, r) => acc + r.hectares_ciclo_colheita, 0);
+  const totalDiasOciososTab = filteredOciosas.reduce((acc, g) => acc + g.dias, 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -548,7 +611,7 @@ export function CalculationAuditModal({
               {isPlot && plot ? (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ [ (Dias na Janela ÷ Ciclo Total Inclusivo) × (Área Plano ÷ Área Talhão) ]
+                    Σ (Dias na Janela ÷ Ciclo Total Inclusivo)
                   </p>
                   {plot.registros.length > 0 ? (
                     <p className="text-foreground/90 font-mono text-[11px] break-words">
@@ -569,25 +632,13 @@ export function CalculationAuditModal({
               ) : (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ(Ciclo_t × Área_t) ÷ Σ(Área Cadastrada_t)
+                    Σ(Ciclos dos Talhões) ÷ Qtd. de Talhões
                   </p>
                   <p className="text-foreground/90 font-mono text-[11px]">
-                    = <strong>{fmtNum(haCicloProp, 2)} ha-ciclo</strong> ÷{" "}
-                    <strong>{fmtNum(areaCad, 2)} ha</strong> ={" "}
-                    <strong className="text-primary">{fmtNum(valProp, 2)} ciclos</strong>
+                    = <strong>{fmtNum(somaCiclosProp, 2)} ciclos</strong> ÷{" "}
+                    <strong>{totalTalhoesBase} talhão(ões)</strong> ={" "}
+                    <strong className="text-primary">{fmtNum(valProp, 2)} ciclos/talhão</strong>
                   </p>
-                  {agg && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Média simples entre {agg.total_talhoes} talhão(ões):{" "}
-                      <strong className="text-foreground">
-                        {fmtNum(agg.ciclo_proporcional_medio_simples, 2)}
-                      </strong>{" "}
-                      · Ocupação média:{" "}
-                      <strong className="text-foreground">
-                        {fmtNum(agg.taxa_ocupacao_pct, 1)}%
-                      </strong>
-                    </p>
-                  )}
                 </div>
               )}
             </div>
@@ -614,7 +665,7 @@ export function CalculationAuditModal({
               {isPlot && plot ? (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ [ (1,00 se Colheita ∈ Janela, senão 0,00) × (Área Plano ÷ Área Talhão) ]
+                    Σ (1,00 se Data Colheita ∈ Janela da Safra, senão 0,00)
                   </p>
                   {plot.registros.length > 0 ? (
                     <p className="text-foreground/90 font-mono text-[11px] break-words">
@@ -635,82 +686,67 @@ export function CalculationAuditModal({
               ) : (
                 <div className="space-y-1 text-[11px] text-muted-foreground">
                   <p className="font-mono text-[11px] bg-background/80 border border-border/70 rounded px-2.5 py-1.5 text-foreground">
-                    Σ(Ciclo Colheita_t × Área_t) ÷ Σ(Área Cadastrada_t)
+                    Σ(Colheitas dos Talhões) ÷ Qtd. de Talhões
                   </p>
                   <p className="text-foreground/90 font-mono text-[11px]">
-                    = <strong>{fmtNum(haCicloColh, 2)} ha-ciclo</strong> ÷{" "}
-                    <strong>{fmtNum(areaCad, 2)} ha</strong> ={" "}
+                    = <strong>{fmtNum(somaCiclosColh, 2)} colheitas</strong> ÷{" "}
+                    <strong>{totalTalhoesBase} talhão(ões)</strong> ={" "}
                     <strong className="text-emerald-600 dark:text-emerald-400">
-                      {fmtNum(valColh, 2)} ciclos
+                      {fmtNum(valColh, 2)} colheitas/talhão
                     </strong>
                   </p>
-                  {agg && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Média simples entre {agg.total_talhoes} talhão(ões):{" "}
-                      <strong className="text-foreground">
-                        {fmtNum(agg.ciclo_colheita_medio_simples, 2)}
-                      </strong>{" "}
-                      · ≥ 2 ciclos:{" "}
-                      <strong className="text-foreground">
-                        {agg.talhoes_2_plus_colheita} ({fmtNum(agg.talhoes_2_plus_colheita_pct, 1)}%)
-                      </strong>
-                    </p>
-                  )}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Bloco 1B: Ocupação & Taxa de Otimização (Talhão-Dias × Ponderada por Área) */}
+          {/* Bloco 1B: Ocupação Temporal Média + Taxa de Otimização & Ociosidade */}
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Clock className="size-3.5 text-sky-600 dark:text-sky-400" />
-                Taxa de Otimização (Talhão-Dias) × Ocupação Ponderada por Área
+                Ocupação Temporal & Taxa de Otimização (Ociosidade)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant="outline" className="font-mono text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30">
                   Otimização: {fmtNum(taxaOtimPct, 1)}%
                 </Badge>
-                <Badge variant="outline" className="font-mono text-xs font-semibold bg-background text-foreground border-border">
-                  Pond. Área: {fmtNum(taxaOcupAreaPct, 1)}%
+                <Badge variant="outline" className="font-mono text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30">
+                  Ociosidade: {fmtNum(taxaOciosPct, 1)}%
                 </Badge>
               </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 text-[11px]">
               <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
                 <div className="font-semibold text-foreground">
-                  1. Taxa de Otimização & Ociosidade (Talhão-Dias)
+                  1. Ocupação Temporal na Safra (Média em Dias)
+                </div>
+                <p className="font-mono text-[11px] text-foreground">
+                  Média de <strong>{fmtNum(mediaDiasOcup, 1)}d</strong> ocupados de{" "}
+                  <strong>{fmtNum(mediaDiasJanela, 0)}d</strong> da safra ={" "}
+                  <strong className="text-primary">{fmtNum(taxaOcupPct, 1)}%</strong>
+                </p>
+                <p className="text-[10px] text-muted-foreground">
+                  Média de dias ociosos por talhão:{" "}
+                  <strong className="text-foreground">{fmtNum(mediaDiasOciosos, 1)}d</strong>
+                </p>
+              </div>
+              <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
+                <div className="font-semibold text-foreground">
+                  2. Taxa de Otimização (Dias da Safra × Talhões vs. Dias Ociosos)
                 </div>
                 <p className="font-mono text-[10px] text-muted-foreground">
-                  Dias Disponíveis = Σ(Dias da Safra × Talhões) ={" "}
-                  <strong className="text-foreground">{diasDispTotais.toLocaleString("pt-BR")}</strong> talhão-dias
-                  {totalTalhoesBase > 0 && (
-                    <span> ({totalTalhoesBase} talhão(ões))</span>
-                  )}
+                  Dias Safra × Talhões = {fmtNum(mediaDiasJanela, 0)}d × {totalTalhoesBase} ={" "}
+                  <strong className="text-foreground">{diasDispTotais.toLocaleString("pt-BR")}</strong> ·
+                  Dias Ociosos Totais ={" "}
+                  <strong className="text-amber-600 dark:text-amber-400">{diasOciososTotais.toLocaleString("pt-BR")}</strong>
                 </p>
                 <p className="font-mono text-[11px] text-foreground">
                   Ociosidade = {diasOciososTotais.toLocaleString("pt-BR")} ÷ {diasDispTotais.toLocaleString("pt-BR")} ={" "}
                   <strong className="text-amber-600 dark:text-amber-400">{fmtNum(taxaOciosPct, 1)}%</strong>
                   {" · "}
-                  Otimização = ({diasDispTotais.toLocaleString("pt-BR")} − {diasOciososTotais.toLocaleString("pt-BR")}) ÷{" "}
-                  {diasDispTotais.toLocaleString("pt-BR")} ={" "}
+                  Otimização ={" "}
                   <strong className="text-sky-600 dark:text-sky-400">{fmtNum(taxaOtimPct, 1)}%</strong>
-                </p>
-              </div>
-              <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
-                <div className="font-semibold text-foreground">
-                  2. Ocupação Temporal Ponderada por Área (ha)
-                </div>
-                <p className="font-mono text-[10px] text-muted-foreground">
-                  Σ(Ocupação_t × Área_t) ÷ Σ(Área Cadastrada_t)
-                </p>
-                <p className="font-mono text-[11px] text-foreground">
-                  Ocupação ponderada sobre {fmtNum(areaCad, 2)} ha ={" "}
-                  <strong className="text-primary">{fmtNum(taxaOcupAreaPct, 1)}%</strong>
-                  {" · "}
-                  Dias ocupados totais:{" "}
-                  <strong>{diasOcupTotais.toLocaleString("pt-BR")}d</strong>
                 </p>
               </div>
             </div>
@@ -781,7 +817,25 @@ export function CalculationAuditModal({
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                Registros Usados no Cálculo ({resolved.registros.length})
+                Registros Usados ({resolved.registros.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setInnerTab("ociosidade")}
+                className={cn(
+                  "px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
+                  innerTab === "ociosidade"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Janelas Ociosas
+                <Badge
+                  variant="outline"
+                  className="text-[10px] py-0 px-1.5 font-mono bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                >
+                  {resolved.janelasOciosas.length}
+                </Badge>
               </button>
               <button
                 type="button"
@@ -793,23 +847,27 @@ export function CalculationAuditModal({
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                Fora do Cálculo / Ociosos
+                Fora do Cálculo
                 <Badge
                   variant="outline"
                   className="text-[10px] py-0 px-1.5 font-mono"
                 >
-                  {resolved.scopedExcluidos.length + resolved.idlePlots.length}
+                  {resolved.scopedExcluidos.length}
                 </Badge>
               </button>
             </div>
 
-            {innerTab === "registros" && (
+            {(innerTab === "registros" || innerTab === "ociosidade") && (
               <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Filtrar talhão, cultura, ciclo..."
+                  placeholder={
+                    innerTab === "ociosidade"
+                      ? "Filtrar talhão, fazenda, motivo..."
+                      : "Filtrar talhão, cultura, ciclo..."
+                  }
                   className="h-8 pl-8 text-xs"
                 />
               </div>
@@ -831,10 +889,10 @@ export function CalculationAuditModal({
                             ? "Talhão Físico"
                             : "Talhão Lógico"}
                     </th>
-                    <th className="px-3 py-2.5 text-right">Área Cad. (ha)</th>
-                    <th className="px-3 py-2.5 text-right">Peso Base</th>
+                    <th className="px-3 py-2.5 text-right">Talhões</th>
+                    <th className="px-3 py-2.5 text-right">Dias Ocup. / Ociosos</th>
                     <th className="px-3 py-2.5 text-right">Otimiz. / Ocios.</th>
-                    <th className="px-3 py-2.5 text-right">ha-ciclo (Prop.)</th>
+                    <th className="px-3 py-2.5 text-right">Maior Ociosidade</th>
                     <th className="px-3 py-2.5 text-right">Ciclo Prop.</th>
                     <th className="px-3 py-2.5 text-right">Ciclo Colheita</th>
                     <th className="px-3 py-2.5 text-right">Detalhar</th>
@@ -843,7 +901,6 @@ export function CalculationAuditModal({
                 <tbody className="divide-y divide-border">
                   {resolved.childLevel === "talhao"
                     ? resolved.childPlots.map((p) => {
-                        const peso = areaCad > 0 ? (p.area_cadastrada_ha / areaCad) * 100 : 0;
                         return (
                           <tr key={p.row_id} className="hover:bg-muted/30">
                             <td className="px-3 py-2">
@@ -860,15 +917,35 @@ export function CalculationAuditModal({
                                 {p.safra_nome} · {p.planos_count} reg.
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono">{fmtNum(p.area_cadastrada_ha, 2)}</td>
-                            <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmtNum(peso, 1)}%</td>
+                            <td className="px-3 py-2 text-right font-mono">1</td>
                             <td className="px-3 py-2 text-right font-mono">
-                              <div>{fmtNum(p.taxa_otimizacao_pct, 1)}%</div>
-                              <div className="text-[9px] text-muted-foreground">
-                                {p.dias_ocupados_unicos}d ocup. · {p.dias_ociosos}d ocios.
+                              <div>{p.dias_ocupados_unicos}d ocup.</div>
+                              <div className="text-[9px] text-amber-600 dark:text-amber-400">
+                                {p.dias_ociosos}d ociosos
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono">{fmtNum(p.hectares_ciclo_proporcional, 2)}</td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              <div>{fmtNum(p.taxa_otimizacao_pct, 1)}% otim.</div>
+                              <div className="text-[9px] text-muted-foreground">
+                                {fmtNum(p.taxa_ociosidade_pct, 1)}% ocios.
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              {p.maior_periodo_ocioso_dias ? (
+                                <div>
+                                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                    {p.maior_periodo_ocioso_dias}d
+                                  </span>
+                                  {p.maior_periodo_ocioso_inicio && (
+                                    <div className="text-[9px] text-muted-foreground">
+                                      {fmtDateBR(p.maior_periodo_ocioso_inicio)} → {fmtDateBR(p.maior_periodo_ocioso_fim)}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400">0d</span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-right font-mono font-bold text-primary">
                               {fmtNum(p.ciclo_proporcional, 2)}
                             </td>
@@ -897,7 +974,6 @@ export function CalculationAuditModal({
                         );
                       })
                     : resolved.childAggregates.map((row) => {
-                        const peso = areaCad > 0 ? (row.area_cadastrada_ha / areaCad) * 100 : 0;
                         const rowId =
                           resolved.childLevel === "empresa"
                             ? row.empresa_id || row.id
@@ -909,18 +985,38 @@ export function CalculationAuditModal({
                             <td className="px-3 py-2">
                               <div className="font-semibold text-foreground">{row.nome}</div>
                               <div className="text-[10px] text-muted-foreground">
-                                {row.talhoes_com_cultivo}/{row.total_talhoes} talhões ativos · {row.total_planos} planos
+                                {row.talhoes_com_cultivo}/{row.total_talhoes} ativos · {row.total_planos} planos
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono">{fmtNum(row.area_cadastrada_ha, 2)}</td>
-                            <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmtNum(peso, 1)}%</td>
+                            <td className="px-3 py-2 text-right font-mono">{row.total_talhoes}</td>
                             <td className="px-3 py-2 text-right font-mono">
-                              <div>{fmtNum(row.taxa_otimizacao_pct, 1)}%</div>
-                              <div className="text-[9px] text-muted-foreground">
-                                Pond: {fmtNum(row.taxa_ocupacao_pct, 1)}% · {row.dias_ociosos_totais}d oc.
+                              <div>{row.dias_ocupados_totais.toLocaleString("pt-BR")}d ocup.</div>
+                              <div className="text-[9px] text-amber-600 dark:text-amber-400">
+                                {row.dias_ociosos_totais.toLocaleString("pt-BR")}d ociosos
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono">{fmtNum(row.hectares_ciclo_proporcional, 2)}</td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              <div>{fmtNum(row.taxa_otimizacao_pct, 1)}% otim.</div>
+                              <div className="text-[9px] text-muted-foreground">
+                                {fmtNum(row.taxa_ociosidade_pct, 1)}% ocios.
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              {(row.maior_ocioso_dias ?? 0) > 0 ? (
+                                <div>
+                                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                    {row.maior_ocioso_dias}d
+                                  </span>
+                                  {row.maior_ocioso_talhao && (
+                                    <div className="text-[9px] text-muted-foreground">
+                                      Talhão {row.maior_ocioso_talhao}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400">0d</span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-right font-mono font-bold text-primary">
                               {fmtNum(row.ciclo_proporcional, 2)}
                             </td>
@@ -951,16 +1047,23 @@ export function CalculationAuditModal({
                 </tbody>
                 <tfoot className="bg-muted/50 border-t-2 border-border font-semibold text-xs">
                   <tr>
-                    <td className="px-3 py-2.5">TOTAL PONDERADO</td>
-                    <td className="px-3 py-2.5 text-right font-mono">{fmtNum(areaCad, 2)}</td>
-                    <td className="px-3 py-2.5 text-right font-mono">100,0%</td>
+                    <td className="px-3 py-2.5">MÉDIA / CONSOLIDADO</td>
+                    <td className="px-3 py-2.5 text-right font-mono">{totalTalhoesBase}</td>
                     <td className="px-3 py-2.5 text-right font-mono">
-                      <div>{fmtNum(taxaOtimPct, 1)}%</div>
-                      <div className="text-[9px] font-normal text-muted-foreground">
-                        Pond: {fmtNum(taxaOcupAreaPct, 1)}%
+                      <div>{diasOcupTotais.toLocaleString("pt-BR")}d ocup.</div>
+                      <div className="text-[9px] font-normal text-amber-600 dark:text-amber-400">
+                        {diasOciososTotais.toLocaleString("pt-BR")}d ociosos
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono">{fmtNum(haCicloProp, 2)}</td>
+                    <td className="px-3 py-2.5 text-right font-mono">
+                      <div>{fmtNum(taxaOtimPct, 1)}% otim.</div>
+                      <div className="text-[9px] font-normal text-muted-foreground">
+                        {fmtNum(taxaOciosPct, 1)}% ocios.
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono">
+                      {agg?.maior_periodo_ocioso_dias ? `${agg.maior_periodo_ocioso_dias}d máx.` : "0d"}
+                    </td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold text-primary">
                       {fmtNum(valProp, 2)}
                     </td>
@@ -991,7 +1094,7 @@ export function CalculationAuditModal({
                       <th className="px-3 py-2.5">Plantio → Colheita</th>
                       <th className="px-3 py-2.5 text-right">Ciclo Total</th>
                       <th className="px-3 py-2.5 text-right">Dias Janela</th>
-                      <th className="px-3 py-2.5 text-right">Área (Plan. / Talh.)</th>
+                      <th className="px-3 py-2.5 text-right">Área (ha)</th>
                       <th className="px-3 py-2.5 text-right">Ciclo Prop.</th>
                       <th className="px-3 py-2.5 text-right">Ciclo Colh.</th>
                     </tr>
@@ -1064,27 +1167,23 @@ export function CalculationAuditModal({
                         </td>
                         <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
                           <div className={cn(r.alerta_area_excedida && "text-red-600 dark:text-red-400 font-semibold")}>
-                            {fmtNum(r.area_planejada_ha, 2)} / {fmtNum(r.area_talhao_ha, 2)}
-                          </div>
-                          <div className="text-[9px] text-muted-foreground">
-                            Fator: {fmtNum(r.fator_area, 2)}×
+                            {fmtNum(r.area_planejada_ha, 2)} ha
                           </div>
                         </td>
                         <td
                           className="px-3 py-2 text-right font-mono font-bold text-primary whitespace-nowrap"
-                          title={`(${r.dias_na_janela} ÷ ${r.ciclo_total_inclusivo}) × ${fmtNum(r.fator_area, 4)} = ${fmtNum(r.ciclo_proporcional_exato, 4)}`}
+                          title={`${r.dias_na_janela} ÷ ${r.ciclo_total_inclusivo} = ${fmtNum(r.ciclo_proporcional_exato, 4)}`}
                         >
                           <div>{fmtNum(r.ciclo_proporcional, 2)}</div>
                           <div className="text-[9px] font-normal text-muted-foreground">
                             {r.dias_na_janela}/{r.ciclo_total_inclusivo}
-                            {Math.abs(r.fator_area - 1) > 0.005 ? `×${fmtNum(r.fator_area, 2)}` : ""}
                           </div>
                         </td>
                         <td
                           className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap"
                           title={
                             r.colheita_na_janela
-                              ? `Colheita dentro da janela: 1,00 × ${fmtNum(r.fator_area, 4)}`
+                              ? "Colheita dentro da janela: 1,00"
                               : "Colheita fora da janela: 0,00"
                           }
                         >
@@ -1100,9 +1199,9 @@ export function CalculationAuditModal({
                     <tr>
                       <td colSpan={5} className="px-3 py-2.5">
                         TOTAL DOS {filteredRegistros.length} REGISTRO(S) LISTADOS
-                        {!isPlot && areaCad > 0 && (
+                        {!isPlot && totalTalhoesBase > 0 && (
                           <span className="ml-2 font-normal text-muted-foreground">
-                            (ha-ciclo Prop.: {fmtNum(totalHaPropRegs, 2)} · Colh.: {fmtNum(totalHaColhRegs, 2)})
+                            (Soma: {fmtNum(somaCiclosProp, 2)} Prop. · {fmtNum(somaCiclosColh, 2)} Colh. ÷ {totalTalhoesBase} talhões)
                           </span>
                         )}
                       </td>
@@ -1114,6 +1213,107 @@ export function CalculationAuditModal({
                       <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
                         {isPlot ? fmtNum(totalColhRegs, 2) : fmtNum(valColh, 2)}
                       </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
+            </div>
+          )}
+
+          {/* Conteúdo da Aba 3: Janelas Ociosas (Ranking das maiores ociosidades) */}
+          {innerTab === "ociosidade" && (
+            <div className="rounded-xl border border-border overflow-x-auto">
+              {filteredOciosas.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
+                  <CheckCircle2 className="size-6 text-emerald-500" />
+                  <span>Nenhuma janela ociosa encontrada neste recorte (100% ocupado).</span>
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50 border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2.5">Talhão / Fazenda</th>
+                      <th className="px-3 py-2.5">Safra</th>
+                      <th className="px-3 py-2.5">Período Ocioso (Início → Fim)</th>
+                      <th className="px-3 py-2.5">Classificação</th>
+                      <th className="px-3 py-2.5 text-right">Dias Ociosos</th>
+                      <th className="px-3 py-2.5 text-right">% da Safra</th>
+                      {!isPlot && <th className="px-3 py-2.5 text-right">Talhão</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredOciosas.map((g) => (
+                      <tr key={g.key} className="hover:bg-muted/30">
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-foreground">
+                            {g.pivo_talhao_codigo}
+                            {g.talhao_fisico_codigo && g.talhao_fisico_codigo !== g.pivo_talhao_codigo && (
+                              <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                                ({g.talhao_fisico_codigo})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground">{g.fazenda_nome}</div>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">{g.safra_nome}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
+                          {fmtDateBR(g.inicio)} → {fmtDateBR(g.fim)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px] py-0 px-1.5 font-medium",
+                              g.tipo === "Sem plantio na safra"
+                                ? "bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30"
+                                : "bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/30"
+                            )}
+                          >
+                            {g.tipo}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
+                          {g.dias}d
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-muted-foreground">
+                          {fmtNum(g.pct_safra, 1)}%
+                        </td>
+                        {!isPlot && (
+                          <td className="px-3 py-2 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs gap-1 text-primary"
+                              onClick={() =>
+                                onNavigateTarget({
+                                  level: "talhao",
+                                  id: g.row_id,
+                                  safraId: resolved.safraCtx,
+                                  initialTab: "ociosidade",
+                                })
+                              }
+                            >
+                              Ver
+                              <ArrowRight className="size-3" />
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-muted/50 border-t-2 border-border font-semibold text-xs">
+                    <tr>
+                      <td colSpan={4} className="px-3 py-2.5">
+                        TOTAL DE {filteredOciosas.length} JANELA(S) OCIOSA(S)
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
+                        {totalDiasOciososTab.toLocaleString("pt-BR")}d
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono">
+                        {fmtNum(taxaOciosPct, 1)}%
+                      </td>
+                      {!isPlot && <td className="px-3 py-2.5" />}
                     </tr>
                   </tfoot>
                 </table>
