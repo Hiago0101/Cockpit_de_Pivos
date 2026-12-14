@@ -38,7 +38,7 @@ import {
   Sprout,
 } from "lucide-react";
 
-export type AuditLevel = "consolidado" | "empresa" | "fazenda" | "talhao";
+export type AuditLevel = "consolidado" | "empresa" | "fazenda" | "talhao_fisico" | "talhao";
 
 export interface AuditTarget {
   level: AuditLevel;
@@ -117,6 +117,9 @@ export function CalculationAuditModal({
     const sourceFazendas: FieldCycleAggregateRow[] = snapshot
       ? snapshot.por_fazenda
       : data.por_fazenda;
+    const sourceFisicos: FieldCycleAggregateRow[] = snapshot
+      ? snapshot.por_talhao_fisico || []
+      : data.por_talhao_fisico || [];
     const sourceTalhoes: FieldCyclePlotRow[] = snapshot
       ? snapshot.por_talhao
       : data.por_talhao;
@@ -177,10 +180,10 @@ export function CalculationAuditModal({
         sourceFazendas.find((f) => f.fazenda_id === target.id || f.id === target.id) || null;
       const fId = aggregate?.fazenda_id || target.id;
       title = aggregate?.fazenda_nome || aggregate?.nome || "Fazenda";
-      subtitle = `${aggregate?.empresa_nome || ""} · ${aggregate?.total_talhoes ?? 0} talhão(ões)`;
-      childLevel = "talhao";
-      childPlots = sourceTalhoes.filter((t) => t.fazenda_id === fId);
-      scopedPlots = childPlots;
+      subtitle = `${aggregate?.empresa_nome || ""} · ${aggregate?.talhoes_fisicos_count ?? 0} talhão(ões) físico(s) · ${aggregate?.total_talhoes ?? 0} lógico(s)`;
+      childLevel = "talhao_fisico";
+      childAggregates = sourceFisicos.filter((tf) => tf.fazenda_id === fId);
+      scopedPlots = sourceTalhoes.filter((t) => t.fazenda_id === fId);
       scopedExcluidos = sourceExcluidos.filter((ex) => ex.fazenda_id === fId);
       breadcrumbs = [
         { label: "Consolidado", target: { level: "consolidado", id: "CONSOLIDADO", safraId: safraCtx } },
@@ -193,6 +196,41 @@ export function CalculationAuditModal({
             ]
           : []),
         { label: title, target: { level: "fazenda", id: fId, safraId: safraCtx } },
+      ];
+    } else if (target.level === "talhao_fisico") {
+      aggregate =
+        sourceFisicos.find((tf) => tf.talhao_fisico_id === target.id || tf.id === target.id) || null;
+      const tfId = aggregate?.talhao_fisico_id || target.id;
+      title = aggregate?.talhao_fisico_codigo || aggregate?.nome || "Talhão Físico";
+      subtitle = `${aggregate?.fazenda_nome || ""} · ${aggregate?.total_talhoes ?? 0} talhão(ões) lógico(s)`;
+      childLevel = "talhao";
+      childPlots = sourceTalhoes.filter((t) => t.talhao_fisico_id === tfId);
+      scopedPlots = childPlots;
+      const codSet = new Set(childPlots.map((p) => p.pivo_talhao_codigo));
+      scopedExcluidos = sourceExcluidos.filter(
+        (ex) =>
+          ex.fazenda_id === (aggregate?.fazenda_id || "") &&
+          (codSet.has(ex.pivo_talhao_codigo) || ex.pivo_talhao_codigo === title)
+      );
+      breadcrumbs = [
+        { label: "Consolidado", target: { level: "consolidado", id: "CONSOLIDADO", safraId: safraCtx } },
+        ...(aggregate?.empresa_id && sourceEmpresas.length > 1
+          ? [
+              {
+                label: aggregate.empresa_nome || "Empresa",
+                target: { level: "empresa" as AuditLevel, id: aggregate.empresa_id, safraId: safraCtx },
+              },
+            ]
+          : []),
+        ...(aggregate?.fazenda_id
+          ? [
+              {
+                label: aggregate.fazenda_nome || "Fazenda",
+                target: { level: "fazenda" as AuditLevel, id: aggregate.fazenda_id, safraId: safraCtx },
+              },
+            ]
+          : []),
+        { label: title, target: { level: "talhao_fisico", id: tfId, safraId: safraCtx } },
       ];
     } else {
       plotRow =
@@ -212,6 +250,14 @@ export function CalculationAuditModal({
             label: plotRow.fazenda_nome,
             target: { level: "fazenda", id: plotRow.fazenda_id, safraId: safraCtx },
           },
+          ...(plotRow.talhao_fisico_id
+            ? [
+                {
+                  label: plotRow.talhao_fisico_codigo || "Talhão Físico",
+                  target: { level: "talhao_fisico" as AuditLevel, id: plotRow.talhao_fisico_id, safraId: safraCtx },
+                },
+              ]
+            : []),
           { label: plotRow.pivo_talhao_codigo, target: { level: "talhao", id: plotRow.row_id, safraId: safraCtx } },
         ];
       }
@@ -441,7 +487,7 @@ export function CalculationAuditModal({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <DialogTitle className="text-base font-bold flex items-center gap-2">
-                {target.level === "talhao" ? (
+                {target.level === "talhao" || target.level === "talhao_fisico" ? (
                   <Layers className="size-4 text-primary" />
                 ) : target.level === "fazenda" ? (
                   <MapPin className="size-4 text-primary" />
@@ -653,7 +699,9 @@ export function CalculationAuditModal({
                     ? "Empresa"
                     : resolved.childLevel === "fazenda"
                       ? "Fazenda"
-                      : "Talhão"}{" "}
+                      : resolved.childLevel === "talhao_fisico"
+                        ? "Talhão Físico"
+                        : "Talhão Lógico"}{" "}
                   (
                   {resolved.childLevel === "talhao"
                     ? resolved.childPlots.length
@@ -717,7 +765,9 @@ export function CalculationAuditModal({
                         ? "Empresa"
                         : resolved.childLevel === "fazenda"
                           ? "Fazenda"
-                          : "Talhão"}
+                          : resolved.childLevel === "talhao_fisico"
+                            ? "Talhão Físico"
+                            : "Talhão Lógico"}
                     </th>
                     <th className="px-3 py-2.5 text-right">Área Cad. (ha)</th>
                     <th className="px-3 py-2.5 text-right">Peso Base</th>
@@ -786,7 +836,9 @@ export function CalculationAuditModal({
                         const rowId =
                           resolved.childLevel === "empresa"
                             ? row.empresa_id || row.id
-                            : row.fazenda_id || row.id;
+                            : resolved.childLevel === "fazenda"
+                              ? row.fazenda_id || row.id
+                              : row.talhao_fisico_id || row.id;
                         return (
                           <tr key={rowId} className="hover:bg-muted/30">
                             <td className="px-3 py-2">

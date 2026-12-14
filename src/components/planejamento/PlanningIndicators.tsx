@@ -239,6 +239,8 @@ export function PlanningIndicators() {
   const [fieldEfficiency, setFieldEfficiency] = useState<FieldEfficiencyResponse | null>(null);
   const [loadingFieldEfficiency, setLoadingFieldEfficiency] = useState(false);
   const [incluirSemPlanejamento, setIncluirSemPlanejamento] = useState<boolean>(true);
+  // Default na Eficiência dos Talhões: apenas realizados (Plantado e Colhido); Rascunho e Planejado desmarcados por padrão
+  const [fieldEffStatuses, setFieldEffStatuses] = useState<string[]>(["FINALIZADO", "COLHIDO"]);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [crops, setCrops] = useState<Crop[]>([]);
@@ -373,7 +375,7 @@ export function PlanningIndicators() {
         fazenda: selectedFarms.length > 0 ? selectedFarms.join(",") : undefined,
         cultura: selectedCrops.length > 0 ? selectedCrops.join(",") : undefined,
         parceiro: selectedPartners.length > 0 ? selectedPartners.join(",") : undefined,
-        status: selectedStatuses.length > 0 ? selectedStatuses.join(",") : undefined,
+        status: fieldEffStatuses.length > 0 ? fieldEffStatuses.join(",") : "NONE",
         irrigacao: selectedIrrigations.length > 0 ? selectedIrrigations.join(",") : undefined,
         data_inicio: startDate || undefined,
         data_fim: endDate || undefined,
@@ -390,7 +392,7 @@ export function PlanningIndicators() {
     selectedFarms,
     selectedCrops,
     selectedPartners,
-    selectedStatuses,
+    fieldEffStatuses,
     selectedIrrigations,
     startDate,
     endDate,
@@ -705,6 +707,8 @@ export function PlanningIndicators() {
           loading={loadingFieldEfficiency}
           incluirSemPlanejamento={incluirSemPlanejamento}
           onIncluirSemPlanejamentoChange={setIncluirSemPlanejamento}
+          selectedStatuses={fieldEffStatuses}
+          onSelectedStatusesChange={setFieldEffStatuses}
         />
       ) : (
         <>

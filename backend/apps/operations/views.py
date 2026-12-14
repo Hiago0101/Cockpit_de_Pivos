@@ -1227,16 +1227,18 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 if self._resolve_plano_irrigacao(p)[2] in requested_irrig
             ]
 
-        if requested_statuses:
-            if "CANCELADO" in requested_statuses:
-                planos_ativos = [p for p in planos_todos if p.status in requested_statuses]
-                planos_cancelados = []
-            else:
-                planos_ativos = [p for p in planos_todos if p.status in requested_statuses]
-                planos_cancelados = [p for p in planos_todos if p.status == "CANCELADO"]
+        if status_param == "NONE":
+            planos_ativos = []
+            planos_cancelados = list(planos_todos)
+        elif requested_statuses:
+            status_set = set(requested_statuses)
+            planos_ativos = [p for p in planos_todos if p.status in status_set]
+            planos_cancelados = [p for p in planos_todos if p.status not in status_set]
         else:
-            planos_ativos = [p for p in planos_todos if p.status != "CANCELADO"]
-            planos_cancelados = [p for p in planos_todos if p.status == "CANCELADO"]
+            # Default no servidor (caso o cliente não envie `status`): apenas Plantado e Colhido
+            default_statuses = {"FINALIZADO", "COLHIDO"}
+            planos_ativos = [p for p in planos_todos if p.status in default_statuses]
+            planos_cancelados = [p for p in planos_todos if p.status not in default_statuses]
 
         # Filtra talhões base por irrigação (quando o filtro está ativo)
         talhoes_base = list(talhoes_qs)

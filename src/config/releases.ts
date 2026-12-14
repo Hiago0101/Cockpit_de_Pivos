@@ -28,7 +28,7 @@ export const APP_RELEASES: ReleaseEntry[] = [
         modulo: "Indicadores",
         titulo: "Eficiência dos Talhões: Ciclo dos Talhões, Evolução entre Safras e Memória de Cálculo",
         descricao:
-          "Criada a nova aba 'Eficiência dos Talhões' nos Indicadores inaugurando o indicador 'Ciclo dos Talhões' nos níveis Empresa, Fazenda e Talhão, com cálculo pela janela da safra (Proporcional aos dias na janela e Por data de colheita), visão de Evolução entre Safras com variação safra a safra e Memória de Cálculo Auditável exibindo fórmulas com valores reais, drill-down, todos os registros utilizados/excluídos e exportação CSV.",
+          "Criada a nova aba 'Eficiência dos Talhões' nos Indicadores inaugurando o indicador 'Ciclo dos Talhões' nos 4 níveis hierárquicos (Empresa → Fazenda → Talhão Físico → Talhão Lógico), com filtro de status (Rascunho e Planejado desmarcados por padrão), cálculo pela janela da safra (Proporcional aos dias na janela e Por data de colheita), visão de Evolução entre Safras e Memória de Cálculo Auditável com fórmulas preenchidas, drill-down, registros utilizados/excluídos e exportação CSV.",
       },
       {
         categoria: "melhoria",

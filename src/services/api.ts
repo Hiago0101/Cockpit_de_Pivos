@@ -746,8 +746,13 @@ export interface FieldCycleAggregateRow {
   fazenda_nome?: string;
   empresa_id?: string;
   empresa_nome?: string;
+  talhao_fisico_id?: string;
+  talhao_fisico_codigo?: string;
+  condicao_irrigacao?: string;
+  tipo_irrigacao?: string;
   fazendas_count?: number;
   empresas_count?: number;
+  talhoes_fisicos_count?: number;
   total_talhoes: number;
   talhoes_com_cultivo: number;
   talhoes_sem_cultivo: number;
@@ -785,6 +790,7 @@ export interface FieldCyclePlanRecord {
   empresa_id: string;
   empresa_nome: string;
   pivo_talhao_codigo: string;
+  talhao_fisico_id: string;
   talhao_fisico_codigo: string;
   ciclo_agricola: string;
   ciclo_agricola_cor: string;
@@ -829,6 +835,7 @@ export interface FieldCyclePlotRow {
   dias_janela: number;
   pivo_talhao_id: string | null;
   pivo_talhao_codigo: string;
+  talhao_fisico_id: string;
   talhao_fisico_codigo: string;
   fazenda_id: string;
   fazenda_nome: string;
@@ -933,10 +940,27 @@ export interface FieldCycleEvolutionFarmRow {
   por_safra: Record<string, FieldCycleEvolutionCell>;
 }
 
+export interface FieldCycleEvolutionPhysicalPlotRow {
+  talhao_fisico_id: string;
+  talhao_fisico_codigo: string;
+  fazenda_id: string;
+  fazenda_nome: string;
+  empresa_id: string;
+  empresa_nome: string;
+  condicao_irrigacao?: string;
+  tipo_irrigacao?: string;
+  media_proporcional: number;
+  media_colheita: number;
+  delta_proporcional: number | null;
+  delta_colheita: number | null;
+  por_safra: Record<string, FieldCycleEvolutionCell>;
+}
+
 export interface FieldCycleEvolutionPlotRow {
   talhao_key: string;
   pivo_talhao_id: string | null;
   pivo_talhao_codigo: string;
+  talhao_fisico_id: string;
   talhao_fisico_codigo: string;
   fazenda_id: string;
   fazenda_nome: string;
@@ -956,6 +980,7 @@ export interface FieldCycleSeasonSnapshot {
   consolidado: FieldCycleAggregateRow;
   empresas: FieldCycleAggregateRow[];
   por_fazenda: FieldCycleAggregateRow[];
+  por_talhao_fisico: FieldCycleAggregateRow[];
   por_talhao: FieldCyclePlotRow[];
   registros_excluidos: FieldCycleExcludedRecord[];
 }
@@ -977,6 +1002,7 @@ export interface FieldEfficiencyResponse {
     empresas: FieldCycleAggregateRow[];
   };
   por_fazenda: FieldCycleAggregateRow[];
+  por_talhao_fisico: FieldCycleAggregateRow[];
   por_talhao: FieldCyclePlotRow[];
   registros_excluidos: FieldCycleExcludedRecord[];
   evolucao_safras: {
@@ -984,6 +1010,7 @@ export interface FieldEfficiencyResponse {
     consolidado: FieldCycleEvolutionPoint[];
     empresas: FieldCycleEvolutionCompanyRow[];
     por_fazenda: FieldCycleEvolutionFarmRow[];
+    por_talhao_fisico: FieldCycleEvolutionPhysicalPlotRow[];
     por_talhao: FieldCycleEvolutionPlotRow[];
     detalhes_por_safra: Record<string, FieldCycleSeasonSnapshot>;
   };

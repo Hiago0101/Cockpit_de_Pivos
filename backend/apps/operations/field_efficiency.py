@@ -389,10 +389,15 @@ def _calcular_janela_unica(
             or codigo_fallback
             or "—"
         )
+        tf_obj = (
+            getattr(pivo_talhao, "pivo_fisico", None)
+            if pivo_talhao is not None
+            else None
+        ) or talhao_fisico
+        tf_id = f"TF:{tf_obj.id}" if tf_obj is not None else f"INDIV:{key}"
         tf_codigo = (
-            getattr(getattr(pivo_talhao, "pivo_fisico", None), "codigo", None)
-            or getattr(talhao_fisico, "codigo", None)
-            or ""
+            getattr(tf_obj, "codigo", None)
+            or pt_codigo
         )
 
         bucket = {
@@ -404,6 +409,7 @@ def _calcular_janela_unica(
             "dias_janela": dias_janela,
             "pivo_talhao_id": str(pivo_talhao.id) if pivo_talhao is not None else None,
             "pivo_talhao_codigo": str(pt_codigo),
+            "talhao_fisico_id": tf_id,
             "talhao_fisico_codigo": str(tf_codigo),
             "fazenda_id": str(fazenda.id) if fazenda is not None else "sem-fazenda",
             "fazenda_nome": str(fazenda.nome) if fazenda is not None else "Sem fazenda",
@@ -582,6 +588,7 @@ def _calcular_janela_unica(
             "empresa_id": bucket["empresa_id"],
             "empresa_nome": bucket["empresa_nome"],
             "pivo_talhao_codigo": bucket["pivo_talhao_codigo"],
+            "talhao_fisico_id": bucket["talhao_fisico_id"],
             "talhao_fisico_codigo": bucket["talhao_fisico_codigo"],
             "ciclo_agricola": ciclo_desc or "Sem ciclo",
             "ciclo_agricola_cor": ciclo_cor,
@@ -616,14 +623,21 @@ def _calcular_janela_unica(
             "cruza_safra": (plantio_ef < w_ini) or (colheita_ef > w_fim),
         })
 
-    # 2. Planos cancelados no recorte (para transparência na Memória de Cálculo)
+    # 2. Planos desconsiderados por status (cancelados ou status desmarcados no filtro)
     for pc in planos_cancelados:
         p_safra_id = str(pc.safra_id) if getattr(pc, "safra_id", None) else None
         p_ini = _parse_date_safe(getattr(pc, "data_plantio_real", None) or getattr(pc, "data_plantio", None))
         p_fim = _parse_date_safe(getattr(pc, "data_colheita_real", None) or getattr(pc, "data_colheita_prevista", None)) or p_ini
         overlaps = bool(p_ini and p_fim and p_ini <= w_fim and p_fim >= w_ini)
         if overlaps or (w_safra_id and p_safra_id == w_safra_id):
-            registros_excluidos.append(_build_excluded_item(pc, "Planejamento cancelado (desconsiderado por padrão)"))
+            st_code = getattr(pc, "status", "") or ""
+            st_disp = pc.get_status_display() if hasattr(pc, "get_status_display") else st_code
+            motivo_st = (
+                "Planejamento cancelado (desconsiderado)"
+                if st_code == "CANCELADO"
+                else f"Status '{st_disp}' desmarcado no filtro"
+            )
+            registros_excluidos.append(_build_excluded_item(pc, motivo_st))
 
     # 3. Inclui talhões vigentes na janela sem planejamento (0,00 ciclos), quando habilitado
     if incluir_sem_planejamento:
@@ -664,6 +678,7 @@ def _calcular_janela_unica(
             "dias_janela": dias_janela,
             "pivo_talhao_id": bucket["pivo_talhao_id"],
             "pivo_talhao_codigo": bucket["pivo_talhao_codigo"],
+            "talhao_fisico_id": bucket["talhao_fisico_id"],
             "talhao_fisico_codigo": bucket["talhao_fisico_codigo"],
             "fazenda_id": bucket["fazenda_id"],
             "fazenda_nome": bucket["fazenda_nome"],
@@ -697,12 +712,36 @@ def _calcular_janela_unica(
 
     por_talhao.sort(key=lambda r: (r["fazenda_nome"], r["pivo_talhao_codigo"], r["safra_nome"]))
 
-    # 5. Agrega por Fazenda e por Empresa dentro da janela
+    # 5. Agrega por Talhão Físico, por Fazenda e por Empresa dentro da janela
+    fisicos_groups: Dict[str, List[Dict[str, Any]]] = {}
     fazendas_groups: Dict[str, List[Dict[str, Any]]] = {}
     empresas_groups: Dict[str, List[Dict[str, Any]]] = {}
     for row in por_talhao:
+        fisicos_groups.setdefault(row["talhao_fisico_id"], []).append(row)
         fazendas_groups.setdefault(row["fazenda_id"], []).append(row)
         empresas_groups.setdefault(row["empresa_id"], []).append(row)
+
+    por_talhao_fisico: List[Dict[str, Any]] = []
+    for tf_id, rows in fisicos_groups.items():
+        first = rows[0]
+        por_talhao_fisico.append(
+            _agregar_grupo(
+                rows,
+                chave_id=tf_id,
+                nome=first["talhao_fisico_codigo"],
+                extra={
+                    "talhao_fisico_id": tf_id,
+                    "talhao_fisico_codigo": first["talhao_fisico_codigo"],
+                    "fazenda_id": first["fazenda_id"],
+                    "fazenda_nome": first["fazenda_nome"],
+                    "empresa_id": first["empresa_id"],
+                    "empresa_nome": first["empresa_nome"],
+                    "condicao_irrigacao": first["condicao_irrigacao"],
+                    "tipo_irrigacao": first["tipo_irrigacao"],
+                },
+            )
+        )
+    por_talhao_fisico.sort(key=lambda x: (x["fazenda_nome"], x["talhao_fisico_codigo"]))
 
     por_fazenda: List[Dict[str, Any]] = []
     for f_id, rows in fazendas_groups.items():
@@ -717,6 +756,7 @@ def _calcular_janela_unica(
                     "fazenda_nome": first["fazenda_nome"],
                     "empresa_id": first["empresa_id"],
                     "empresa_nome": first["empresa_nome"],
+                    "talhoes_fisicos_count": len({r["talhao_fisico_id"] for r in rows}),
                 },
             )
         )
@@ -735,6 +775,7 @@ def _calcular_janela_unica(
                     "empresa_id": e_id,
                     "empresa_nome": first["empresa_nome"],
                     "fazendas_count": f_count,
+                    "talhoes_fisicos_count": len({r["talhao_fisico_id"] for r in rows}),
                 },
             )
         )
@@ -747,6 +788,7 @@ def _calcular_janela_unica(
         extra={
             "fazendas_count": len(por_fazenda),
             "empresas_count": len(empresas_list),
+            "talhoes_fisicos_count": len(por_talhao_fisico),
         },
     )
 
@@ -765,6 +807,7 @@ def _calcular_janela_unica(
         "consolidado": consolidado,
         "empresas": empresas_list,
         "por_fazenda": por_fazenda,
+        "por_talhao_fisico": por_talhao_fisico,
         "por_talhao": por_talhao,
         "registros_excluidos": registros_excluidos,
     }
@@ -831,12 +874,36 @@ def calcular_ciclo_talhoes(
                 seen_excl.add(ek)
                 todos_excluidos_ativos.append(ex)
 
-    # Re-agrega Empresa e Fazenda sobre `todos_talhoes_ativos`
+    # Re-agrega Talhão Físico, Fazenda e Empresa sobre `todos_talhoes_ativos`
+    fis_map: Dict[str, List[Dict[str, Any]]] = {}
     faz_map: Dict[str, List[Dict[str, Any]]] = {}
     emp_map: Dict[str, List[Dict[str, Any]]] = {}
     for row in todos_talhoes_ativos:
+        fis_map.setdefault(row["talhao_fisico_id"], []).append(row)
         faz_map.setdefault(row["fazenda_id"], []).append(row)
         emp_map.setdefault(row["empresa_id"], []).append(row)
+
+    por_talhao_fisico = []
+    for tf_id, rows in fis_map.items():
+        first = rows[0]
+        por_talhao_fisico.append(
+            _agregar_grupo(
+                rows,
+                chave_id=tf_id,
+                nome=first["talhao_fisico_codigo"],
+                extra={
+                    "talhao_fisico_id": tf_id,
+                    "talhao_fisico_codigo": first["talhao_fisico_codigo"],
+                    "fazenda_id": first["fazenda_id"],
+                    "fazenda_nome": first["fazenda_nome"],
+                    "empresa_id": first["empresa_id"],
+                    "empresa_nome": first["empresa_nome"],
+                    "condicao_irrigacao": first["condicao_irrigacao"],
+                    "tipo_irrigacao": first["tipo_irrigacao"],
+                },
+            )
+        )
+    por_talhao_fisico.sort(key=lambda x: (x["fazenda_nome"], x["talhao_fisico_codigo"]))
 
     por_fazenda = []
     for f_id, rows in faz_map.items():
@@ -851,6 +918,7 @@ def calcular_ciclo_talhoes(
                     "fazenda_nome": first["fazenda_nome"],
                     "empresa_id": first["empresa_id"],
                     "empresa_nome": first["empresa_nome"],
+                    "talhoes_fisicos_count": len({r["talhao_fisico_id"] for r in rows}),
                 },
             )
         )
@@ -868,6 +936,7 @@ def calcular_ciclo_talhoes(
                     "empresa_id": e_id,
                     "empresa_nome": first["empresa_nome"],
                     "fazendas_count": len({r["fazenda_id"] for r in rows}),
+                    "talhoes_fisicos_count": len({r["talhao_fisico_id"] for r in rows}),
                 },
             )
         )
@@ -880,6 +949,7 @@ def calcular_ciclo_talhoes(
         extra={
             "fazendas_count": len(por_fazenda),
             "empresas_count": len(empresas),
+            "talhoes_fisicos_count": len(por_talhao_fisico),
         },
     )
 
@@ -1028,7 +1098,39 @@ def calcular_ciclo_talhoes(
             }
     evol_fazendas = _finalize_evolution_matrix(faz_evol_map, lambda x: (-x["media_proporcional"], x["fazenda_nome"]))
 
-    # Matriz Talhão × Safras
+    # Matriz Talhão Físico × Safras
+    fis_evol_map: Dict[str, Dict[str, Any]] = {}
+    for res_w in resultados_evolucao:
+        s_id = res_w["janela"]["id"]
+        for tf in res_w["por_talhao_fisico"]:
+            entry = fis_evol_map.setdefault(
+                tf["talhao_fisico_id"],
+                {
+                    "talhao_fisico_id": tf["talhao_fisico_id"],
+                    "talhao_fisico_codigo": tf["talhao_fisico_codigo"],
+                    "fazenda_id": tf["fazenda_id"],
+                    "fazenda_nome": tf["fazenda_nome"],
+                    "empresa_id": tf["empresa_id"],
+                    "empresa_nome": tf["empresa_nome"],
+                    "condicao_irrigacao": tf["condicao_irrigacao"],
+                    "tipo_irrigacao": tf["tipo_irrigacao"],
+                    "por_safra": {},
+                },
+            )
+            entry["por_safra"][s_id] = {
+                "ciclo_proporcional": tf["ciclo_proporcional"],
+                "ciclo_colheita": tf["ciclo_colheita"],
+                "taxa_ocupacao_pct": tf["taxa_ocupacao_pct"],
+                "area_cadastrada_ha": tf["area_cadastrada_ha"],
+                "total_talhoes": tf["total_talhoes"],
+                "total_planos": tf["total_planos"],
+            }
+    evol_talhoes_fisicos = _finalize_evolution_matrix(
+        fis_evol_map,
+        lambda x: (x["fazenda_nome"], x["talhao_fisico_codigo"]),
+    )
+
+    # Matriz Talhão Lógico × Safras
     tal_evol_map: Dict[str, Dict[str, Any]] = {}
     for res_w in resultados_evolucao:
         s_id = res_w["janela"]["id"]
@@ -1039,6 +1141,7 @@ def calcular_ciclo_talhoes(
                     "talhao_key": t["talhao_key"],
                     "pivo_talhao_id": t["pivo_talhao_id"],
                     "pivo_talhao_codigo": t["pivo_talhao_codigo"],
+                    "talhao_fisico_id": t["talhao_fisico_id"],
                     "talhao_fisico_codigo": t["talhao_fisico_codigo"],
                     "fazenda_id": t["fazenda_id"],
                     "fazenda_nome": t["fazenda_nome"],
@@ -1075,6 +1178,7 @@ def calcular_ciclo_talhoes(
             "consolidado": res_w["consolidado"],
             "empresas": res_w["empresas"],
             "por_fazenda": res_w["por_fazenda"],
+            "por_talhao_fisico": res_w["por_talhao_fisico"],
             "por_talhao": res_w["por_talhao"],
             "registros_excluidos": res_w["registros_excluidos"],
         }
@@ -1095,6 +1199,7 @@ def calcular_ciclo_talhoes(
             "empresas": empresas,
         },
         "por_fazenda": por_fazenda,
+        "por_talhao_fisico": por_talhao_fisico,
         "por_talhao": todos_talhoes_ativos,
         "registros_excluidos": todos_excluidos_ativos,
         "evolucao_safras": {
@@ -1102,6 +1207,7 @@ def calcular_ciclo_talhoes(
             "consolidado": serie_empresa_consolidado,
             "empresas": evol_empresas,
             "por_fazenda": evol_fazendas,
+            "por_talhao_fisico": evol_talhoes_fisicos,
             "por_talhao": evol_talhoes,
             "detalhes_por_safra": detalhes_por_safra,
         },
