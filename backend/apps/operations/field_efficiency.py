@@ -308,6 +308,24 @@ def _agregar_grupo(
         1,
     ) if total_talhoes > 0 else 0.0
 
+    # Taxa de Otimização e Ociosidade por Talhão-Dias:
+    # Dias Disponíveis Totais = Σ(Dias da Safra por talhão) [= Dias da Safra × Qtd. de Talhões]
+    # Dias Ociosos Totais = Σ(Dias Ociosos por talhão)
+    # Taxa de Ociosidade (%) = Dias Ociosos Totais ÷ Dias Disponíveis Totais × 100
+    # Taxa de Otimização (%) = (Dias Disponíveis Totais − Dias Ociosos Totais) ÷ Dias Disponíveis Totais × 100
+    dias_disponiveis_totais = sum(int(r["dias_janela"] or 0) for r in talhoes_rows)
+    dias_ocupados_totais = sum(int(r["dias_ocupados_unicos"] or 0) for r in talhoes_rows)
+    dias_ociosos_totais = sum(
+        int(r.get("dias_ociosos", max(0, int(r["dias_janela"] or 0) - int(r["dias_ocupados_unicos"] or 0))))
+        for r in talhoes_rows
+    )
+    if dias_disponiveis_totais > 0:
+        taxa_ociosidade_pct = round((dias_ociosos_totais / dias_disponiveis_totais) * 100.0, 1)
+        taxa_otimizacao_pct = round(((dias_disponiveis_totais - dias_ociosos_totais) / dias_disponiveis_totais) * 100.0, 1)
+    else:
+        taxa_ociosidade_pct = 0.0
+        taxa_otimizacao_pct = 0.0
+
     talhoes_2_plus_prop = sum(1 for r in talhoes_rows if float(r["ciclo_proporcional"] or 0) >= 2.0)
     talhoes_2_plus_colh = sum(1 for r in talhoes_rows if float(r["ciclo_colheita"] or 0) >= 2.0)
 
@@ -328,6 +346,11 @@ def _agregar_grupo(
         "ciclo_colheita_medio_simples": ciclo_colh_simples,
         "criterio_agregacao": criterio_agregacao,
         "taxa_ocupacao_pct": taxa_ocupacao_pct,
+        "taxa_otimizacao_pct": taxa_otimizacao_pct,
+        "taxa_ociosidade_pct": taxa_ociosidade_pct,
+        "dias_disponiveis_totais": dias_disponiveis_totais,
+        "dias_ocupados_totais": dias_ocupados_totais,
+        "dias_ociosos_totais": dias_ociosos_totais,
         "media_dias_ocupados": media_dias_ocupados,
         "media_dias_janela": media_dias_janela,
         "talhoes_2_plus_proporcional": talhoes_2_plus_prop,
@@ -661,8 +684,10 @@ def _calcular_janela_unica(
     # 4. Finaliza cada talhão da janela
     por_talhao: List[Dict[str, Any]] = []
     for bucket in talhoes_map.values():
-        dias_unicos = _calcular_dias_unicos(bucket["_intervalos"])
+        dias_unicos = min(dias_janela, _calcular_dias_unicos(bucket["_intervalos"]))
+        dias_ociosos = max(0, dias_janela - dias_unicos)
         taxa_ocup = round(min(100.0, (dias_unicos / dias_janela) * 100.0), 1) if dias_janela > 0 else 0.0
+        taxa_ocios = round((dias_ociosos / dias_janela) * 100.0, 1) if dias_janela > 0 else 0.0
         ciclo_prop = round(bucket["_ciclo_prop_raw"], 2)
         ciclo_colh = round(bucket["_ciclo_colh_raw"], 2)
 
@@ -693,7 +718,10 @@ def _calcular_janela_unica(
             "ocioso": bucket["ocioso"],
             "dias_na_janela_soma": bucket["dias_na_janela_soma"],
             "dias_ocupados_unicos": dias_unicos,
+            "dias_ociosos": dias_ociosos,
             "taxa_ocupacao_pct": taxa_ocup,
+            "taxa_otimizacao_pct": taxa_ocup,
+            "taxa_ociosidade_pct": taxa_ocios,
             "ciclo_proporcional": ciclo_prop,
             "ciclo_colheita": ciclo_colh,
             "hectares_ciclo_proporcional": round(bucket["hectares_ciclo_proporcional"], 2),
@@ -1015,6 +1043,8 @@ def calcular_ciclo_talhoes(
             "ciclo_proporcional": c["ciclo_proporcional"],
             "ciclo_colheita": c["ciclo_colheita"],
             "taxa_ocupacao_pct": c["taxa_ocupacao_pct"],
+            "taxa_otimizacao_pct": c["taxa_otimizacao_pct"],
+            "taxa_ociosidade_pct": c["taxa_ociosidade_pct"],
             "area_cadastrada_ha": c["area_cadastrada_ha"],
             "area_cultivada_ha": c["area_cultivada_ha"],
             "total_talhoes": c["total_talhoes"],
@@ -1045,6 +1075,7 @@ def calcular_ciclo_talhoes(
                 "ciclo_proporcional": e["ciclo_proporcional"],
                 "ciclo_colheita": e["ciclo_colheita"],
                 "taxa_ocupacao_pct": e["taxa_ocupacao_pct"],
+                "taxa_otimizacao_pct": e["taxa_otimizacao_pct"],
                 "area_cadastrada_ha": e["area_cadastrada_ha"],
                 "total_talhoes": e["total_talhoes"],
                 "total_planos": e["total_planos"],
@@ -1092,6 +1123,7 @@ def calcular_ciclo_talhoes(
                 "ciclo_proporcional": f["ciclo_proporcional"],
                 "ciclo_colheita": f["ciclo_colheita"],
                 "taxa_ocupacao_pct": f["taxa_ocupacao_pct"],
+                "taxa_otimizacao_pct": f["taxa_otimizacao_pct"],
                 "area_cadastrada_ha": f["area_cadastrada_ha"],
                 "total_talhoes": f["total_talhoes"],
                 "total_planos": f["total_planos"],
@@ -1121,6 +1153,7 @@ def calcular_ciclo_talhoes(
                 "ciclo_proporcional": tf["ciclo_proporcional"],
                 "ciclo_colheita": tf["ciclo_colheita"],
                 "taxa_ocupacao_pct": tf["taxa_ocupacao_pct"],
+                "taxa_otimizacao_pct": tf["taxa_otimizacao_pct"],
                 "area_cadastrada_ha": tf["area_cadastrada_ha"],
                 "total_talhoes": tf["total_talhoes"],
                 "total_planos": tf["total_planos"],
@@ -1157,7 +1190,9 @@ def calcular_ciclo_talhoes(
                 "ciclo_proporcional": t["ciclo_proporcional"],
                 "ciclo_colheita": t["ciclo_colheita"],
                 "taxa_ocupacao_pct": t["taxa_ocupacao_pct"],
+                "taxa_otimizacao_pct": t["taxa_otimizacao_pct"],
                 "dias_ocupados_unicos": t["dias_ocupados_unicos"],
+                "dias_ociosos": t["dias_ociosos"],
                 "dias_janela": t["dias_janela"],
                 "area_cadastrada_ha": t["area_cadastrada_ha"],
                 "planos_count": t["planos_count"],

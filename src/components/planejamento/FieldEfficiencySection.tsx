@@ -9,6 +9,7 @@ import {
   type AuditTarget,
 } from "./CalculationAuditModal";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
+import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -151,8 +152,8 @@ export function FieldEfficiencySection({
 
   // Filtros locais das tabelas de talhões físicos/lógicos e matriz de evolução
   const [searchPlot, setSearchPlot] = useState("");
-  const [farmFilterLocal, setFarmFilterLocal] = useState<string>("TODAS");
-  const [physicalFilterLocal, setPhysicalFilterLocal] = useState<string>("TODOS");
+  const [farmFiltersLocal, setFarmFiltersLocal] = useState<string[]>([]);
+  const [physicalFiltersLocal, setPhysicalFiltersLocal] = useState<string[]>([]);
   const [bandFilter, setBandFilter] = useState<string>("TODAS");
   const [plotSortField, setPlotSortField] = useState<"ciclo" | "ocupacao" | "area" | "codigo">("ciclo");
   const [plotSortDesc, setPlotSortDesc] = useState<boolean>(true);
@@ -164,7 +165,7 @@ export function FieldEfficiencySection({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchPlot, farmFilterLocal, physicalFilterLocal, bandFilter, metricMode, viewMode, level, data?.timestamp]);
+  }, [searchPlot, farmFiltersLocal, physicalFiltersLocal, bandFilter, metricMode, viewMode, level, data?.timestamp]);
 
   const toggleStatusFilter = (code: string) => {
     if (selectedStatuses.includes(code)) {
@@ -189,7 +190,7 @@ export function FieldEfficiencySection({
   const evol = data?.evolucao_safras;
   const safrasEvol = evol?.safras ?? [];
 
-  // Fazendas disponíveis para filtro local das tabelas
+  // Fazendas disponíveis para SearchableFilterSelect local
   const localFarmOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const f of fazendas) {
@@ -198,41 +199,43 @@ export function FieldEfficiencySection({
     for (const f of evol?.por_fazenda ?? []) {
       map.set(f.fazenda_id, f.fazenda_nome);
     }
-    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+    return Array.from(map.entries())
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([id, label]) => ({ id, label }));
   }, [fazendas, evol?.por_fazenda]);
 
-  // Talhões Físicos disponíveis para filtro local no nível Talhão Lógico
+  // Talhões Físicos disponíveis para SearchableFilterSelect local no nível Talhão Lógico
   const localPhysicalOptions = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { label: string; sublabel?: string }>();
+    const farmSet = new Set(farmFiltersLocal);
     for (const tf of talhoesFisicos) {
-      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) continue;
+      if (farmSet.size > 0 && tf.fazenda_id && !farmSet.has(tf.fazenda_id)) continue;
       const id = tf.talhao_fisico_id || tf.id;
-      const label =
-        farmFilterLocal === "TODAS"
-          ? `${tf.talhao_fisico_codigo || tf.nome} (${tf.fazenda_nome})`
-          : tf.talhao_fisico_codigo || tf.nome;
-      map.set(id, label);
+      map.set(id, {
+        label: tf.talhao_fisico_codigo || tf.nome,
+        sublabel: tf.fazenda_nome,
+      });
     }
     for (const tf of evol?.por_talhao_fisico ?? []) {
-      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) continue;
+      if (farmSet.size > 0 && !farmSet.has(tf.fazenda_id)) continue;
       if (!map.has(tf.talhao_fisico_id)) {
-        const label =
-          farmFilterLocal === "TODAS"
-            ? `${tf.talhao_fisico_codigo} (${tf.fazenda_nome})`
-            : tf.talhao_fisico_codigo;
-        map.set(tf.talhao_fisico_id, label);
+        map.set(tf.talhao_fisico_id, {
+          label: tf.talhao_fisico_codigo,
+          sublabel: tf.fazenda_nome,
+        });
       }
     }
-    return Array.from(map.entries()).sort((a, b) =>
-      a[1].localeCompare(b[1], undefined, { numeric: true })
-    );
-  }, [talhoesFisicos, evol?.por_talhao_fisico, farmFilterLocal]);
+    return Array.from(map.entries())
+      .map(([id, meta]) => ({ id, label: meta.label, sublabel: meta.sublabel }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }, [talhoesFisicos, evol?.por_talhao_fisico, farmFiltersLocal]);
 
   // Talhões Físicos filtrados e ordenados (Visão da Safra)
   const filteredFisicos = useMemo(() => {
     const q = searchPlot.trim().toLowerCase();
+    const farmSet = new Set(farmFiltersLocal);
     const list = talhoesFisicos.filter((tf) => {
-      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) {
+      if (farmSet.size > 0 && tf.fazenda_id && !farmSet.has(tf.fazenda_id)) {
         return false;
       }
       if (!q) return true;
@@ -272,16 +275,18 @@ export function FieldEfficiencySection({
       }
       return plotSortDesc ? -cmp : cmp;
     });
-  }, [talhoesFisicos, searchPlot, farmFilterLocal, metricKey, plotSortField, plotSortDesc]);
+  }, [talhoesFisicos, searchPlot, farmFiltersLocal, metricKey, plotSortField, plotSortDesc]);
 
   // Talhões Lógicos filtrados e ordenados (Visão da Safra)
   const filteredTalhoes = useMemo(() => {
     const q = searchPlot.trim().toLowerCase();
+    const farmSet = new Set(farmFiltersLocal);
+    const physSet = new Set(physicalFiltersLocal);
     const list = talhoes.filter((t) => {
-      if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+      if (farmSet.size > 0 && !farmSet.has(t.fazenda_id)) {
         return false;
       }
-      if (physicalFilterLocal !== "TODOS" && t.talhao_fisico_id !== physicalFilterLocal) {
+      if (physSet.size > 0 && !physSet.has(t.talhao_fisico_id)) {
         return false;
       }
       const faixa = metricMode === "proporcional" ? t.faixa_proporcional : t.faixa_colheita;
@@ -321,14 +326,15 @@ export function FieldEfficiencySection({
     });
 
     return sorted;
-  }, [talhoes, searchPlot, farmFilterLocal, physicalFilterLocal, bandFilter, metricMode, metricKey, plotSortField, plotSortDesc]);
+  }, [talhoes, searchPlot, farmFiltersLocal, physicalFiltersLocal, bandFilter, metricMode, metricKey, plotSortField, plotSortDesc]);
 
   // Talhões Físicos filtrados (Modo Evolução entre Safras)
   const filteredEvolFisicos = useMemo(() => {
     const rows = evol?.por_talhao_fisico ?? [];
     const q = searchPlot.trim().toLowerCase();
+    const farmSet = new Set(farmFiltersLocal);
     return rows.filter((tf) => {
-      if (farmFilterLocal !== "TODAS" && tf.fazenda_id !== farmFilterLocal) {
+      if (farmSet.size > 0 && !farmSet.has(tf.fazenda_id)) {
         return false;
       }
       if (!q) return true;
@@ -338,17 +344,19 @@ export function FieldEfficiencySection({
         .toLowerCase()
         .includes(q);
     });
-  }, [evol?.por_talhao_fisico, searchPlot, farmFilterLocal]);
+  }, [evol?.por_talhao_fisico, searchPlot, farmFiltersLocal]);
 
   // Talhões Lógicos filtrados (Modo Evolução entre Safras)
   const filteredEvolTalhoes = useMemo(() => {
     const rows = evol?.por_talhao ?? [];
     const q = searchPlot.trim().toLowerCase();
+    const farmSet = new Set(farmFiltersLocal);
+    const physSet = new Set(physicalFiltersLocal);
     return rows.filter((t) => {
-      if (farmFilterLocal !== "TODAS" && t.fazenda_id !== farmFilterLocal) {
+      if (farmSet.size > 0 && !farmSet.has(t.fazenda_id)) {
         return false;
       }
-      if (physicalFilterLocal !== "TODOS" && t.talhao_fisico_id !== physicalFilterLocal) {
+      if (physSet.size > 0 && !physSet.has(t.talhao_fisico_id)) {
         return false;
       }
       if (!q) return true;
@@ -362,7 +370,7 @@ export function FieldEfficiencySection({
         .toLowerCase()
         .includes(q);
     });
-  }, [evol?.por_talhao, searchPlot, farmFilterLocal, physicalFilterLocal]);
+  }, [evol?.por_talhao, searchPlot, farmFiltersLocal, physicalFiltersLocal]);
 
   const activeListLength =
     level === "talhao_fisico"
@@ -539,9 +547,9 @@ export function FieldEfficiencySection({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-border/60">
           <div className="flex flex-wrap items-center gap-3">
             {/* Critério de cálculo (Coluna J vs Coluna K) */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-semibold text-muted-foreground">Critério:</span>
-              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+              <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setMetricMode("proporcional")}
@@ -551,9 +559,9 @@ export function FieldEfficiencySection({
                       ? "bg-background text-primary shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
-                  title="Fatia cada cultivo proporcionalmente aos dias ocupados dentro da janela da safra (Col. J)"
+                  title="Mede a intensidade real de uso e ocupação do talhão em ciclos dentro da janela da safra (fatia cultivos que cruzam safras pelos dias no período)."
                 >
-                  Proporcional na Janela
+                  Proporcional (Ocupação na Safra)
                 </button>
                 <button
                   type="button"
@@ -564,9 +572,9 @@ export function FieldEfficiencySection({
                       ? "bg-background text-emerald-600 dark:text-emerald-400 shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
-                  title="Contabiliza 1,00 ciclo integral na safra em que a colheita acontece (Col. K)"
+                  title="Mede quantos ciclos foram efetivamente colhidos dentro da safra (conta 1,00 integral na safra em que ocorre a colheita)."
                 >
-                  Por Data de Colheita
+                  Por Colheita (Colheitas na Safra)
                 </button>
               </div>
             </div>
@@ -679,6 +687,20 @@ export function FieldEfficiencySection({
           )}
         </div>
 
+        {/* Explicação curta do critério selecionado */}
+        <div className="rounded-lg bg-muted/30 border border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground flex items-center gap-2">
+          <Info className="size-3.5 text-primary shrink-0" />
+          {metricMode === "proporcional" ? (
+            <span>
+              <strong className="text-foreground">Proporcional (Ocupação na Safra):</strong> mede a intensidade de uso do talhão em ciclos dentro da janela da safra, rateando cultivos que cruzam safras pelos dias ocupados em cada período.
+            </span>
+          ) : (
+            <span>
+              <strong className="text-foreground">Por Colheita (Colheitas na Safra):</strong> mede quantas colheitas completas foram realizadas dentro da safra — cada cultivo conta 1,00 na safra em que é colhido.
+            </span>
+          )}
+        </div>
+
         {data.contexto.multiplas_safras_ativas && viewMode === "safra" && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
             <Info className="size-3.5 shrink-0" />
@@ -708,7 +730,7 @@ export function FieldEfficiencySection({
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="font-semibold">
-              Ciclo dos Talhões ({metricMode === "proporcional" ? "Proporcional" : "Por Colheita"})
+              Ciclo dos Talhões ({metricMode === "proporcional" ? "Ocupação na Safra" : "Colheitas na Safra"})
             </span>
             <Eye className="size-3.5 text-primary opacity-70 group-hover:opacity-100" />
           </div>
@@ -742,18 +764,33 @@ export function FieldEfficiencySection({
           className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group"
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-semibold">Ocupação Temporal na Safra</span>
+            <span className="font-semibold">Ocupação & Otimização</span>
             <Clock className="size-4 text-sky-500" />
           </div>
-          <div className="mt-2 text-2xl font-bold font-mono text-foreground">
-            {fmtNum(consolidado.taxa_ocupacao_pct, 1)}%
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-bold font-mono text-foreground">
+              {fmtNum(consolidado.taxa_otimizacao_pct, 1)}%
+              <span className="text-[11px] font-sans font-normal text-muted-foreground ml-1">
+                otim.
+              </span>
+            </span>
+            <Badge
+              variant="outline"
+              className="text-[10px] py-0 px-1.5 font-mono bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+              title="Ocupação temporal ponderada pela área cadastrada dos talhões"
+            >
+              Pond. área: {fmtNum(consolidado.taxa_ocupacao_pct, 1)}%
+            </Badge>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Média de{" "}
-            <strong className="text-foreground font-mono">
-              {fmtNum(consolidado.media_dias_ocupados, 0)}
-            </strong>{" "}
-            de {fmtNum(consolidado.media_dias_janela, 0)} dias ocupados
+          <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-1">
+            <span>
+              Ociosidade:{" "}
+              <strong className="text-foreground font-mono">
+                {fmtNum(consolidado.taxa_ociosidade_pct, 1)}%
+              </strong>{" "}
+              ({consolidado.dias_ociosos_totais.toLocaleString("pt-BR")} /{" "}
+              {consolidado.dias_disponiveis_totais.toLocaleString("pt-BR")}d)
+            </span>
           </p>
         </button>
 
@@ -982,9 +1019,9 @@ export function FieldEfficiencySection({
                       <th className="px-4 py-2.5 text-right">Fazendas</th>
                       <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
                       <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
-                      <th className="px-4 py-2.5 text-right">Ocupação</th>
-                      <th className="px-4 py-2.5 text-right">Ciclo Proporcional</th>
-                      <th className="px-4 py-2.5 text-right">Ciclo por Colheita</th>
+                      <th className="px-4 py-2.5 text-right">Otimiz. / Ocup.</th>
+                      <th className="px-4 py-2.5 text-right">Ciclo Prop.</th>
+                      <th className="px-4 py-2.5 text-right">Ciclo Colheita</th>
                       <th className="px-4 py-2.5 text-right">Ações</th>
                     </tr>
                   </thead>
@@ -1004,7 +1041,13 @@ export function FieldEfficiencySection({
                             {fmtNum(emp.area_cadastrada_ha, 2)} ha
                           </td>
                           <td className="px-4 py-3 text-right font-mono">
-                            {fmtNum(emp.taxa_ocupacao_pct, 1)}%
+                            <div className="font-semibold text-foreground">
+                              {fmtNum(emp.taxa_otimizacao_pct, 1)}%{" "}
+                              <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              Pond. área: {fmtNum(emp.taxa_ocupacao_pct, 1)}%
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-primary">
                             {fmtNum(emp.ciclo_proporcional, 2)}
@@ -1074,10 +1117,10 @@ export function FieldEfficiencySection({
                         <th className="px-4 py-2.5">Fazenda</th>
                         <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
                         <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
-                        <th className="px-4 py-2.5 text-right">Ocupação Média</th>
+                        <th className="px-4 py-2.5 text-right">Otimiz. / Ocup.</th>
                         <th className="px-4 py-2.5 text-right">≥ 2,0 Ciclos</th>
-                        <th className="px-4 py-2.5 text-right">Ciclo Proporcional</th>
-                        <th className="px-4 py-2.5 text-right">Ciclo por Colheita</th>
+                        <th className="px-4 py-2.5 text-right">Ciclo Prop.</th>
+                        <th className="px-4 py-2.5 text-right">Ciclo Colheita</th>
                         <th className="px-4 py-2.5 text-right">Ações</th>
                       </tr>
                     </thead>
@@ -1093,7 +1136,7 @@ export function FieldEfficiencySection({
                             <td className="px-4 py-3">
                               <div className="font-semibold text-foreground">{fz.fazenda_nome || fz.nome}</div>
                               <div className="text-[10px] text-muted-foreground">
-                                {fz.empresa_nome} · {fz.total_planos} plano(s)
+                                {fz.empresa_nome} · {fz.talhoes_fisicos_count ?? 0} físico(s) · {fz.total_planos} plano(s)
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right font-mono">
@@ -1108,9 +1151,12 @@ export function FieldEfficiencySection({
                               {fmtNum(fz.area_cadastrada_ha, 2)} ha
                             </td>
                             <td className="px-4 py-3 text-right font-mono">
-                              <div>{fmtNum(fz.taxa_ocupacao_pct, 1)}%</div>
+                              <div className="font-semibold text-foreground">
+                                {fmtNum(fz.taxa_otimizacao_pct, 1)}%{" "}
+                                <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
+                              </div>
                               <div className="text-[10px] text-muted-foreground">
-                                {fmtNum(fz.media_dias_ocupados, 0)}d / {fmtNum(fz.media_dias_janela, 0)}d
+                                Pond. área: {fmtNum(fz.taxa_ocupacao_pct, 1)}% · {fz.dias_ociosos_totais}d ociosos
                               </div>
                             </td>
                             <td className="px-4 py-3 text-right font-mono">{twoPlusF}</td>
@@ -1146,8 +1192,8 @@ export function FieldEfficiencySection({
                                   size="sm"
                                   className="h-7 px-2 text-xs"
                                   onClick={() => {
-                                    setFarmFilterLocal(fId);
-                                    setPhysicalFilterLocal("TODOS");
+                                    setFarmFiltersLocal([fId]);
+                                    setPhysicalFiltersLocal([]);
                                     setLevel("talhao_fisico");
                                   }}
                                 >
@@ -1205,21 +1251,20 @@ export function FieldEfficiencySection({
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
-                  <select
-                    value={farmFilterLocal}
-                    onChange={(e) => {
-                      setFarmFilterLocal(e.target.value);
-                      setPhysicalFilterLocal("TODOS");
-                    }}
-                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                  >
-                    <option value="TODAS">Todas as fazendas</option>
-                    {localFarmOptions.map(([id, nome]) => (
-                      <option key={id} value={id}>
-                        {nome}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full sm:w-56">
+                    <SearchableFilterSelect
+                      label="Fazendas"
+                      allLabel="Todas as fazendas"
+                      searchPlaceholder="Pesquisar fazenda..."
+                      icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                      options={localFarmOptions}
+                      selectedIds={farmFiltersLocal}
+                      onChange={(ids) => {
+                        setFarmFiltersLocal(ids);
+                        setPhysicalFiltersLocal([]);
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1322,9 +1367,12 @@ export function FieldEfficiencySection({
                               {fmtNum(tf.area_cadastrada_ha, 2)} ha
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono">
-                              <div>{fmtNum(tf.taxa_ocupacao_pct, 1)}%</div>
+                              <div className="font-semibold text-foreground">
+                                {fmtNum(tf.taxa_otimizacao_pct, 1)}%{" "}
+                                <span className="text-[10px] font-normal text-muted-foreground">otim.</span>
+                              </div>
                               <div className="text-[10px] text-muted-foreground">
-                                {fmtNum(tf.media_dias_ocupados, 0)}d / {fmtNum(tf.media_dias_janela, 0)}d
+                                Pond. área: {fmtNum(tf.taxa_ocupacao_pct, 1)}% · {tf.dias_ociosos_totais}d ociosos
                               </div>
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
@@ -1343,8 +1391,8 @@ export function FieldEfficiencySection({
                                   size="sm"
                                   className="h-7 px-2 text-xs"
                                   onClick={() => {
-                                    if (tf.fazenda_id) setFarmFilterLocal(tf.fazenda_id);
-                                    setPhysicalFilterLocal(tfId);
+                                    if (tf.fazenda_id) setFarmFiltersLocal([tf.fazenda_id]);
+                                    setPhysicalFiltersLocal([tfId]);
                                     setLevel("talhao");
                                   }}
                                 >
@@ -1415,33 +1463,31 @@ export function FieldEfficiencySection({
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
-                  <select
-                    value={farmFilterLocal}
-                    onChange={(e) => {
-                      setFarmFilterLocal(e.target.value);
-                      setPhysicalFilterLocal("TODOS");
-                    }}
-                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                  >
-                    <option value="TODAS">Todas as fazendas</option>
-                    {localFarmOptions.map(([id, nome]) => (
-                      <option key={id} value={id}>
-                        {nome}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={physicalFilterLocal}
-                    onChange={(e) => setPhysicalFilterLocal(e.target.value)}
-                    className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                  >
-                    <option value="TODOS">Todos os talhões físicos</option>
-                    {localPhysicalOptions.map(([id, label]) => (
-                      <option key={id} value={id}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full sm:w-52">
+                    <SearchableFilterSelect
+                      label="Fazendas"
+                      allLabel="Todas as fazendas"
+                      searchPlaceholder="Pesquisar fazenda..."
+                      icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                      options={localFarmOptions}
+                      selectedIds={farmFiltersLocal}
+                      onChange={(ids) => {
+                        setFarmFiltersLocal(ids);
+                        setPhysicalFiltersLocal([]);
+                      }}
+                    />
+                  </div>
+                  <div className="w-full sm:w-56">
+                    <SearchableFilterSelect
+                      label="Talhões Físicos"
+                      allLabel="Todos os talhões físicos"
+                      searchPlaceholder="Pesquisar talhão físico..."
+                      icon={<Layers className="size-3.5 text-muted-foreground" />}
+                      options={localPhysicalOptions}
+                      selectedIds={physicalFiltersLocal}
+                      onChange={setPhysicalFiltersLocal}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1959,21 +2005,20 @@ export function FieldEfficiencySection({
                           className="h-8 pl-8 text-xs"
                         />
                       </div>
-                      <select
-                        value={farmFilterLocal}
-                        onChange={(e) => {
-                          setFarmFilterLocal(e.target.value);
-                          setPhysicalFilterLocal("TODOS");
-                        }}
-                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                      >
-                        <option value="TODAS">Todas as fazendas</option>
-                        {localFarmOptions.map(([id, nome]) => (
-                          <option key={id} value={id}>
-                            {nome}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="w-full sm:w-56">
+                        <SearchableFilterSelect
+                          label="Fazendas"
+                          allLabel="Todas as fazendas"
+                          searchPlaceholder="Pesquisar fazenda..."
+                          icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                          options={localFarmOptions}
+                          selectedIds={farmFiltersLocal}
+                          onChange={(ids) => {
+                            setFarmFiltersLocal(ids);
+                            setPhysicalFiltersLocal([]);
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -2115,33 +2160,31 @@ export function FieldEfficiencySection({
                           className="h-8 pl-8 text-xs"
                         />
                       </div>
-                      <select
-                        value={farmFilterLocal}
-                        onChange={(e) => {
-                          setFarmFilterLocal(e.target.value);
-                          setPhysicalFilterLocal("TODOS");
-                        }}
-                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                      >
-                        <option value="TODAS">Todas as fazendas</option>
-                        {localFarmOptions.map(([id, nome]) => (
-                          <option key={id} value={id}>
-                            {nome}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={physicalFilterLocal}
-                        onChange={(e) => setPhysicalFilterLocal(e.target.value)}
-                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                      >
-                        <option value="TODOS">Todos os talhões físicos</option>
-                        {localPhysicalOptions.map(([id, label]) => (
-                          <option key={id} value={id}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="w-full sm:w-52">
+                        <SearchableFilterSelect
+                          label="Fazendas"
+                          allLabel="Todas as fazendas"
+                          searchPlaceholder="Pesquisar fazenda..."
+                          icon={<MapPin className="size-3.5 text-muted-foreground" />}
+                          options={localFarmOptions}
+                          selectedIds={farmFiltersLocal}
+                          onChange={(ids) => {
+                            setFarmFiltersLocal(ids);
+                            setPhysicalFiltersLocal([]);
+                          }}
+                        />
+                      </div>
+                      <div className="w-full sm:w-56">
+                        <SearchableFilterSelect
+                          label="Talhões Físicos"
+                          allLabel="Todos os talhões físicos"
+                          searchPlaceholder="Pesquisar talhão físico..."
+                          icon={<Layers className="size-3.5 text-muted-foreground" />}
+                          options={localPhysicalOptions}
+                          selectedIds={physicalFiltersLocal}
+                          onChange={setPhysicalFiltersLocal}
+                        />
+                      </div>
                     </div>
                   </div>
 
