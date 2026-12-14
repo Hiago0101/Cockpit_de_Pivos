@@ -1643,7 +1643,6 @@ export function BatchPivotPlanningView() {
                               id: pt.id,
                               label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
                                 }`,
-                              badge: pt.nome && pt.nome !== pt.codigo ? pt.nome : undefined,
                             }));
 
                             return (
@@ -2072,7 +2071,6 @@ export function BatchPivotPlanningView() {
                             id: pt.id,
                             label: `${pt.codigo}${pt.area_ha ? ` (${Number(pt.area_ha).toFixed(2)} ha)` : ""
                               }`,
-                            badge: pt.nome && pt.nome !== pt.codigo ? pt.nome : undefined,
                           }));
 
                           return (

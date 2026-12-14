@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
 from apps.pivots.models import Pivo, Fazenda
+from apps.pivots.vigencia import resolver_versao_na_data
 from apps.core.permissions import IsAdminOrManager, IsFieldOperatorOrAbove, is_user_admin
 from .models import (
     Cultura,
@@ -1128,13 +1129,22 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="alertas-datas", permission_classes=[IsAuthenticated])
     def alertas_datas(self, request):
         """
-        Retorna planejamentos ativos com pendências de datas:
+        Retorna planejamentos ativos com pendências ou inconsistências:
         - SEM_PREVISAO_COLHEITA: planejamento sem data prevista de colheita
         - SEM_PLANTIO_REAL: plantio cuja data prevista já passou, sem data real de plantio
         - SEM_COLHEITA_REAL: colheita cuja data prevista já passou, sem data real de colheita
+        - RASCUNHO_NA_DATA_PLANTIO: chegou na data de plantio e segue em rascunho
+        - NAO_FINALIZADO: colheita passou e status não finalizado/colhido
+        - SEM_CICLO: planejamento sem ciclo agrícola vinculado
+        - AREA_MAIOR_QUE_TALHAO: área apontada no planejamento maior que a área cadastrada no talhão
         """
-        qs = self.get_queryset().exclude(status="CANCELADO").select_related(
-            "safra", "ciclo", "cultura", "variedade", "parceiro", "fazenda", "talhao", "pivo_talhao", "pivo"
+        qs = (
+            self.get_queryset()
+            .exclude(status="CANCELADO")
+            .select_related(
+                "safra", "ciclo", "cultura", "variedade", "parceiro", "fazenda", "talhao", "pivo_talhao", "pivo"
+            )
+            .prefetch_related("pivo_talhao__vigencias", "talhao__vigencias")
         )
         hoje = timezone.localdate()
         tipo_filtro = (request.query_params.get("tipo_alerta") or "").strip().upper()
@@ -1146,6 +1156,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
         cnt_rascunho_plantio = 0
         cnt_nao_finalizado = 0
         cnt_sem_ciclo = 0
+        cnt_area_maior_que_talhao = 0
 
         for p in qs.order_by("data_plantio"):
             alertas = []
@@ -1173,6 +1184,32 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
             if p.ciclo_id is None:
                 alertas.append("SEM_CICLO")
                 cnt_sem_ciclo += 1
+
+            # Verifica se a área apontada no planejamento excede a área cadastrada no talhão (respeitando vigência na data de referência)
+            data_ref_area = p.data_plantio_real or p.data_plantio
+            area_cadastrada = 0.0
+            if p.pivo_talhao:
+                versao_pt = resolver_versao_na_data(p.pivo_talhao, data_ref_area)
+                if versao_pt is not None and float(versao_pt.area_ha or 0) > 0:
+                    area_cadastrada = float(versao_pt.area_ha)
+                elif float(p.pivo_talhao.area_ha or 0) > 0:
+                    area_cadastrada = float(p.pivo_talhao.area_ha)
+            if area_cadastrada <= 0 and p.talhao:
+                versao_t = resolver_versao_na_data(p.talhao, data_ref_area)
+                if versao_t is not None and float(versao_t.area_ha or 0) > 0:
+                    area_cadastrada = float(versao_t.area_ha)
+                elif float(p.talhao.area_ha or 0) > 0:
+                    area_cadastrada = float(p.talhao.area_ha)
+            if area_cadastrada <= 0 and p.pivo and float(p.pivo.area_irrigada_ha or 0) > 0:
+                area_cadastrada = float(p.pivo.area_irrigada_ha)
+
+            area_planejada = round(float(p.area_planejada_ha or 0), 2)
+            area_cad_round = round(area_cadastrada, 2)
+            area_excedente = 0.0
+            if area_cad_round > 0 and area_planejada > area_cad_round:
+                alertas.append("AREA_MAIOR_QUE_TALHAO")
+                cnt_area_maior_que_talhao += 1
+                area_excedente = round(area_planejada - area_cad_round, 2)
 
             if not alertas:
                 continue
@@ -1205,7 +1242,9 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 "cultura_nome": p.cultura.nome if p.cultura else "",
                 "variedade_descricao": p.variedade.descricao if getattr(p, "variedade", None) else "",
                 "parceiro_nome": p.parceiro.nome if getattr(p, "parceiro", None) else None,
-                "area_planejada_ha": float(p.area_planejada_ha or 0),
+                "area_planejada_ha": area_planejada,
+                "area_talhao_cadastrada_ha": area_cad_round if area_cad_round > 0 else None,
+                "area_excedente_ha": area_excedente,
                 "status": p.status,
                 "status_display": p.get_status_display(),
                 "data_plantio": str(p.data_plantio) if p.data_plantio else None,
@@ -1225,6 +1264,7 @@ class PlanoOperacionalViewSet(viewsets.ModelViewSet):
                 "rascunho_na_data_plantio": cnt_rascunho_plantio,
                 "nao_finalizado": cnt_nao_finalizado,
                 "sem_ciclo": cnt_sem_ciclo,
+                "area_maior_que_talhao": cnt_area_maior_que_talhao,
             },
             "itens": itens,
         })
