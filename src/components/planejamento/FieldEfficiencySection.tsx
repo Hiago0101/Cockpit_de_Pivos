@@ -6,6 +6,7 @@ import {
 } from "@/services/api";
 import {
   CalculationAuditModal,
+  getUnitTerms,
   type AuditTarget,
 } from "./CalculationAuditModal";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
@@ -43,6 +44,7 @@ interface FieldEfficiencySectionProps {
   onIncluirSemPlanejamentoChange: (val: boolean) => void;
   selectedStatuses: string[];
   onSelectedStatusesChange: (statuses: string[]) => void;
+  isOnlyPivot?: boolean;
 }
 
 type ViewMode = "safra" | "ociosidade" | "evolucao";
@@ -145,6 +147,7 @@ export function FieldEfficiencySection({
   onIncluirSemPlanejamentoChange,
   selectedStatuses,
   onSelectedStatusesChange,
+  isOnlyPivot = false,
 }: FieldEfficiencySectionProps) {
   const [metricMode, setMetricMode] = useState<FieldCycleMetricMode>("proporcional");
   const [viewMode, setViewMode] = useState<ViewMode>("safra");
@@ -189,6 +192,18 @@ export function FieldEfficiencySection({
   const talhoes = data?.por_talhao ?? [];
   const evol = data?.evolucao_safras;
   const safrasEvol = evol?.safras ?? [];
+
+  const onlyPivot = useMemo(() => {
+    if (isOnlyPivot) return true;
+    return (
+      talhoes.length > 0 &&
+      talhoes.every(
+        (p) => p.condicao_irrigacao === "IRRIGADO" && p.tipo_irrigacao === "PIVO"
+      )
+    );
+  }, [isOnlyPivot, talhoes]);
+
+  const terms = useMemo(() => getUnitTerms(onlyPivot), [onlyPivot]);
 
   // Fazendas disponíveis para SearchableFilterSelect local
   const localFarmOptions = useMemo(() => {
@@ -424,7 +439,7 @@ export function FieldEfficiencySection({
     return (
       <div className="rounded-xl border border-border bg-card py-16 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
         <RefreshCw className="size-5 animate-spin text-primary" />
-        <span>Calculando Ciclo dos Talhões e evolução histórica entre safras...</span>
+        <span>Calculando Ciclo {terms.dosPluralCap} e evolução histórica entre safras...</span>
       </div>
     );
   }
@@ -432,7 +447,7 @@ export function FieldEfficiencySection({
   if (!data || !consolidado) {
     return (
       <div className="rounded-xl border border-border bg-card p-10 text-center text-xs text-muted-foreground">
-        Não foi possível carregar os indicadores de Eficiência dos Talhões.
+        Não foi possível carregar os indicadores de Eficiência {terms.dosPluralCap}.
       </div>
     );
   }
@@ -473,8 +488,8 @@ export function FieldEfficiencySection({
             [
               { key: "empresa", label: "Empresa", count: empresas.length, icon: Building2 },
               { key: "fazenda", label: "Fazenda", count: fazendas.length, icon: MapPin },
-              { key: "talhao_fisico", label: "Talhão Físico", count: talhoesFisicos.length, icon: Layers },
-              { key: "talhao", label: "Talhão Lógico", count: talhoes.length, icon: Sprout },
+              { key: "talhao_fisico", label: terms.fisico, count: talhoesFisicos.length, icon: Layers },
+              { key: "talhao", label: terms.logico, count: talhoes.length, icon: Sprout },
             ] as const
           ).map(({ key, label, count, icon: Icon }, idx) => (
             <React.Fragment key={key}>
@@ -535,7 +550,7 @@ export function FieldEfficiencySection({
               className="bg-primary/10 text-primary border-primary/30 text-xs font-semibold py-1 px-2.5 gap-1.5"
             >
               <Layers className="size-3.5" />
-              Indicador: Ciclo dos Talhões
+              Indicador: Ciclo {terms.dosPluralCap}
             </Badge>
 
             {data.contexto.janelas_ativas.length > 0 && (
@@ -673,7 +688,7 @@ export function FieldEfficiencySection({
               className="size-3.5 rounded border-border accent-primary cursor-pointer"
             />
             <span className="font-medium text-foreground">
-              Incluir talhões sem planejamento (0,00)
+              {terms.semPlanejamento}
             </span>
             {disabledIdleByFilter && (
               <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30">
@@ -739,7 +754,7 @@ export function FieldEfficiencySection({
           <Info className="size-3.5 text-primary shrink-0" />
           {metricMode === "proporcional" ? (
             <span>
-              <strong className="text-foreground">Proporcional (Ocupação na Safra):</strong> mede a intensidade de uso do talhão em ciclos dentro da janela da safra, rateando cultivos que cruzam safras pelos dias ocupados em cada período.
+              <strong className="text-foreground">Proporcional (Ocupação na Safra):</strong> mede a intensidade de uso {terms.doSingular} em ciclos dentro da janela da safra, rateando cultivos que cruzam safras pelos dias ocupados em cada período.
             </span>
           ) : (
             <span>
@@ -777,7 +792,7 @@ export function FieldEfficiencySection({
         >
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="font-semibold">
-              Ciclo dos Talhões ({metricMode === "proporcional" ? "Ocupação" : "Colheitas"})
+              Ciclo {terms.dosPluralCap} ({metricMode === "proporcional" ? "Ocupação" : "Colheitas"})
             </span>
             <Eye className="size-3.5 text-primary opacity-70 group-hover:opacity-100 shrink-0" />
           </div>
@@ -862,7 +877,7 @@ export function FieldEfficiencySection({
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-semibold">Talhões com ≥ 2,0 Ciclos</span>
+            <span className="font-semibold">{terms.plural} com ≥ 2,0 Ciclos</span>
             <CheckCircle2 className="size-4 text-emerald-500" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
@@ -883,7 +898,7 @@ export function FieldEfficiencySection({
                 2
               )}
             </strong>{" "}
-            ciclos/talhão
+            ciclos/{terms.singularLower}
           </p>
         </div>
 
@@ -905,7 +920,7 @@ export function FieldEfficiencySection({
                 /{consolidado.total_talhoes}
               </span>
             </span>
-            <span className="text-xs text-muted-foreground">talhões ativos</span>
+            <span className="text-xs text-muted-foreground">{terms.pluralLower} ativos</span>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-2">
             <span>
@@ -931,7 +946,7 @@ export function FieldEfficiencySection({
             <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  Distribuição de Talhões por Faixa de Ciclos
+                  Distribuição de {terms.plural} por Faixa de Ciclos
                 </h4>
                 {bandFilter !== "TODAS" && (
                   <button
@@ -965,7 +980,7 @@ export function FieldEfficiencySection({
                       <div className="flex items-center justify-between text-xs mb-1">
                         <span className="font-semibold text-foreground">{b.label}</span>
                         <span className="font-mono text-[11px] text-muted-foreground">
-                          <strong className="text-foreground">{b.quantidade}</strong> talhão(ões) ({fmtNum(b.pct, 1)}%) ·{" "}
+                          <strong className="text-foreground">{b.quantidade}</strong> {terms.singularPluralLower} ({fmtNum(b.pct, 1)}%) ·{" "}
                           {fmtNum(b.area_ha, 1)} ha
                         </span>
                       </div>
@@ -1077,7 +1092,7 @@ export function FieldEfficiencySection({
                   Análise por Empresa ({empresas.length})
                 </h4>
                 <span className="text-[11px] text-muted-foreground">
-                  Média direta entre os talhões
+                  Média direta entre os {terms.pluralLower}
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -1086,7 +1101,7 @@ export function FieldEfficiencySection({
                     <tr>
                       <th className="px-4 py-2.5">Empresa</th>
                       <th className="px-4 py-2.5 text-right">Fazendas</th>
-                      <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
+                      <th className="px-4 py-2.5 text-right">{terms.plural} (Ativos/Total)</th>
                       <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
                       <th className="px-4 py-2.5 text-right">Otimiz. / Ocup.</th>
                       <th className="px-4 py-2.5 text-right">Ciclo Prop.</th>
@@ -1184,7 +1199,7 @@ export function FieldEfficiencySection({
                     <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                       <tr>
                         <th className="px-4 py-2.5">Fazenda</th>
-                        <th className="px-4 py-2.5 text-right">Talhões (Ativos/Total)</th>
+                        <th className="px-4 py-2.5 text-right">{terms.plural} (Ativos/Total)</th>
                         <th className="px-4 py-2.5 text-right">Área Cadastrada</th>
                         <th className="px-4 py-2.5 text-right">Otimiz. / Ocup.</th>
                         <th className="px-4 py-2.5 text-right">≥ 2,0 Ciclos</th>
@@ -1303,10 +1318,10 @@ export function FieldEfficiencySection({
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <Layers className="size-3.5 text-primary" />
-                    Análise por Talhão Físico ({filteredFisicos.length})
+                    Análise por {terms.fisico} ({filteredFisicos.length})
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
-                    Consolidação dos talhões lógicos (subdivisões) por talhão físico (média direta dos talhões)
+                    Consolidação {terms.dosPlural} lógicos (subdivisões) por {terms.fisicoLower} (média direta {terms.dosPlural})
                   </p>
                 </div>
 
@@ -1316,7 +1331,7 @@ export function FieldEfficiencySection({
                     <Input
                       value={searchPlot}
                       onChange={(e) => setSearchPlot(e.target.value)}
-                      placeholder="Buscar talhão físico ou fazenda..."
+                      placeholder={`Buscar ${terms.fisicoLower} ou fazenda...`}
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -1339,7 +1354,7 @@ export function FieldEfficiencySection({
 
               {filteredFisicos.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  Nenhum talhão físico encontrado para os filtros aplicados.
+                  Nenhum {terms.fisicoLower} encontrado para os filtros aplicados.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -1353,7 +1368,7 @@ export function FieldEfficiencySection({
                       setPageSize(s);
                       setCurrentPage(1);
                     }}
-                    itemName="talhão(ões) físico(s)"
+                    itemName={terms.fisicosLower}
                     position="top"
                   />
                   <table className="w-full text-left text-xs">
@@ -1365,7 +1380,7 @@ export function FieldEfficiencySection({
                             onClick={() => togglePlotSort("codigo")}
                             className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
                           >
-                            Talhão Físico / Fazenda
+                            {terms.fisico} / Fazenda
                             <ArrowUpDown className="size-3" />
                           </button>
                         </th>
@@ -1500,7 +1515,7 @@ export function FieldEfficiencySection({
                       setPageSize(s);
                       setCurrentPage(1);
                     }}
-                    itemName="talhão(ões) físico(s)"
+                    itemName={terms.fisicosLower}
                     position="bottom"
                   />
                 </div>
@@ -1515,7 +1530,7 @@ export function FieldEfficiencySection({
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                     <Sprout className="size-3.5 text-primary" />
-                    Detalhamento por Talhão Lógico ({filteredTalhoes.length})
+                    Detalhamento por {terms.logico} ({filteredTalhoes.length})
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
                     Cada linha exibe os ciclos na janela e abre a Memória de Cálculo completa com os registros usados
@@ -1528,7 +1543,7 @@ export function FieldEfficiencySection({
                     <Input
                       value={searchPlot}
                       onChange={(e) => setSearchPlot(e.target.value)}
-                      placeholder="Buscar talhão, cultura, ciclo..."
+                      placeholder={`Buscar ${terms.singularLower}, cultura, ciclo...`}
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -1548,9 +1563,9 @@ export function FieldEfficiencySection({
                   </div>
                   <div className="w-full sm:w-56">
                     <SearchableFilterSelect
-                      label="Talhões Físicos"
-                      allLabel="Todos os talhões físicos"
-                      searchPlaceholder="Pesquisar talhão físico..."
+                      label={terms.fisicos}
+                      allLabel={terms.todosFisicos}
+                      searchPlaceholder={`Pesquisar ${terms.fisicoLower}...`}
                       icon={<Layers className="size-3.5 text-muted-foreground" />}
                       options={localPhysicalOptions}
                       selectedIds={physicalFiltersLocal}
@@ -1576,7 +1591,7 @@ export function FieldEfficiencySection({
                       setPageSize(s);
                       setCurrentPage(1);
                     }}
-                    itemName="talhão(ões)"
+                    itemName={terms.singularPluralLower}
                     position="top"
                   />
                   <table className="w-full text-left text-xs">
@@ -1588,7 +1603,7 @@ export function FieldEfficiencySection({
                             onClick={() => togglePlotSort("codigo")}
                             className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
                           >
-                            Talhão / Fazenda
+                            {terms.singular} / Fazenda
                             <ArrowUpDown className="size-3" />
                           </button>
                         </th>
@@ -1748,7 +1763,7 @@ export function FieldEfficiencySection({
                       setPageSize(s);
                       setCurrentPage(1);
                     }}
-                    itemName="talhão(ões)"
+                    itemName={terms.singularPluralLower}
                     position="bottom"
                   />
                 </div>
@@ -1827,7 +1842,7 @@ export function FieldEfficiencySection({
                   className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-left hover:border-amber-500/60 transition-all cursor-pointer"
                 >
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span className="font-semibold">Talhão Físico com Maior Ociosidade</span>
+                    <span className="font-semibold">{terms.fisico} com Maior Ociosidade</span>
                     <Layers className="size-4 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div className="mt-1.5 text-base font-bold text-foreground truncate">
@@ -1899,12 +1914,12 @@ export function FieldEfficiencySection({
                     : level === "fazenda"
                       ? "Fazenda"
                       : level === "talhao_fisico"
-                        ? "Talhão Físico"
-                        : "Talhão Lógico"}{" "}
+                        ? terms.fisico
+                        : terms.logico}{" "}
                   (Maior → Menor)
                 </h4>
                 <p className="text-[11px] text-muted-foreground">
-                  Fórmula: Dias da Safra × Talhões vs. Dias Ociosos Totais. Clique em "Ver Janelas Ociosas" para listar cada intervalo livre com datas exatas.
+                  Fórmula: Dias da Safra × {terms.plural} vs. Dias Ociosos Totais. Clique em "Ver Janelas Ociosas" para listar cada intervalo livre com datas exatas.
                 </p>
               </div>
 
@@ -1974,13 +1989,13 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões)"
+                      itemName={terms.singularPluralLower}
                       position="top"
                     />
                     <table className="w-full text-left text-xs">
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
-                          <th className="px-4 py-2.5">Talhão Lógico / Fazenda</th>
+                          <th className="px-4 py-2.5">{terms.logico} / Fazenda</th>
                           <th className="px-4 py-2.5 text-right">Dias Safra</th>
                           <th className="px-4 py-2.5 text-right">Dias Ocupados</th>
                           <th className="px-4 py-2.5 text-right">Dias Ociosos</th>
@@ -2074,7 +2089,7 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões)"
+                      itemName={terms.singularPluralLower}
                       position="bottom"
                     />
                   </div>
@@ -2103,10 +2118,10 @@ export function FieldEfficiencySection({
                               ? "Empresa"
                               : level === "fazenda"
                                 ? "Fazenda"
-                                : "Talhão Físico"}
+                                : terms.fisico}
                           </th>
-                          <th className="px-4 py-2.5 text-right">Talhões</th>
-                          <th className="px-4 py-2.5 text-right">Dias Safra × Talh.</th>
+                          <th className="px-4 py-2.5 text-right">{terms.plural}</th>
+                          <th className="px-4 py-2.5 text-right">Dias Safra × {terms.plural}</th>
                           <th className="px-4 py-2.5 text-right">Dias Ociosos</th>
                           <th className="px-4 py-2.5 text-right">% Ociosidade</th>
                           <th className="px-4 py-2.5 text-right">Taxa Otimização</th>
@@ -2502,10 +2517,10 @@ export function FieldEfficiencySection({
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                         <Layers className="size-3.5 text-primary" />
-                        Evolução por Talhão Físico entre Safras ({filteredEvolFisicos.length})
+                        Evolução por {terms.fisico} entre Safras ({filteredEvolFisicos.length})
                       </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão Físico naquela Safra
+                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele {terms.fisico} naquela Safra
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -2546,13 +2561,13 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões) físico(s)"
+                      itemName={terms.fisicosLower}
                       position="top"
                     />
                     <table className="w-full text-left text-xs">
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
-                          <th className="px-4 py-2.5">Talhão Físico / Fazenda</th>
+                          <th className="px-4 py-2.5">{terms.fisico} / Fazenda</th>
                           {safrasEvol.map((sf) => (
                             <th
                               key={sf.id}
@@ -2643,7 +2658,7 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões) físico(s)"
+                      itemName={terms.fisicosLower}
                       position="bottom"
                     />
                   </div>
@@ -2657,10 +2672,10 @@ export function FieldEfficiencySection({
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                         <Sprout className="size-3.5 text-primary" />
-                        Evolução por Talhão Lógico entre Safras ({filteredEvolTalhoes.length})
+                        Evolução por {terms.logico} entre Safras ({filteredEvolTalhoes.length})
                       </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele Talhão Lógico naquela Safra
+                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele {terms.logico} naquela Safra
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -2712,13 +2727,13 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões)"
+                      itemName={terms.singularPluralLower}
                       position="top"
                     />
                     <table className="w-full text-left text-xs">
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
-                          <th className="px-4 py-2.5">Talhão / Fazenda</th>
+                          <th className="px-4 py-2.5">{terms.singular} / Fazenda</th>
                           {safrasEvol.map((sf) => (
                             <th
                               key={sf.id}
@@ -2815,7 +2830,7 @@ export function FieldEfficiencySection({
                         setPageSize(s);
                         setCurrentPage(1);
                       }}
-                      itemName="talhão(ões)"
+                      itemName={terms.singularPluralLower}
                       position="bottom"
                     />
                   </div>
@@ -2836,6 +2851,7 @@ export function FieldEfficiencySection({
         onNavigateTarget={setAuditTarget}
         data={data}
         metricMode={metricMode}
+        isOnlyPivot={onlyPivot}
       />
     </div>
   );
