@@ -92,6 +92,33 @@ const SCREEN_QUICK_HELP: Record<
       "Clique em cada uma das 6 etapas para ver o passo a passo, responsáveis e atalho direto.",
     ],
   },
+  "/grupos-produto": {
+    titulo: "Grupos de Produto",
+    resumo:
+      "Categorização dos grupos de insumos e produtos agrícolas com código único e ID externo.",
+    dicas: [
+      "Cadastre ou sincronize os Grupos de Produto antes de vincular novos Produtos.",
+      "Grupos com produtos vinculados são protegidos contra exclusão acidental.",
+    ],
+  },
+  "/produtos": {
+    titulo: "Produtos",
+    resumo:
+      "Catálogo de produtos e insumos vinculados aos seus respectivos Grupos de Produto.",
+    dicas: [
+      "Utilize o filtro por Grupo de Produto para localizar rapidamente itens de uma categoria.",
+      "Configure a API em Administração → Integrações API para importar ou conciliar produtos do ERP.",
+    ],
+  },
+  "/operacoes": {
+    titulo: "Operações",
+    resumo:
+      "Cadastro de operações agrícolas classificadas entre Manual, Mecanizado e Semi-mecanizada.",
+    dicas: [
+      "Filtre rapidamente por tipo de operação ou pesquise por código, descrição ou ID externo.",
+      "Use o botão Sincronizar API quando a integração estiver configurada na Administração.",
+    ],
+  },
 };
 
 const DEFAULT_QUICK_HELP = {

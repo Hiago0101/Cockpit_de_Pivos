@@ -1258,9 +1258,58 @@ export interface IntegracaoMergeApplyResponse {
   erros: any[];
 }
 
+export type OperacaoTipo = "MANUAL" | "MECANIZADO" | "SEMI_MECANIZADA";
+
+export interface GrupoProduto {
+  id: string;
+  codigo: string;
+  descricao: string;
+  id_externo?: string;
+  ativo: boolean;
+  produtos_count?: number;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export interface Produto {
+  id: string;
+  codigo: string;
+  descricao: string;
+  grupo_produto: string;
+  grupo_produto_codigo?: string;
+  grupo_produto_descricao?: string;
+  id_externo?: string;
+  ativo: boolean;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
+export interface Operacao {
+  id: string;
+  codigo: string;
+  descricao: string;
+  tipo: OperacaoTipo;
+  tipo_display?: string;
+  id_externo?: string;
+  ativo: boolean;
+  criado_em?: string;
+  atualizado_em?: string;
+}
+
 export interface ConfiguracaoIntegracaoAPI {
   id: string;
-  entidade: "fazendas" | "talhoes_fisicos" | "talhoes" | "safras" | "culturas" | "variedades" | "parceiros" | "planejamento";
+  entidade:
+    | "fazendas"
+    | "talhoes_fisicos"
+    | "talhoes"
+    | "safras"
+    | "culturas"
+    | "variedades"
+    | "parceiros"
+    | "grupos_produto"
+    | "produtos"
+    | "operacoes"
+    | "planejamento";
   entidade_display: string;
   nome_integracao: string;
   url_endpoint: string;
@@ -1953,6 +2002,95 @@ export const api = {
     request<IrrigationRecord>("/operations/irrigacoes/", {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+
+  // --- GRUPOS DE PRODUTO ---
+  getGruposProduto: (filters?: { search?: string; ativo?: boolean; page_size?: number }) => {
+    const query = new URLSearchParams();
+    if (filters?.search) query.set("search", filters.search);
+    if (typeof filters?.ativo === "boolean") query.set("ativo", String(filters.ativo));
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<GrupoProduto[] | { results: GrupoProduto[] }>(`/operations/grupos-produto/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  createGrupoProduto: (data: Partial<GrupoProduto>) =>
+    request<GrupoProduto>("/operations/grupos-produto/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateGrupoProduto: (id: string, data: Partial<GrupoProduto>) =>
+    request<GrupoProduto>(`/operations/grupos-produto/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteGrupoProduto: (id: string) =>
+    request<{ detail?: string }>(`/operations/grupos-produto/${id}/`, {
+      method: "DELETE",
+    }),
+
+  // --- PRODUTOS ---
+  getProdutos: (filters?: { grupo_produto?: string; search?: string; ativo?: boolean; page_size?: number }) => {
+    const query = new URLSearchParams();
+    if (filters?.grupo_produto) query.set("grupo_produto", filters.grupo_produto);
+    if (filters?.search) query.set("search", filters.search);
+    if (typeof filters?.ativo === "boolean") query.set("ativo", String(filters.ativo));
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<Produto[] | { results: Produto[] }>(`/operations/produtos/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  createProduto: (data: Partial<Produto>) =>
+    request<Produto>("/operations/produtos/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateProduto: (id: string, data: Partial<Produto>) =>
+    request<Produto>(`/operations/produtos/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteProduto: (id: string) =>
+    request<{ detail?: string }>(`/operations/produtos/${id}/`, {
+      method: "DELETE",
+    }),
+
+  // --- OPERAÇÕES ---
+  getOperacoes: (filters?: { tipo?: string; search?: string; ativo?: boolean; page_size?: number }) => {
+    const query = new URLSearchParams();
+    if (filters?.tipo) query.set("tipo", filters.tipo);
+    if (filters?.search) query.set("search", filters.search);
+    if (typeof filters?.ativo === "boolean") query.set("ativo", String(filters.ativo));
+    query.set("page_size", String(filters?.page_size ?? 1000));
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    return request<Operacao[] | { results: Operacao[] }>(`/operations/operacoes/${qs}`).then((res) =>
+      Array.isArray(res) ? res : res.results
+    );
+  },
+
+  createOperacao: (data: Partial<Operacao>) =>
+    request<Operacao>("/operations/operacoes/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateOperacao: (id: string, data: Partial<Operacao>) =>
+    request<Operacao>(`/operations/operacoes/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  deleteOperacao: (id: string) =>
+    request<{ detail?: string }>(`/operations/operacoes/${id}/`, {
+      method: "DELETE",
     }),
 
   // Alertas

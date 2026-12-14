@@ -12,6 +12,9 @@ import {
   Dna,
   Handshake,
   Sparkles,
+  FolderKanban,
+  Package,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,11 +29,13 @@ export type AppPath =
   | "/culturas"
   | "/variedades"
   | "/parceiros"
+  | "/grupos-produto"
+  | "/produtos"
+  | "/operacoes"
   | "/mapa"
   | "/janelas-de-oportunidade"
   | "/calendario"
   | "/irrigacao"
-  | "/operacoes"
   | "/alertas"
   | "/indicadores"
   | "/configuracoes"
@@ -44,7 +49,7 @@ export type NavigationItem = {
   modulo?: string;
 };
 
-// Rotas ativas exibidas no painel esquerdo
+// Rotas ativas exibidas no painel esquerdo — Gestão Agrícola
 export const primaryNavigation: NavigationItem[] = [
   { label: "Cockpit", path: "/", icon: CircleGauge, modulo: "cockpit" },
   { label: "Planejamento", path: "/planejamento", icon: CalendarDays, modulo: "planejamento" },
@@ -58,6 +63,13 @@ export const primaryNavigation: NavigationItem[] = [
   { label: "Parceiros", path: "/parceiros", icon: Handshake, modulo: "parceiros" },
 ];
 
+// Cadastros de Insumos & Operações Agrícolas
+export const insumosNavigation: NavigationItem[] = [
+  { label: "Grupos de Produto", path: "/grupos-produto", icon: FolderKanban, modulo: "grupos_produto" },
+  { label: "Produtos", path: "/produtos", icon: Package, modulo: "produtos" },
+  { label: "Operações", path: "/operacoes", icon: Wrench, modulo: "operacoes" },
+];
+
 export const secondaryNavigation: NavigationItem[] = [
   { label: "Administração", path: "/configuracoes", icon: Settings, modulo: "usuarios_grupos" },
   { label: "Sobre & Novidades", path: "/sistema", icon: Sparkles },
@@ -67,5 +79,9 @@ export const BrandIcon = Leaf;
 
 export function getPageTitle(pathname: string) {
   if (pathname === "/guia") return "Como Funciona — Fluxo Operacional";
-  return [...primaryNavigation, ...secondaryNavigation].find((item) => item.path === pathname)?.label ?? "Cockpit";
+  return (
+    [...primaryNavigation, ...insumosNavigation, ...secondaryNavigation].find(
+      (item) => item.path === pathname
+    )?.label ?? "Cockpit"
+  );
 }

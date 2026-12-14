@@ -72,6 +72,9 @@ ENTIDADE_INTEGRACAO_MODULO = {
     "culturas": "culturas",
     "variedades": "variedades",
     "parceiros": "parceiros",
+    "grupos_produto": "grupos_produto",
+    "produtos": "produtos",
+    "operacoes": "operacoes",
     "planejamento": "planejamento",
 }
 

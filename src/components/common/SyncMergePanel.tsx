@@ -62,6 +62,12 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELADO: "Cancelado",
 };
 
+const TIPO_OPERACAO_LABELS: Record<string, string> = {
+  MANUAL: "Manual",
+  MECANIZADO: "Mecanizado",
+  SEMI_MECANIZADA: "Semi-mecanizada",
+};
+
 function normCompareVal(val: string | undefined | null): string {
   return (val || "")
     .normalize("NFKD")
@@ -76,6 +82,9 @@ function formatDisplayVal(campo: string, val: string | undefined | null): string
   if (!clean) return "—";
   if (campo === "status" && STATUS_LABELS[clean]) {
     return STATUS_LABELS[clean]!;
+  }
+  if (campo === "tipo" && TIPO_OPERACAO_LABELS[clean]) {
+    return TIPO_OPERACAO_LABELS[clean]!;
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
     const [y, m, d] = clean.split("-");

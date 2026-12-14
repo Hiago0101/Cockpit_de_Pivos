@@ -594,3 +594,166 @@ class JanelaOportunidade(models.Model):
         self.aproveitada = (self.status == SituacaoOportunidade.RESOLVIDA)
         self.clean()
         super().save(*args, **kwargs)
+
+
+class GrupoProduto(models.Model):
+    """Cadastro de Grupos de Produto (ex: Herbicidas, Fungicidas, Adubos, Sementes)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    codigo = models.CharField(
+        max_length=50,
+        unique=True,
+        help_text="Código identificador único do grupo de produto",
+    )
+    descricao = models.CharField(
+        max_length=255,
+        help_text="Descrição completa do grupo de produto",
+    )
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador único do grupo de produto no sistema externo (opcional)",
+    )
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["codigo", "descricao"]
+        verbose_name = "Grupo de Produto"
+        verbose_name_plural = "Grupos de Produto"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["id_externo"],
+                name="unique_grupoproduto_id_externo",
+                condition=models.Q(id_externo__gt=""),
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.codigo:
+            self.codigo = self.codigo.strip().upper()
+        if self.descricao:
+            self.descricao = self.descricao.strip().upper()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descricao}"
+
+
+class Produto(models.Model):
+    """Cadastro de Produtos / Insumos agrícolas vinculados a um Grupo de Produto."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    codigo = models.CharField(
+        max_length=50,
+        unique=True,
+        help_text="Código identificador único do produto",
+    )
+    descricao = models.CharField(
+        max_length=255,
+        help_text="Descrição completa do produto",
+    )
+    grupo_produto = models.ForeignKey(
+        GrupoProduto,
+        on_delete=models.PROTECT,
+        related_name="produtos",
+        help_text="Grupo de produto ao qual este produto pertence",
+    )
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador único do produto no sistema externo (opcional)",
+    )
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["codigo", "descricao"]
+        verbose_name = "Produto"
+        verbose_name_plural = "Produtos"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["id_externo"],
+                name="unique_produto_id_externo",
+                condition=models.Q(id_externo__gt=""),
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.codigo:
+            self.codigo = self.codigo.strip().upper()
+        if self.descricao:
+            self.descricao = self.descricao.strip().upper()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descricao}"
+
+
+class TipoOperacao(models.TextChoices):
+    MANUAL = "MANUAL", "Manual"
+    MECANIZADO = "MECANIZADO", "Mecanizado"
+    SEMI_MECANIZADA = "SEMI_MECANIZADA", "Semi-mecanizada"
+
+
+class Operacao(models.Model):
+    """Cadastro de Operações Agrícolas (Manual, Mecanizado ou Semi-mecanizada)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    codigo = models.CharField(
+        max_length=50,
+        unique=True,
+        help_text="Código identificador único da operação",
+    )
+    descricao = models.CharField(
+        max_length=255,
+        help_text="Descrição completa da operação",
+    )
+    tipo = models.CharField(
+        max_length=20,
+        choices=TipoOperacao.choices,
+        default=TipoOperacao.MECANIZADO,
+        help_text="Classificação da operação (Manual, Mecanizado ou Semi-mecanizada)",
+    )
+    id_externo = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="Identificador único da operação no sistema externo (opcional)",
+    )
+    ativo = models.BooleanField(default=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["codigo", "descricao"]
+        verbose_name = "Operação"
+        verbose_name_plural = "Operações"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["id_externo"],
+                name="unique_operacao_id_externo",
+                condition=models.Q(id_externo__gt=""),
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.codigo:
+            self.codigo = self.codigo.strip().upper()
+        if self.descricao:
+            self.descricao = self.descricao.strip().upper()
+        if self.id_externo:
+            self.id_externo = self.id_externo.strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descricao}"
+

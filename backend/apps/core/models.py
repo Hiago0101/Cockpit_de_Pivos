@@ -14,6 +14,9 @@ class ModuloSistema(models.TextChoices):
     CULTURAS = "culturas", "Culturas"
     VARIEDADES = "variedades", "Variedades"
     PARCEIROS = "parceiros", "Parceiros"
+    GRUPOS_PRODUTO = "grupos_produto", "Grupos de Produto"
+    PRODUTOS = "produtos", "Produtos"
+    OPERACOES = "operacoes", "Operações"
     USUARIOS_GRUPOS = "usuarios_grupos", "Usuários, Permissões & Integrações"
 
     # Módulos legados mantidos apenas para compatibilidade de chave
@@ -22,7 +25,6 @@ class ModuloSistema(models.TextChoices):
     JANELAS = "janelas", "Janelas de Oportunidade"
     CALENDARIO = "calendario", "Calendário Agrícola"
     MAPA = "mapa", "Mapa de Pivôs"
-    OPERACOES = "operacoes", "Histórico de Operações"
     ALERTAS = "alertas", "Central de Alertas"
     INDICADORES = "indicadores", "Indicadores & KPIs"
     SISTEMA = "sistema", "Status do Sistema"
@@ -39,6 +41,9 @@ class ModuloSistema(models.TextChoices):
             cls.CULTURAS.value,
             cls.VARIEDADES.value,
             cls.PARCEIROS.value,
+            cls.GRUPOS_PRODUTO.value,
+            cls.PRODUTOS.value,
+            cls.OPERACOES.value,
         }
 
     @classmethod
@@ -56,6 +61,9 @@ class ModuloSistema(models.TextChoices):
             {"codigo": cls.CULTURAS.value, "nome": cls.CULTURAS.label, "is_cadastro": True, "suporta_sincronizacao": cls.CULTURAS.value in sync_mods},
             {"codigo": cls.VARIEDADES.value, "nome": cls.VARIEDADES.label, "is_cadastro": True, "suporta_sincronizacao": cls.VARIEDADES.value in sync_mods},
             {"codigo": cls.PARCEIROS.value, "nome": cls.PARCEIROS.label, "is_cadastro": True, "suporta_sincronizacao": cls.PARCEIROS.value in sync_mods},
+            {"codigo": cls.GRUPOS_PRODUTO.value, "nome": cls.GRUPOS_PRODUTO.label, "is_cadastro": True, "suporta_sincronizacao": cls.GRUPOS_PRODUTO.value in sync_mods},
+            {"codigo": cls.PRODUTOS.value, "nome": cls.PRODUTOS.label, "is_cadastro": True, "suporta_sincronizacao": cls.PRODUTOS.value in sync_mods},
+            {"codigo": cls.OPERACOES.value, "nome": cls.OPERACOES.label, "is_cadastro": True, "suporta_sincronizacao": cls.OPERACOES.value in sync_mods},
             {"codigo": cls.USUARIOS_GRUPOS.value, "nome": cls.USUARIOS_GRUPOS.label, "is_cadastro": True, "suporta_sincronizacao": cls.USUARIOS_GRUPOS.value in sync_mods},
         ]
 
@@ -169,6 +177,9 @@ class ConfiguracaoIntegracaoAPI(models.Model):
         ("culturas", "Culturas"),
         ("variedades", "Variedades"),
         ("parceiros", "Parceiros"),
+        ("grupos_produto", "Grupos de Produto"),
+        ("produtos", "Produtos"),
+        ("operacoes", "Operações"),
         ("planejamento", "Planejamento Agrícola"),
     ]
 

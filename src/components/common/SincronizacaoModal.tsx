@@ -41,7 +41,18 @@ export interface SyncColumnDef {
 interface SincronizacaoModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  entidade: "fazendas" | "safras" | "culturas" | "variedades" | "talhoes_fisicos" | "talhoes" | "parceiros" | "planejamento";
+  entidade:
+    | "fazendas"
+    | "safras"
+    | "culturas"
+    | "variedades"
+    | "talhoes_fisicos"
+    | "talhoes"
+    | "parceiros"
+    | "grupos_produto"
+    | "produtos"
+    | "operacoes"
+    | "planejamento";
   titulo: string;
   descricao?: string;
   colunas: SyncColumnDef[];

@@ -17,6 +17,29 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.10.0",
+    data: "14/12/2026",
+    titulo: "Novos Cadastros: Grupos de Produto, Produtos e Operações",
+    resumo:
+      "Inclusão da nova seção 'Insumos & Operações' no menu lateral com cadastros completos de Grupos de Produto, Produtos e Operações Agrícolas, totalmente integrados a permissões por grupo, auditoria e sincronização via API externa.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Cadastros",
+        titulo: "Cadastro de Grupos de Produto, Produtos e Operações",
+        descricao:
+          "Disponibilizadas três novas telas na seção 'Insumos & Operações': Grupos de Produto (código, descrição e ID externo), Produtos (código, descrição, vínculo obrigatório com Grupo de Produto e ID externo) e Operações (código, descrição, classificação Manual / Mecanizado / Semi-mecanizada e ID externo).",
+      },
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Sincronização via API, Merge e Controle de Permissões para os novos cadastros",
+        descricao:
+          "Os cadastros de Grupos de Produto, Produtos e Operações passam a contar com configuração em Integrações API (incluindo fluxo de confirmação/Merge e regras automáticas), controle granular na matriz de Grupos de Permissão (incluindo 'Pode Sincronizar') e rastreabilidade completa no Log de Alterações.",
+      },
+    ],
+  },
+  {
     versao: "1.9.0",
     data: "12/12/2026",
     titulo: "Indicador de Eficiência de Planejamento (Previsto × Realizado)",
