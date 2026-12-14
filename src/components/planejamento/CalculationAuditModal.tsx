@@ -453,6 +453,15 @@ export function CalculationAuditModal({
   if (!target || !resolved) return null;
 
   const safrasDisponiveis = data.evolucao_safras?.safras || [];
+  const activeWindows = data.contexto.janelas_ativas || [];
+  const singleActiveSafraId =
+    activeWindows.length === 1 &&
+    safrasDisponiveis.some((s) => s.id === activeWindows[0].id)
+      ? activeWindows[0].id
+      : null;
+  const effectiveSafraId = target.safraId || singleActiveSafraId;
+  const showFiltroAtualBtn = !singleActiveSafraId;
+
   const isPlot = target.level === "talhao" && resolved.plotRow != null;
   const agg = resolved.aggregate;
   const plot = resolved.plotRow;
@@ -481,79 +490,33 @@ export function CalculationAuditModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-6xl max-h-[90vh] flex flex-col p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-3 border-b border-border bg-muted/20 shrink-0">
-          {/* Breadcrumb + Seletor rápido de safra */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-              <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/25 gap-1">
-                <Eye className="size-3" />
-                Memória de Cálculo Auditável
-              </Badge>
-              {resolved.breadcrumbs.map((bc, idx) => (
-                <React.Fragment key={`${bc.target.level}-${bc.target.id}-${idx}`}>
-                  <ChevronRight className="size-3 text-muted-foreground/60" />
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTarget(bc.target)}
-                    className={cn(
-                      "hover:text-foreground transition-colors cursor-pointer",
-                      idx === resolved.breadcrumbs.length - 1
-                        ? "font-semibold text-foreground"
-                        : "underline-offset-2 hover:underline"
-                    )}
-                  >
-                    {bc.label}
-                  </button>
-                </React.Fragment>
-              ))}
-            </div>
-
-            {safrasDisponiveis.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] text-muted-foreground">Safra:</span>
+        <DialogHeader className="px-6 pt-5 pb-3 border-b border-border bg-muted/20 shrink-0 space-y-2.5">
+          {/* Linha 1: Breadcrumb (com margem direita livre do botão X de fechar) */}
+          <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground pr-10">
+            <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/25 gap-1">
+              <Eye className="size-3" />
+              Memória de Cálculo Auditável
+            </Badge>
+            {resolved.breadcrumbs.map((bc, idx) => (
+              <React.Fragment key={`${bc.target.level}-${bc.target.id}-${idx}`}>
+                <ChevronRight className="size-3 text-muted-foreground/60" />
                 <button
                   type="button"
-                  onClick={() =>
-                    onNavigateTarget({ ...target, safraId: null })
-                  }
+                  onClick={() => onNavigateTarget(bc.target)}
                   className={cn(
-                    "px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer",
-                    !target.safraId
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background text-muted-foreground border-border hover:text-foreground"
+                    "hover:text-foreground transition-colors cursor-pointer",
+                    idx === resolved.breadcrumbs.length - 1
+                      ? "font-semibold text-foreground"
+                      : "underline-offset-2 hover:underline"
                   )}
                 >
-                  Filtro Atual
+                  {bc.label}
                 </button>
-                {safrasDisponiveis.map((sf) => (
-                  <button
-                    key={sf.id}
-                    type="button"
-                    onClick={() => {
-                      const nextId =
-                        target.level === "talhao" && plot
-                          ? `${plot.talhao_key}@${sf.id}`
-                          : target.id;
-                      onNavigateTarget({
-                        level: target.level,
-                        id: nextId,
-                        safraId: sf.id,
-                      });
-                    }}
-                    className={cn(
-                      "px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer",
-                      target.safraId === sf.id
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-background text-muted-foreground border-border hover:text-foreground"
-                    )}
-                  >
-                    {sf.nome}
-                  </button>
-                ))}
-              </div>
-            )}
+              </React.Fragment>
+            ))}
           </div>
 
+          {/* Linha 2: Título + Exportar CSV */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <DialogTitle className="text-base font-bold flex items-center gap-2">
@@ -583,6 +546,61 @@ export function CalculationAuditModal({
               Exportar CSV ({resolved.registros.length})
             </Button>
           </div>
+
+          {/* Linha 3: Seletor de Safra em linha própria (sem conflitar com o botão X) */}
+          {safrasDisponiveis.length > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-border/60">
+              <span className="text-[11px] font-semibold text-muted-foreground mr-0.5 flex items-center gap-1">
+                <Calendar className="size-3 text-primary" />
+                Safra:
+              </span>
+              {showFiltroAtualBtn && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigateTarget({ ...target, safraId: null })
+                  }
+                  className={cn(
+                    "px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer",
+                    !target.safraId
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-background text-muted-foreground border-border hover:text-foreground"
+                  )}
+                >
+                  Filtro Atual ({activeWindows.length} safras)
+                </button>
+              )}
+              {safrasDisponiveis.map((sf) => {
+                const isSelected = effectiveSafraId === sf.id;
+                return (
+                  <button
+                    key={sf.id}
+                    type="button"
+                    onClick={() => {
+                      const nextId =
+                        target.level === "talhao" && plot
+                          ? `${plot.talhao_key}@${sf.id}`
+                          : target.id;
+                      onNavigateTarget({
+                        level: target.level,
+                        id: nextId,
+                        safraId: sf.id,
+                        initialTab: innerTab,
+                      });
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer",
+                      isSelected
+                        ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                        : "bg-background text-muted-foreground border-border hover:text-foreground"
+                    )}
+                  >
+                    {sf.nome}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </DialogHeader>
 
         {/* Corpo com rolagem */}
