@@ -767,6 +767,11 @@ export interface FieldCycleAggregateRow {
   ciclo_colheita_medio_simples: number;
   criterio_agregacao: "PONDERADO_AREA" | "MEDIA_SIMPLES_FALLBACK" | "SEM_DADOS" | string;
   taxa_ocupacao_pct: number;
+  taxa_otimizacao_pct: number;
+  taxa_ociosidade_pct: number;
+  dias_disponiveis_totais: number;
+  dias_ocupados_totais: number;
+  dias_ociosos_totais: number;
   media_dias_ocupados: number;
   media_dias_janela: number;
   talhoes_2_plus_proporcional: number;
@@ -850,7 +855,10 @@ export interface FieldCyclePlotRow {
   ocioso: boolean;
   dias_na_janela_soma: number;
   dias_ocupados_unicos: number;
+  dias_ociosos: number;
   taxa_ocupacao_pct: number;
+  taxa_otimizacao_pct: number;
+  taxa_ociosidade_pct: number;
   ciclo_proporcional: number;
   ciclo_colheita: number;
   hectares_ciclo_proporcional: number;
@@ -892,6 +900,8 @@ export interface FieldCycleEvolutionPoint {
   ciclo_proporcional: number;
   ciclo_colheita: number;
   taxa_ocupacao_pct: number;
+  taxa_otimizacao_pct?: number;
+  taxa_ociosidade_pct?: number;
   area_cadastrada_ha: number;
   area_cultivada_ha: number;
   total_talhoes: number;
@@ -908,7 +918,9 @@ export interface FieldCycleEvolutionCell {
   ciclo_proporcional: number;
   ciclo_colheita: number;
   taxa_ocupacao_pct: number;
+  taxa_otimizacao_pct?: number;
   dias_ocupados_unicos?: number;
+  dias_ociosos?: number;
   dias_janela?: number;
   area_cadastrada_ha: number;
   total_talhoes?: number;

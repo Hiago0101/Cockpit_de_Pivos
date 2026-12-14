@@ -400,6 +400,13 @@ export function CalculationAuditModal({
   const areaCad = isPlot ? plot!.area_cadastrada_ha : agg?.area_cadastrada_ha ?? 0;
   const haCicloProp = isPlot ? plot!.hectares_ciclo_proporcional : agg?.hectares_ciclo_proporcional ?? 0;
   const haCicloColh = isPlot ? plot!.hectares_ciclo_colheita : agg?.hectares_ciclo_colheita ?? 0;
+  const diasDispTotais = isPlot ? plot!.dias_janela : agg?.dias_disponiveis_totais ?? 0;
+  const diasOcupTotais = isPlot ? plot!.dias_ocupados_unicos : agg?.dias_ocupados_totais ?? 0;
+  const diasOciososTotais = isPlot ? plot!.dias_ociosos : agg?.dias_ociosos_totais ?? 0;
+  const taxaOtimPct = isPlot ? plot!.taxa_otimizacao_pct : agg?.taxa_otimizacao_pct ?? 0;
+  const taxaOciosPct = isPlot ? plot!.taxa_ociosidade_pct : agg?.taxa_ociosidade_pct ?? 0;
+  const taxaOcupAreaPct = isPlot ? plot!.taxa_ocupacao_pct : agg?.taxa_ocupacao_pct ?? 0;
+  const totalTalhoesBase = isPlot ? 1 : agg?.total_talhoes ?? 0;
 
   const totalDiasJanelaRegs = filteredRegistros.reduce((acc, r) => acc + r.dias_na_janela, 0);
   const totalAreaPlanRegs = filteredRegistros.reduce((acc, r) => acc + r.area_planejada_ha, 0);
@@ -531,7 +538,7 @@ export function CalculationAuditModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <BarChart3 className="size-3.5 text-primary" />
-                  Ciclo Proporcional na Janela (Pró-rata)
+                  Proporcional (Ocupação na Safra)
                 </span>
                 <span className="text-xl font-bold font-mono text-primary">
                   {fmtNum(valProp, 2)}
@@ -597,7 +604,7 @@ export function CalculationAuditModal({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <Calendar className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Ciclo por Data de Colheita (Integral)
+                  Por Colheita (Colheitas na Safra)
                 </span>
                 <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
                   {fmtNum(valColh, 2)}
@@ -651,6 +658,61 @@ export function CalculationAuditModal({
                   )}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Bloco 1B: Ocupação & Taxa de Otimização (Talhão-Dias × Ponderada por Área) */}
+          <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Clock className="size-3.5 text-sky-600 dark:text-sky-400" />
+                Taxa de Otimização (Talhão-Dias) × Ocupação Ponderada por Área
+              </span>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="font-mono text-xs font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30">
+                  Otimização: {fmtNum(taxaOtimPct, 1)}%
+                </Badge>
+                <Badge variant="outline" className="font-mono text-xs font-semibold bg-background text-foreground border-border">
+                  Pond. Área: {fmtNum(taxaOcupAreaPct, 1)}%
+                </Badge>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 text-[11px]">
+              <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
+                <div className="font-semibold text-foreground">
+                  1. Taxa de Otimização & Ociosidade (Talhão-Dias)
+                </div>
+                <p className="font-mono text-[10px] text-muted-foreground">
+                  Dias Disponíveis = Σ(Dias da Safra × Talhões) ={" "}
+                  <strong className="text-foreground">{diasDispTotais.toLocaleString("pt-BR")}</strong> talhão-dias
+                  {totalTalhoesBase > 0 && (
+                    <span> ({totalTalhoesBase} talhão(ões))</span>
+                  )}
+                </p>
+                <p className="font-mono text-[11px] text-foreground">
+                  Ociosidade = {diasOciososTotais.toLocaleString("pt-BR")} ÷ {diasDispTotais.toLocaleString("pt-BR")} ={" "}
+                  <strong className="text-amber-600 dark:text-amber-400">{fmtNum(taxaOciosPct, 1)}%</strong>
+                  {" · "}
+                  Otimização = ({diasDispTotais.toLocaleString("pt-BR")} − {diasOciososTotais.toLocaleString("pt-BR")}) ÷{" "}
+                  {diasDispTotais.toLocaleString("pt-BR")} ={" "}
+                  <strong className="text-sky-600 dark:text-sky-400">{fmtNum(taxaOtimPct, 1)}%</strong>
+                </p>
+              </div>
+              <div className="rounded-lg border border-border/70 bg-background/80 px-3 py-2 space-y-1">
+                <div className="font-semibold text-foreground">
+                  2. Ocupação Temporal Ponderada por Área (ha)
+                </div>
+                <p className="font-mono text-[10px] text-muted-foreground">
+                  Σ(Ocupação_t × Área_t) ÷ Σ(Área Cadastrada_t)
+                </p>
+                <p className="font-mono text-[11px] text-foreground">
+                  Ocupação ponderada sobre {fmtNum(areaCad, 2)} ha ={" "}
+                  <strong className="text-primary">{fmtNum(taxaOcupAreaPct, 1)}%</strong>
+                  {" · "}
+                  Dias ocupados totais:{" "}
+                  <strong>{diasOcupTotais.toLocaleString("pt-BR")}d</strong>
+                </p>
+              </div>
             </div>
           </div>
 
@@ -771,7 +833,7 @@ export function CalculationAuditModal({
                     </th>
                     <th className="px-3 py-2.5 text-right">Área Cad. (ha)</th>
                     <th className="px-3 py-2.5 text-right">Peso Base</th>
-                    <th className="px-3 py-2.5 text-right">Ocupação</th>
+                    <th className="px-3 py-2.5 text-right">Otimiz. / Ocios.</th>
                     <th className="px-3 py-2.5 text-right">ha-ciclo (Prop.)</th>
                     <th className="px-3 py-2.5 text-right">Ciclo Prop.</th>
                     <th className="px-3 py-2.5 text-right">Ciclo Colheita</th>
@@ -801,7 +863,10 @@ export function CalculationAuditModal({
                             <td className="px-3 py-2 text-right font-mono">{fmtNum(p.area_cadastrada_ha, 2)}</td>
                             <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmtNum(peso, 1)}%</td>
                             <td className="px-3 py-2 text-right font-mono">
-                              {p.dias_ocupados_unicos}/{p.dias_janela}d ({fmtNum(p.taxa_ocupacao_pct, 0)}%)
+                              <div>{fmtNum(p.taxa_otimizacao_pct, 1)}%</div>
+                              <div className="text-[9px] text-muted-foreground">
+                                {p.dias_ocupados_unicos}d ocup. · {p.dias_ociosos}d ocios.
+                              </div>
                             </td>
                             <td className="px-3 py-2 text-right font-mono">{fmtNum(p.hectares_ciclo_proporcional, 2)}</td>
                             <td className="px-3 py-2 text-right font-mono font-bold text-primary">
@@ -849,7 +914,12 @@ export function CalculationAuditModal({
                             </td>
                             <td className="px-3 py-2 text-right font-mono">{fmtNum(row.area_cadastrada_ha, 2)}</td>
                             <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmtNum(peso, 1)}%</td>
-                            <td className="px-3 py-2 text-right font-mono">{fmtNum(row.taxa_ocupacao_pct, 1)}%</td>
+                            <td className="px-3 py-2 text-right font-mono">
+                              <div>{fmtNum(row.taxa_otimizacao_pct, 1)}%</div>
+                              <div className="text-[9px] text-muted-foreground">
+                                Pond: {fmtNum(row.taxa_ocupacao_pct, 1)}% · {row.dias_ociosos_totais}d oc.
+                              </div>
+                            </td>
                             <td className="px-3 py-2 text-right font-mono">{fmtNum(row.hectares_ciclo_proporcional, 2)}</td>
                             <td className="px-3 py-2 text-right font-mono font-bold text-primary">
                               {fmtNum(row.ciclo_proporcional, 2)}
@@ -885,7 +955,10 @@ export function CalculationAuditModal({
                     <td className="px-3 py-2.5 text-right font-mono">{fmtNum(areaCad, 2)}</td>
                     <td className="px-3 py-2.5 text-right font-mono">100,0%</td>
                     <td className="px-3 py-2.5 text-right font-mono">
-                      {fmtNum(agg?.taxa_ocupacao_pct ?? 0, 1)}%
+                      <div>{fmtNum(taxaOtimPct, 1)}%</div>
+                      <div className="text-[9px] font-normal text-muted-foreground">
+                        Pond: {fmtNum(taxaOcupAreaPct, 1)}%
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono">{fmtNum(haCicloProp, 2)}</td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold text-primary">
