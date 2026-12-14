@@ -25,6 +25,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "melhoria",
+        modulo: "Cockpit",
+        titulo: "Novo alerta de Área Planejada maior que a área cadastrada no Talhão",
+        descricao:
+          "Adicionado na aba Alertas o indicador e filtro 'Área maior que o talhão', destacando planejamentos cuja área apontada ultrapassa a área vigente cadastrada do talhão (exibindo a comparação e o excedente em hectares), com ajuste direto da área pelo modal de edição.",
+      },
+      {
+        categoria: "melhoria",
         modulo: "Planejamento",
         titulo: "Vínculo obrigatório de Talhão (cadastro de Talhão) no Planejamento",
         descricao:

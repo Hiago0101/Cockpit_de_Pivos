@@ -776,7 +776,8 @@ export type PlanDateAlertCode =
   | "SEM_COLHEITA_REAL"
   | "RASCUNHO_NA_DATA_PLANTIO"
   | "NAO_FINALIZADO"
-  | "SEM_CICLO";
+  | "SEM_CICLO"
+  | "AREA_MAIOR_QUE_TALHAO";
 
 export interface PlanDateAlertItem {
   id: string;
@@ -798,6 +799,8 @@ export interface PlanDateAlertItem {
   variedade_descricao?: string;
   parceiro_nome?: string | null;
   area_planejada_ha: number;
+  area_talhao_cadastrada_ha?: number | null;
+  area_excedente_ha?: number;
   status: CropPlanStatus;
   status_display: string;
   data_plantio: string | null;
@@ -817,6 +820,7 @@ export interface PlanDateAlertsResponse {
     rascunho_na_data_plantio?: number;
     nao_finalizado?: number;
     sem_ciclo?: number;
+    area_maior_que_talhao?: number;
   };
   itens: PlanDateAlertItem[];
 }

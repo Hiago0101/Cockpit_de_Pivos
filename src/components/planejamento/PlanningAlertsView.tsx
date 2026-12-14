@@ -15,6 +15,7 @@ import {
   CalendarX2,
   CheckCircle2,
   Edit3,
+  Maximize2,
   RefreshCw,
   Search,
   Sprout,
@@ -56,6 +57,14 @@ function formatDateBR(iso: string | null | undefined): string {
   return iso;
 }
 
+function formatAreaBR(val: number | null | undefined): string {
+  if (val == null || Number.isNaN(Number(val))) return "—";
+  return Number(val).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 const ALERT_META: Record<
   PlanDateAlertCode,
   { label: string; className: string }
@@ -89,6 +98,11 @@ const ALERT_META: Record<
     label: "Sem ciclo vinculado",
     className:
       "bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30",
+  },
+  AREA_MAIOR_QUE_TALHAO: {
+    label: "Área maior que talhão",
+    className:
+      "bg-red-500/15 text-red-800 dark:text-red-300 border-red-500/30",
   },
 };
 
@@ -162,6 +176,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
   const [formColheitaReal, setFormColheitaReal] = useState("");
   const [formStatus, setFormStatus] = useState<CropPlanStatus>("PLANEJADO");
   const [formCicloId, setFormCicloId] = useState<string>("");
+  const [formAreaPlanejada, setFormAreaPlanejada] = useState<string>("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -199,6 +214,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       data_colheita_real?: string | null;
       status?: CropPlanStatus;
       ciclo?: string | null;
+      area_planejada_ha?: number;
     }) => {
       const { id, ...body } = payload;
       return api.updatePlan(id, body as any);
@@ -211,7 +227,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       queryClient.invalidateQueries({ queryKey: ["planos-gantt"] });
     },
     onError: (err: any) => {
-      toast.error(err?.message || "Erro ao atualizar datas do planejamento.");
+      toast.error(err?.message || "Erro ao atualizar planejamento.");
     },
   });
 
@@ -255,6 +271,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
     let rascunho_na_data_plantio = 0;
     let nao_finalizado = 0;
     let sem_ciclo = 0;
+    let area_maior_que_talhao = 0;
 
     for (const item of itensFiltradosPorSafra) {
       if (item.alertas.includes("SEM_PREVISAO_COLHEITA")) sem_previsao_colheita++;
@@ -263,6 +280,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       if (item.alertas.includes("RASCUNHO_NA_DATA_PLANTIO")) rascunho_na_data_plantio++;
       if (item.alertas.includes("NAO_FINALIZADO")) nao_finalizado++;
       if (item.alertas.includes("SEM_CICLO")) sem_ciclo++;
+      if (item.alertas.includes("AREA_MAIOR_QUE_TALHAO")) area_maior_que_talhao++;
     }
 
     return {
@@ -273,6 +291,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       rascunho_na_data_plantio,
       nao_finalizado,
       sem_ciclo,
+      area_maior_que_talhao,
     };
   }, [itensFiltradosPorSafra]);
 
@@ -350,6 +369,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       cultura_safra: (item: PlanDateAlertItem) =>
         `${item.cultura_nome || ""} ${item.variedade_descricao || ""} ${item.safra_nome || ""}`.trim(),
       ciclo: (item: PlanDateAlertItem) => item.ciclo_descricao || "",
+      area_planejada: (item: PlanDateAlertItem) => Number(item.area_planejada_ha || 0),
       data_plantio: (item: PlanDateAlertItem) => item.data_plantio || "",
       data_colheita_prevista: (item: PlanDateAlertItem) => item.data_colheita_prevista || "",
       data_plantio_real: (item: PlanDateAlertItem) => item.data_plantio_real || "",
@@ -384,18 +404,45 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
     setFormColheitaReal(item.data_colheita_real ?? "");
     setFormStatus(item.status || "PLANEJADO");
     setFormCicloId(item.ciclo_id ?? "");
+    setFormAreaPlanejada(
+      item.area_planejada_ha != null ? String(item.area_planejada_ha) : ""
+    );
   };
 
   const handleSaveDates = () => {
     if (!editingItem) return;
+    const isAreaAlert = editingItem.alertas.includes("AREA_MAIOR_QUE_TALHAO");
+    let parsedArea: number | undefined;
+    if (isAreaAlert) {
+      const normalized = formAreaPlanejada.replace(",", ".").trim();
+      const num = Number(normalized);
+      if (!normalized || Number.isNaN(num) || num <= 0) {
+        toast.error("Informe uma área planejada válida maior que zero.");
+        return;
+      }
+      parsedArea = num;
+    }
+
     updateMutation.mutate({
       id: editingItem.id,
-      data_colheita_prevista: formColheitaPrevista || null,
-      data_plantio_real: formPlantioReal || null,
-      data_colheita_real: formColheitaReal || null,
-      status: formStatus,
+      ...(editingItem.alertas.includes("SEM_PREVISAO_COLHEITA")
+        ? { data_colheita_prevista: formColheitaPrevista || null }
+        : {}),
+      ...(editingItem.alertas.includes("SEM_PLANTIO_REAL")
+        ? { data_plantio_real: formPlantioReal || null }
+        : {}),
+      ...(editingItem.alertas.includes("SEM_COLHEITA_REAL")
+        ? { data_colheita_real: formColheitaReal || null }
+        : {}),
+      ...(editingItem.alertas.includes("RASCUNHO_NA_DATA_PLANTIO") ||
+      editingItem.alertas.includes("NAO_FINALIZADO")
+        ? { status: formStatus }
+        : {}),
       ...(editingItem.alertas.includes("SEM_CICLO")
         ? { ciclo: formCicloId || null }
+        : {}),
+      ...(isAreaAlert && parsedArea !== undefined
+        ? { area_planejada_ha: parsedArea }
         : {}),
     });
   };
@@ -443,7 +490,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       </div>
 
       {/* Cards de Resumo (clicáveis para filtrar) */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 2xl:grid-cols-8">
         <button
           type="button"
           onClick={() => setTipoFiltro("TODOS")}
@@ -463,7 +510,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
             {resumo.total}
           </p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            Planejamentos com datas incompletas
+            Planejamentos com pendências ou divergências
           </p>
         </button>
 
@@ -604,6 +651,29 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
             Planejamentos sem ciclo vinculado
           </p>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setTipoFiltro("AREA_MAIOR_QUE_TALHAO")}
+          className={`rounded-xl border p-4 text-left transition-all ${
+            tipoFiltro === "AREA_MAIOR_QUE_TALHAO"
+              ? "border-red-500 bg-red-500/10 ring-1 ring-red-500/30"
+              : "border-border bg-card hover:bg-muted/40"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">
+              Área &gt; Talhão
+            </span>
+            <Maximize2 className="size-4 text-red-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-red-600 dark:text-red-400">
+            {resumo.area_maior_que_talhao ?? 0}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Área apontada maior que a cadastrada
+          </p>
+        </button>
       </div>
 
       {/* Barra de Filtros */}
@@ -665,6 +735,9 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
               <SelectItem value="SEM_CICLO">
                 Sem ciclo vinculado
               </SelectItem>
+              <SelectItem value="AREA_MAIOR_QUE_TALHAO">
+                Área maior que o talhão
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -691,11 +764,11 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
           <div className="flex flex-col items-center justify-center gap-2 p-10 text-center">
             <CheckCircle2 className="size-10 text-emerald-500" />
             <p className="text-sm font-semibold text-foreground">
-              Nenhuma pendência de datas encontrada
+              Nenhuma pendência encontrada
             </p>
             <p className="text-xs text-muted-foreground max-w-md">
-              Todos os planejamentos filtrados possuem previsão de colheita e
-              datas reais preenchidas conforme o cronograma.
+              Todos os planejamentos filtrados estão com datas, ciclos e áreas
+              consistentes com o cadastro.
             </p>
           </div>
         ) : (
@@ -724,6 +797,9 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
                   </SortableTh>
                   <SortableTh columnKey="ciclo" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
                     Ciclo
+                  </SortableTh>
+                  <SortableTh columnKey="area_planejada" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
+                    Área (ha)
                   </SortableTh>
                   <SortableTh columnKey="data_plantio" sortKey={alertSortKey} sortDir={alertSortDir} onSort={toggleAlertSort} className="px-4 py-3">
                     Plantio Prev.
@@ -782,6 +858,34 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
                           Sem ciclo
                         </span>
                       )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {(() => {
+                        const isExcedida = item.alertas.includes("AREA_MAIOR_QUE_TALHAO");
+                        return (
+                          <div>
+                            <div
+                              className={`font-semibold ${
+                                isExcedida
+                                  ? "text-red-600 dark:text-red-400"
+                                  : "text-foreground"
+                              }`}
+                            >
+                              {formatAreaBR(item.area_planejada_ha)} ha
+                            </div>
+                            {item.area_talhao_cadastrada_ha != null && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Talhão: {formatAreaBR(item.area_talhao_cadastrada_ha)} ha
+                                {isExcedida && (item.area_excedente_ha ?? 0) > 0 && (
+                                  <span className="ml-1 font-semibold text-red-600 dark:text-red-400">
+                                    (+{formatAreaBR(item.area_excedente_ha)})
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap font-medium">
                       {formatDateBR(item.data_plantio)}
@@ -982,6 +1086,50 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+              )}
+
+              {editingItem.alertas.includes("AREA_MAIOR_QUE_TALHAO") && (
+                <div className="space-y-1.5 rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="alert-area-planejada">
+                      Área Planejada (ha)
+                    </Label>
+                    {editingItem.area_talhao_cadastrada_ha != null && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormAreaPlanejada(
+                            String(editingItem.area_talhao_cadastrada_ha)
+                          )
+                        }
+                        className="text-[11px] font-medium text-primary hover:underline"
+                      >
+                        Usar área do talhão ({formatAreaBR(editingItem.area_talhao_cadastrada_ha)} ha)
+                      </button>
+                    )}
+                  </div>
+                  <Input
+                    id="alert-area-planejada"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={formAreaPlanejada}
+                    onChange={(e) => setFormAreaPlanejada(e.target.value)}
+                  />
+                  {editingItem.area_talhao_cadastrada_ha != null && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Área cadastrada no talhão:{" "}
+                      <strong className="text-foreground">
+                        {formatAreaBR(editingItem.area_talhao_cadastrada_ha)} ha
+                      </strong>
+                      {(editingItem.area_excedente_ha ?? 0) > 0 && (
+                        <span className="ml-1 font-semibold text-red-600 dark:text-red-400">
+                          (excedente atual: +{formatAreaBR(editingItem.area_excedente_ha)} ha)
+                        </span>
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
