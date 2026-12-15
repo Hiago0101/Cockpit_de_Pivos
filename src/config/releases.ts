@@ -25,6 +25,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
     alteracoes: [
       {
         categoria: "melhoria",
+        modulo: "Cockpit",
+        titulo: "Indicador visual de carregamento ao alterar filtros e recarregar dados",
+        descricao:
+          "Adicionada barra de progresso animada e selo flutuante de atualização ('Atualizando dados...' / 'Recalculando...') mantendo o conteúdo anterior visível e esmaecido enquanto os filtros recarregam nas telas de Indicadores, Eficiência dos Talhões/Pivôs, Cronograma do Cockpit, Planejamento e Alertas, evitando dúvidas sobre dados ainda em atualização.",
+      },
+      {
+        categoria: "melhoria",
         modulo: "Indicadores",
         titulo: "Seleção de safras exibidas nas tabelas e curva de Evolução entre Safras",
         descricao:

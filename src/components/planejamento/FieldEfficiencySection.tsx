@@ -12,6 +12,7 @@ import {
 import { StatusBadge } from "./StatusBadge";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { IndeterminateProgressBar, RefreshingOverlay } from "@/components/common/RefreshingOverlay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -594,7 +595,9 @@ export function FieldEfficiencySection({
   return (
     <div className="space-y-4">
       {/* Barra Superior de Controles do Indicador (extensível para futuros indicadores de talhões) */}
-      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <IndeterminateProgressBar active={loading} />
+        <div className="p-4 space-y-3">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge
@@ -604,6 +607,15 @@ export function FieldEfficiencySection({
               <Layers className="size-3.5" />
               Indicador: Ciclo {terms.dosPluralCap}
             </Badge>
+            {loading && (
+              <Badge
+                variant="outline"
+                className="text-[11px] gap-1.5 py-0.5 px-2 bg-primary/10 text-primary border-primary/30 font-semibold"
+              >
+                <RefreshCw className="size-3 animate-spin text-primary" />
+                Recalculando...
+              </Badge>
+            )}
 
             {data.contexto.janelas_ativas.length > 0 && (
               <span className="text-[11px] text-muted-foreground flex items-center gap-1">
@@ -831,8 +843,14 @@ export function FieldEfficiencySection({
             </span>
           </div>
         )}
+        </div>
       </div>
 
+      <RefreshingOverlay
+        isLoading={loading}
+        message={`Recalculando eficiência ${terms.dosPlural}...`}
+      >
+      <div className="space-y-4">
       {/* Cards KPI Principais (5 cards: mantendo Ocupação Temporal e adicionando Taxa de Otimização) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <button
@@ -3154,6 +3172,8 @@ export function FieldEfficiencySection({
           )}
         </div>
       )}
+      </div>
+      </RefreshingOverlay>
 
       {/* Modal Reutilizável de Memória de Cálculo Auditável */}
       <CalculationAuditModal

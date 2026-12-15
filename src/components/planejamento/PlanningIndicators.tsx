@@ -15,6 +15,7 @@ import { PlanningEfficiencySection, getEfficiencyStyle } from "./PlanningEfficie
 import { FieldEfficiencySection } from "./FieldEfficiencySection";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { IrrigationFilterSelect } from "@/components/common/IrrigationFilterSelect";
+import { IndeterminateProgressBar, RefreshingOverlay } from "@/components/common/RefreshingOverlay";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -251,6 +252,8 @@ export function PlanningIndicators() {
   const [selectedSeasons, setSelectedSeasons] = useState<string[]>([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const hasInitializedDefaultSafraRef = useRef(false);
+  const indicatorsReqIdRef = useRef(0);
+  const fieldEffReqIdRef = useRef(0);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
@@ -341,6 +344,7 @@ export function PlanningIndicators() {
   );
 
   const loadIndicators = useCallback(async () => {
+    const reqId = ++indicatorsReqIdRef.current;
     setLoading(true);
     try {
       const data = await api.getPlanIndicators({
@@ -354,11 +358,17 @@ export function PlanningIndicators() {
         data_fim: endDate || undefined,
         tolerancia_dias: toleranciaDias,
       });
-      setIndicators(data);
+      if (reqId === indicatorsReqIdRef.current) {
+        setIndicators(data);
+      }
     } catch {
-      setIndicators(null);
+      if (reqId === indicatorsReqIdRef.current) {
+        setIndicators(null);
+      }
     } finally {
-      setLoading(false);
+      if (reqId === indicatorsReqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSeasons, selectedFarms, selectedCrops, selectedPartners, selectedStatuses, selectedIrrigations, startDate, endDate, toleranciaDias]);
 
@@ -368,6 +378,7 @@ export function PlanningIndicators() {
   }, [catalogLoaded, loadIndicators]);
 
   const loadFieldEfficiency = useCallback(async () => {
+    const reqId = ++fieldEffReqIdRef.current;
     setLoadingFieldEfficiency(true);
     try {
       const data = await api.getFieldEfficiency({
@@ -381,11 +392,17 @@ export function PlanningIndicators() {
         data_fim: endDate || undefined,
         incluir_sem_planejamento: incluirSemPlanejamento,
       });
-      setFieldEfficiency(data);
+      if (reqId === fieldEffReqIdRef.current) {
+        setFieldEfficiency(data);
+      }
     } catch {
-      setFieldEfficiency(null);
+      if (reqId === fieldEffReqIdRef.current) {
+        setFieldEfficiency(null);
+      }
     } finally {
-      setLoadingFieldEfficiency(false);
+      if (reqId === fieldEffReqIdRef.current) {
+        setLoadingFieldEfficiency(false);
+      }
     }
   }, [
     selectedSeasons,
@@ -482,6 +499,7 @@ export function PlanningIndicators() {
   }
 
   const ind = indicators;
+  const isAnyLoading = loading || (activeSubTab === "talhoes" && loadingFieldEfficiency);
   const totalArea = ind?.area_total_planejada_ha || 0;
   const effResumo = ind?.eficiencia_planejamento?.resumo;
   const effPlantio = ind?.eficiencia_planejamento?.plantio;
@@ -491,21 +509,26 @@ export function PlanningIndicators() {
   return (
     <div className="space-y-4">
       {/* Barra de Filtros dos Indicadores */}
-      <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3.5">
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <IndeterminateProgressBar active={isAnyLoading} />
+        <div className="p-4 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
               <BarChart3 className="size-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-bold text-foreground">
                   Indicadores de Planejamento Agrícola
                 </h3>
-                {loading && (
-                  <Badge variant="outline" className="text-[10px] gap-1 py-0 px-1.5 text-muted-foreground">
-                    <RefreshCw className="size-2.5 animate-spin text-primary" />
-                    Atualizando...
+                {isAnyLoading && (
+                  <Badge
+                    variant="outline"
+                    className="text-[11px] gap-1.5 py-0.5 px-2 bg-primary/10 text-primary border-primary/30 font-semibold"
+                  >
+                    <RefreshCw className="size-3 animate-spin text-primary" />
+                    Atualizando dados...
                   </Badge>
                 )}
               </div>
@@ -596,10 +619,16 @@ export function PlanningIndicators() {
             }}
           />
         </div>
+        </div>
       </div>
 
       {/* Cards de Métricas Principais */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div
+        className={cn(
+          "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 transition-opacity duration-200",
+          loading && "opacity-60"
+        )}
+      >
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between text-muted-foreground text-xs">
             <span>Área Total Planejada</span>
@@ -742,12 +771,17 @@ export function PlanningIndicators() {
       </div>
 
       {activeSubTab === "eficiencia" ? (
-        <PlanningEfficiencySection
-          data={ind?.eficiencia_planejamento}
-          toleranciaDias={toleranciaDias}
-          onToleranciaChange={setToleranciaDias}
-          loading={loading}
-        />
+        <RefreshingOverlay
+          isLoading={loading}
+          message="Atualizando eficiência de planejamento..."
+        >
+          <PlanningEfficiencySection
+            data={ind?.eficiencia_planejamento}
+            toleranciaDias={toleranciaDias}
+            onToleranciaChange={setToleranciaDias}
+            loading={loading}
+          />
+        </RefreshingOverlay>
       ) : activeSubTab === "talhoes" ? (
         <FieldEfficiencySection
           data={fieldEfficiency}
@@ -759,7 +793,11 @@ export function PlanningIndicators() {
           isOnlyPivot={isOnlyPivot}
         />
       ) : (
-        <>
+        <RefreshingOverlay
+          isLoading={loading}
+          message="Atualizando visão geral dos indicadores..."
+        >
+        <div className="space-y-4">
 
       {/* Seção: Distribuição por Condição / Tipo de Irrigação */}
       {ind?.area_por_irrigacao && (
@@ -1072,7 +1110,8 @@ export function PlanningIndicators() {
           </div>
         )}
       </div>
-        </>
+        </div>
+        </RefreshingOverlay>
       )}
     </div>
   );

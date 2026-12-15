@@ -42,6 +42,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { IndeterminateProgressBar, RefreshingOverlay } from "@/components/common/RefreshingOverlay";
 import {
   IrrigationFilterSelect,
   computeIrrigationCounts,
@@ -1414,6 +1415,14 @@ export function BatchPivotPlanningView() {
       </div>
 
       {/* Lista de Talhões Físicos com Cadastro em Linha de Culturas */}
+      <IndeterminateProgressBar
+        active={isLoading || isRefreshing}
+        className="rounded-full"
+      />
+      <RefreshingOverlay
+        isLoading={isRefreshing && !isLoading}
+        message="Atualizando planejamentos..."
+      >
       <div className="space-y-4">
         {safraFilters.length === 0 ? (
           <div className="p-12 text-center rounded-2xl border-2 border-dashed border-primary/20 bg-primary/5 flex flex-col items-center justify-center max-w-xl mx-auto my-6 space-y-3">
@@ -2892,6 +2901,7 @@ export function BatchPivotPlanningView() {
           })
         )}
       </div>
+      </RefreshingOverlay>
 
       {/* Modal Unificado de Edição de Shape e Divisão de Talhão da Cultura */}
       {cultureShapeModalOpen && targetPlanForShape && targetFieldForShape && (
