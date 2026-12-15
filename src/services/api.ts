@@ -757,6 +757,7 @@ export interface FieldCycleAggregateRow {
   total_talhoes: number;
   talhoes_com_cultivo: number;
   talhoes_sem_cultivo: number;
+  total_ciclos?: number;
   total_planos: number;
   area_cadastrada_ha: number;
   area_cultivada_ha: number;
@@ -789,6 +790,24 @@ export interface FieldCycleAggregateRow {
   distribuicao_colheita: FieldCycleDistributionBand[];
 }
 
+export interface FieldCyclePlanDetail {
+  plano_id: string;
+  id_externo?: string;
+  cultura_nome: string;
+  variedade_descricao?: string;
+  parceiro_nome?: string | null;
+  status: CropPlanStatus | string;
+  status_display: string;
+  data_plantio: string;
+  data_colheita: string;
+  origem_plantio: "REAL" | "PREVISTO";
+  origem_colheita: "REAL" | "PREVISTO";
+  dias_plano: number;
+  area_planejada_ha: number;
+  eh_menor_plantio: boolean;
+  eh_maior_colheita: boolean;
+}
+
 export interface FieldCyclePlanRecord {
   plano_id: string;
   id_externo?: string;
@@ -804,13 +823,19 @@ export interface FieldCyclePlanRecord {
   pivo_talhao_codigo: string;
   talhao_fisico_id: string;
   talhao_fisico_codigo: string;
+  ciclo_id?: string | null;
   ciclo_agricola: string;
   ciclo_agricola_cor: string;
+  sem_ciclo?: boolean;
   cultura_nome: string;
+  culturas_resumo?: string[];
   variedade_descricao?: string;
   parceiro_nome?: string | null;
   status: CropPlanStatus | string;
   status_display: string;
+  statuses?: string[];
+  qtd_planos?: number;
+  planos_detalhe?: FieldCyclePlanDetail[];
   data_plantio: string;
   data_colheita: string;
   origem_plantio: "REAL" | "PREVISTO";
@@ -865,6 +890,7 @@ export interface FieldCyclePlotRow {
   area_cadastrada_ha: number;
   origem_area: string;
   area_cultivada_ha: number;
+  ciclos_count?: number;
   planos_count: number;
   ocioso: boolean;
   dias_na_janela_soma: number;
@@ -1025,6 +1051,7 @@ export interface FieldEfficiencyResponse {
     motivo_base_talhoes: string;
     janelas_ativas: FieldCycleWindowInfo[];
     multiplas_safras_ativas: boolean;
+    total_ciclos_considerados?: number;
     total_planos_considerados: number;
     total_registros_excluidos: number;
     filtros: Record<string, any>;

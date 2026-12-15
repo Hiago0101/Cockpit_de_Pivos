@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { Fragment, useMemo, useState, useEffect } from "react";
 import {
   type FieldEfficiencyResponse,
   type FieldCycleMetricMode,
@@ -9,6 +9,7 @@ import {
   getUnitTerms,
   type AuditTarget,
 } from "./CalculationAuditModal";
+import { StatusBadge } from "./StatusBadge";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +24,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Droplets,
@@ -165,6 +167,9 @@ export function FieldEfficiencySection({
 
   // Modal de Memória de Cálculo Auditável
   const [auditTarget, setAuditTarget] = useState<AuditTarget | null>(null);
+  // Expansão inline na tabela de Talhões Lógicos (Nível Ciclos → Nível Culturas/Variedades)
+  const [expandedPlotRows, setExpandedPlotRows] = useState<Record<string, boolean>>({});
+  const [expandedPlotCycleKeys, setExpandedPlotCycleKeys] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setCurrentPage(1);
@@ -924,7 +929,9 @@ export function FieldEfficiencySection({
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground flex items-center justify-between gap-2">
             <span>
-              {fmtNum(consolidado.area_cadastrada_ha, 1)} ha · {data.contexto.total_planos_considerados} planos
+              {fmtNum(consolidado.area_cadastrada_ha, 1)} ha ·{" "}
+              {data.contexto.total_ciclos_considerados ?? data.contexto.total_planos_considerados} ciclos ·{" "}
+              {data.contexto.total_planos_considerados} plan.
             </span>
             {data.contexto.total_registros_excluidos > 0 && (
               <span className="text-amber-600 dark:text-amber-400 font-semibold">
@@ -1643,114 +1650,322 @@ export function FieldEfficiencySection({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {paginatedTalhoes.map((t: FieldCyclePlotRow) => (
-                        <tr key={t.row_id} className="hover:bg-muted/30">
-                          <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-semibold text-foreground">
-                                {t.pivo_talhao_codigo}
-                              </span>
-                              {t.talhao_fisico_codigo &&
-                                t.talhao_fisico_codigo !== t.pivo_talhao_codigo && (
-                                  <span className="text-[10px] px-1.5 py-0 rounded bg-muted text-muted-foreground">
-                                    {t.talhao_fisico_codigo}
+                      {paginatedTalhoes.map((t: FieldCyclePlotRow) => {
+                        const isRowExpanded = Boolean(expandedPlotRows[t.row_id]);
+                        const ciclosCount = t.ciclos_count ?? t.registros.length;
+
+                        return (
+                          <Fragment key={t.row_id}>
+                            <tr className={cn("hover:bg-muted/30", isRowExpanded && "bg-primary/5")}>
+                              <td className="px-4 py-2.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-foreground">
+                                    {t.pivo_talhao_codigo}
+                                  </span>
+                                  {t.talhao_fisico_codigo &&
+                                    t.talhao_fisico_codigo !== t.pivo_talhao_codigo && (
+                                      <span className="text-[10px] px-1.5 py-0 rounded bg-muted text-muted-foreground">
+                                        {t.talhao_fisico_codigo}
+                                      </span>
+                                    )}
+                                  {t.condicao_irrigacao === "IRRIGADO" ? (
+                                    <Droplets className="size-3 text-sky-500" />
+                                  ) : t.condicao_irrigacao === "SEQUEIRO" ? (
+                                    <Sun className="size-3 text-amber-500" />
+                                  ) : null}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground">
+                                  {t.fazenda_nome}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                                    {t.safra_nome}
+                                  </Badge>
+                                  {t.ocioso ? (
+                                    <span className="text-[11px] text-muted-foreground italic">
+                                      Sem planejamento na janela
+                                    </span>
+                                  ) : (
+                                    <>
+                                      {t.ciclos_agricolas.map((ca) => (
+                                        <span
+                                          key={ca.descricao}
+                                          className="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-semibold border"
+                                          style={{
+                                            borderColor: `${ca.cor}55`,
+                                            backgroundColor: `${ca.cor}18`,
+                                            color: ca.cor,
+                                          }}
+                                        >
+                                          {ca.descricao}
+                                        </span>
+                                      ))}
+                                      <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                        <Sprout className="size-3 text-primary" />
+                                        {t.culturas.join(", ")} ({ciclosCount} {ciclosCount === 1 ? "ciclo" : "ciclos"} · {t.planos_count} plan.)
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                                <div>{fmtNum(t.area_cadastrada_ha, 2)}</div>
+                                {t.alerta_area_excedida && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-[9px] text-red-600 dark:text-red-400 font-semibold"
+                                    title="Há ciclo com área planejada maior que a cadastrada no talhão"
+                                  >
+                                    <AlertTriangle className="size-2.5" /> Área excedida
                                   </span>
                                 )}
-                              {t.condicao_irrigacao === "IRRIGADO" ? (
-                                <Droplets className="size-3 text-sky-500" />
-                              ) : t.condicao_irrigacao === "SEQUEIRO" ? (
-                                <Sun className="size-3 text-amber-500" />
-                              ) : null}
-                            </div>
-                            <div className="text-[10px] text-muted-foreground">
-                              {t.fazenda_nome}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <Badge variant="outline" className="text-[10px] py-0 px-1.5">
-                                {t.safra_nome}
-                              </Badge>
-                              {t.ocioso ? (
-                                <span className="text-[11px] text-muted-foreground italic">
-                                  Sem planejamento na janela
-                                </span>
-                              ) : (
-                                <>
-                                  {t.ciclos_agricolas.map((ca) => (
-                                    <span
-                                      key={ca.descricao}
-                                      className="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-semibold border"
-                                      style={{
-                                        borderColor: `${ca.cor}55`,
-                                        backgroundColor: `${ca.cor}18`,
-                                        color: ca.cor,
-                                      }}
-                                    >
-                                      {ca.descricao}
-                                    </span>
-                                  ))}
-                                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                                    <Sprout className="size-3 text-primary" />
-                                    {t.culturas.join(", ")} ({t.planos_count})
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                                <div className="font-semibold text-foreground">
+                                  {t.dias_ocupados_unicos}d{" "}
+                                  <span className="text-[10px] font-normal text-muted-foreground">
+                                    / {t.dias_janela}d
                                   </span>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
-                            <div>{fmtNum(t.area_cadastrada_ha, 2)}</div>
-                            {t.alerta_area_excedida && (
-                              <span
-                                className="inline-flex items-center gap-0.5 text-[9px] text-red-600 dark:text-red-400 font-semibold"
-                                title="Há registro com área planejada maior que a cadastrada no talhão"
-                              >
-                                <AlertTriangle className="size-2.5" /> Área excedida
-                              </span>
+                                </div>
+                                <div className="mt-1 h-1.5 w-20 ml-auto rounded-full bg-muted overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-sky-500"
+                                    style={{ width: `${Math.min(100, t.taxa_ocupacao_pct)}%` }}
+                                  />
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
+                                <span className={getCycleColorClass(t.ciclo_proporcional)}>
+                                  {fmtNum(t.ciclo_proporcional, 2)}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                                {fmtNum(t.ciclo_colheita, 2)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {t.registros.length > 0 && (
+                                    <Button
+                                      type="button"
+                                      variant={isRowExpanded ? "secondary" : "outline"}
+                                      size="sm"
+                                      className={cn(
+                                        "h-7 px-2 text-xs gap-1 cursor-pointer",
+                                        isRowExpanded && "bg-primary/15 text-primary border-primary/30 font-semibold"
+                                      )}
+                                      onClick={() =>
+                                        setExpandedPlotRows((prev) => ({
+                                          ...prev,
+                                          [t.row_id]: !prev[t.row_id],
+                                        }))
+                                      }
+                                      title="Expandir ciclos do talhão e visualizar culturas/variedades plantadas"
+                                    >
+                                      <Sprout className="size-3 text-primary" />
+                                      <span>Ciclos ({t.registros.length})</span>
+                                      {isRowExpanded ? (
+                                        <ChevronDown className="size-3" />
+                                      ) : (
+                                        <ChevronRight className="size-3" />
+                                      )}
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30 cursor-pointer"
+                                    onClick={() =>
+                                      setAuditTarget({
+                                        level: "talhao",
+                                        id: t.row_id,
+                                        safraId: null,
+                                      })
+                                    }
+                                  >
+                                    <Eye className="size-3" />
+                                    Detalhar
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+
+                            {isRowExpanded && t.registros.length > 0 && (
+                              <tr className="bg-muted/20">
+                                <td colSpan={7} className="px-4 py-3 border-t border-dashed border-border/80">
+                                  <div className="rounded-lg border border-primary/25 bg-background overflow-hidden">
+                                    <div className="px-3 py-2 bg-primary/5 border-b border-border/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                      <span className="font-semibold text-foreground flex items-center gap-1.5">
+                                        <Layers className="size-3.5 text-primary" />
+                                        Ciclos consolidados de {t.pivo_talhao_codigo} ({t.safra_nome})
+                                      </span>
+                                      <span className="text-[10px] text-muted-foreground">
+                                        Cada ciclo usa a menor data de plantio e a maior data de colheita · Clique em <strong>Ver Culturas</strong> para abrir o nível de culturas/variedades
+                                      </span>
+                                    </div>
+                                    <div className="divide-y divide-border/60">
+                                      {t.registros.map((reg) => {
+                                        const cycleKey = `${t.row_id}::${reg.plano_id}`;
+                                        const isCycleOpen = Boolean(expandedPlotCycleKeys[cycleKey]);
+                                        const detalhes = reg.planos_detalhe || [];
+                                        const qtdPlanos = reg.qtd_planos ?? (detalhes.length || 1);
+
+                                        return (
+                                          <div key={cycleKey} className="p-2.5 space-y-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                              <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                  className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border"
+                                                  style={{
+                                                    borderColor: `${reg.ciclo_agricola_cor}66`,
+                                                    backgroundColor: `${reg.ciclo_agricola_cor}1F`,
+                                                    color: reg.ciclo_agricola_cor,
+                                                  }}
+                                                >
+                                                  {reg.ciclo_agricola}
+                                                </span>
+                                                <span className="font-mono text-[11px] font-semibold text-foreground">
+                                                  {fmtDateBR(reg.data_plantio)} → {fmtDateBR(reg.data_colheita)}
+                                                </span>
+                                                <span className="text-[10px] text-muted-foreground">
+                                                  ({reg.ciclo_total_dias}d · {reg.dias_na_janela}d na janela)
+                                                </span>
+                                                <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                                  <Sprout className="size-3 text-primary" />
+                                                  {reg.cultura_nome}
+                                                </span>
+                                              </div>
+
+                                              <div className="flex items-center gap-3 flex-wrap">
+                                                <div className="flex items-center gap-2 font-mono text-[11px]">
+                                                  <span className="text-primary font-bold">
+                                                    Prop.: {fmtNum(reg.ciclo_proporcional, 2)}
+                                                  </span>
+                                                  <span className="text-muted-foreground">·</span>
+                                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                                    Colh.: {fmtNum(reg.ciclo_colheita, 2)}
+                                                  </span>
+                                                </div>
+
+                                                <Button
+                                                  type="button"
+                                                  size="sm"
+                                                  variant={isCycleOpen ? "secondary" : "outline"}
+                                                  onClick={() =>
+                                                    setExpandedPlotCycleKeys((prev) => ({
+                                                      ...prev,
+                                                      [cycleKey]: !prev[cycleKey],
+                                                    }))
+                                                  }
+                                                  className={cn(
+                                                    "h-6 px-2 text-[11px] gap-1 cursor-pointer",
+                                                    isCycleOpen && "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 font-semibold"
+                                                  )}
+                                                  title="Abrir nível extra (apenas visualização) com as culturas e variedades plantadas neste ciclo"
+                                                >
+                                                  <Sprout className="size-3" />
+                                                  <span>Ver Culturas ({qtdPlanos})</span>
+                                                  {isCycleOpen ? (
+                                                    <ChevronDown className="size-3" />
+                                                  ) : (
+                                                    <ChevronRight className="size-3" />
+                                                  )}
+                                                </Button>
+                                              </div>
+                                            </div>
+
+                                            {isCycleOpen && (
+                                              <div className="rounded-md border border-border/80 bg-muted/20 overflow-x-auto">
+                                                <div className="px-2.5 py-1 bg-muted/40 border-b border-border/60 text-[10px] text-muted-foreground flex items-center justify-between gap-2">
+                                                  <span className="font-semibold text-foreground">
+                                                    Culturas / Variedades plantadas neste ciclo (apenas visualização)
+                                                  </span>
+                                                  <span>Não altera nem duplica a contagem do ciclo</span>
+                                                </div>
+                                                {detalhes.length === 0 ? (
+                                                  <div className="px-3 py-2 text-[11px] text-muted-foreground">
+                                                    {reg.cultura_nome}
+                                                    {reg.variedade_descricao ? ` — ${reg.variedade_descricao}` : ""}
+                                                  </div>
+                                                ) : (
+                                                  <table className="w-full text-left text-[11px]">
+                                                    <thead className="border-b border-border/60 text-[10px] font-semibold uppercase text-muted-foreground">
+                                                      <tr>
+                                                        <th className="px-2.5 py-1.5">Cultura / Variedade</th>
+                                                        <th className="px-2.5 py-1.5">Parceiro</th>
+                                                        <th className="px-2.5 py-1.5">Status</th>
+                                                        <th className="px-2.5 py-1.5">Plantio → Colheita</th>
+                                                        <th className="px-2.5 py-1.5 text-right">Duração</th>
+                                                        <th className="px-2.5 py-1.5 text-right">Área (ha)</th>
+                                                      </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-border/40">
+                                                      {detalhes.map((d) => (
+                                                        <tr key={d.plano_id} className="hover:bg-background/60">
+                                                          <td className="px-2.5 py-1.5">
+                                                            <div className="font-semibold text-foreground">
+                                                              {d.cultura_nome}
+                                                            </div>
+                                                            {d.variedade_descricao && (
+                                                              <div className="text-[10px] text-muted-foreground">
+                                                                {d.variedade_descricao}
+                                                              </div>
+                                                            )}
+                                                          </td>
+                                                          <td className="px-2.5 py-1.5 text-muted-foreground">
+                                                            {d.parceiro_nome || "—"}
+                                                          </td>
+                                                          <td className="px-2.5 py-1.5">
+                                                            <StatusBadge status={d.status as any} className="text-[9px] py-0 px-1.5" />
+                                                          </td>
+                                                          <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                            <div className="font-mono text-foreground">
+                                                              {fmtDateBR(d.data_plantio)} → {fmtDateBR(d.data_colheita)}
+                                                            </div>
+                                                            <div className="flex items-center gap-1 mt-0.5 flex-wrap text-[9px]">
+                                                              <span className="px-1 rounded bg-muted text-muted-foreground">
+                                                                P: {d.origem_plantio === "REAL" ? "Real" : "Prev."}
+                                                              </span>
+                                                              <span className="px-1 rounded bg-muted text-muted-foreground">
+                                                                C: {d.origem_colheita === "REAL" ? "Real" : "Prev."}
+                                                              </span>
+                                                              {detalhes.length > 1 && d.eh_menor_plantio && (
+                                                                <span className="px-1.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                                                  Menor plantio
+                                                                </span>
+                                                              )}
+                                                              {detalhes.length > 1 && d.eh_maior_colheita && (
+                                                                <span className="px-1.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold">
+                                                                  Maior colheita
+                                                                </span>
+                                                              )}
+                                                            </div>
+                                                          </td>
+                                                          <td className="px-2.5 py-1.5 text-right font-mono">
+                                                            {d.dias_plano}d
+                                                          </td>
+                                                          <td className="px-2.5 py-1.5 text-right font-mono font-medium">
+                                                            {fmtNum(d.area_planejada_ha, 2)} ha
+                                                          </td>
+                                                        </tr>
+                                                      ))}
+                                                    </tbody>
+                                                  </table>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
                             )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
-                            <div className="font-semibold text-foreground">
-                              {t.dias_ocupados_unicos}d{" "}
-                              <span className="text-[10px] font-normal text-muted-foreground">
-                                / {t.dias_janela}d
-                              </span>
-                            </div>
-                            <div className="mt-1 h-1.5 w-20 ml-auto rounded-full bg-muted overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-sky-500"
-                                style={{ width: `${Math.min(100, t.taxa_ocupacao_pct)}%` }}
-                              />
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono font-bold text-sm">
-                            <span className={getCycleColorClass(t.ciclo_proporcional)}>
-                              {fmtNum(t.ciclo_proporcional, 2)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
-                            {fmtNum(t.ciclo_colheita, 2)}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-xs gap-1 text-primary border-primary/30"
-                              onClick={() =>
-                                setAuditTarget({
-                                  level: "talhao",
-                                  id: t.row_id,
-                                  safraId: null,
-                                })
-                              }
-                            >
-                              <Eye className="size-3" />
-                              Detalhar Cálculo
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                   <DataTablePagination

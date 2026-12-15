@@ -24,6 +24,13 @@ export const APP_RELEASES: ReleaseEntry[] = [
       "Agora cada campo mapeado nas Integrações API permite configurar regras DE/PARA para traduzir siglas e códigos da API externa para os valores padronizados do Cockpit Agrícola.",
     alteracoes: [
       {
+        categoria: "melhoria",
+        modulo: "Indicadores",
+        titulo: "Eficiência dos Talhões consolidada por Ciclo do Talhão Lógico + Nível Visual de Culturas/Variedades",
+        descricao:
+          "O cálculo do indicador 'Ciclo dos Talhões' passou a consolidar os planejamentos por ciclo produtivo de cada talhão lógico (ex.: Verão, Inverno), utilizando a menor data de plantio e a maior data de colheita do ciclo para evitar dupla contagem quando há múltiplas culturas ou variedades no mesmo ciclo. Além disso, foram adicionados botões expansíveis na tabela e na Memória de Cálculo Auditável para abrir mais um nível e visualizar todas as culturas e variedades plantadas com suas datas, status, parceiro e área.",
+      },
+      {
         categoria: "novidade",
         modulo: "Integrações API",
         titulo: "Configuração de Tabela DE/PARA por campo na Amarração de Campos",
