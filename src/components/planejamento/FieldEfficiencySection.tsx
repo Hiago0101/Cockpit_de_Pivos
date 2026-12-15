@@ -170,8 +170,8 @@ export function FieldEfficiencySection({
   // Expansão inline na tabela de Talhões Lógicos (Nível Ciclos → Nível Culturas/Variedades)
   const [expandedPlotRows, setExpandedPlotRows] = useState<Record<string, boolean>>({});
   const [expandedPlotCycleKeys, setExpandedPlotCycleKeys] = useState<Record<string, boolean>>({});
-  // Safras ocultadas manualmente nas tabelas e gráficos de Evolução entre Safras
-  const [hiddenEvolSafraIds, setHiddenEvolSafraIds] = useState<string[]>([]);
+  // Safras ocultadas manualmente nas tabelas e gráficos de Evolução entre Safras (null = padrão das últimas 5 safras)
+  const [hiddenEvolSafraIds, setHiddenEvolSafraIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -199,23 +199,34 @@ export function FieldEfficiencySection({
   const talhoes = data?.por_talhao ?? [];
   const evol = data?.evolucao_safras;
   const safrasEvol = evol?.safras ?? [];
+  const defaultHiddenEvolSafraIds = useMemo(
+    () => (safrasEvol.length > 5 ? safrasEvol.slice(0, -5).map((s) => s.id) : []),
+    [safrasEvol]
+  );
+  const effectiveHiddenEvolSafraIds = hiddenEvolSafraIds ?? defaultHiddenEvolSafraIds;
   const visibleSafrasEvol = useMemo(() => {
-    const hiddenSet = new Set(hiddenEvolSafraIds);
+    const hiddenSet = new Set(effectiveHiddenEvolSafraIds);
     const filtered = safrasEvol.filter((sf) => !hiddenSet.has(sf.id));
     return filtered.length > 0 ? filtered : safrasEvol;
-  }, [safrasEvol, hiddenEvolSafraIds]);
+  }, [safrasEvol, effectiveHiddenEvolSafraIds]);
+
+  const isShowingLast5 =
+    safrasEvol.length > 5 &&
+    effectiveHiddenEvolSafraIds.length === defaultHiddenEvolSafraIds.length &&
+    defaultHiddenEvolSafraIds.every((id) => effectiveHiddenEvolSafraIds.includes(id));
 
   const toggleEvolSafraVisibility = (safraId: string) => {
     setHiddenEvolSafraIds((prev) => {
-      if (prev.includes(safraId)) {
-        return prev.filter((id) => id !== safraId);
+      const current = prev ?? defaultHiddenEvolSafraIds;
+      if (current.includes(safraId)) {
+        return current.filter((id) => id !== safraId);
       }
       // Garante que pelo menos 1 safra permaneça visível
-      const remaining = safrasEvol.filter((sf) => sf.id !== safraId && !prev.includes(sf.id));
+      const remaining = safrasEvol.filter((sf) => sf.id !== safraId && !current.includes(sf.id));
       if (remaining.length === 0) {
-        return prev;
+        return current;
       }
-      return [...prev, safraId];
+      return [...current, safraId];
     });
   };
 
@@ -2525,19 +2536,19 @@ export function FieldEfficiencySection({
                   {safrasEvol.length > 5 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        const keepIds = new Set(safrasEvol.slice(-5).map((s) => s.id));
-                        setHiddenEvolSafraIds(
-                          safrasEvol.filter((s) => !keepIds.has(s.id)).map((s) => s.id)
-                        );
-                      }}
-                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/80 bg-background cursor-pointer"
+                      onClick={() => setHiddenEvolSafraIds(null)}
+                      className={cn(
+                        "text-[11px] font-medium px-2 py-0.5 rounded border cursor-pointer transition-colors",
+                        isShowingLast5
+                          ? "border-primary/40 bg-primary/10 text-primary font-semibold"
+                          : "text-muted-foreground hover:text-foreground border-border/80 bg-background"
+                      )}
                       title="Exibir somente as 5 safras mais recentes"
                     >
                       Últimas 5
                     </button>
                   )}
-                  {hiddenEvolSafraIds.length > 0 && (
+                  {visibleSafrasEvol.length < safrasEvol.length && (
                     <button
                       type="button"
                       onClick={() => setHiddenEvolSafraIds([])}

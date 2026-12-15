@@ -28,7 +28,7 @@ export const APP_RELEASES: ReleaseEntry[] = [
         modulo: "Indicadores",
         titulo: "Seleção de safras exibidas nas tabelas e curva de Evolução entre Safras",
         descricao:
-          "Adicionada barra para marcar ou desmarcar individualmente as safras exibidas na aba 'Evolução entre Safras' (com atalho 'Últimas 5' e 'Exibir todas'), recalculando automaticamente a Média e a variação da última safra conforme as safras selecionadas, além de legendas mais claras de ocupação temporal e quantidade de pivôs/talhões em cada célula.",
+          "Adicionada barra para marcar ou desmarcar individualmente as safras exibidas na aba 'Evolução entre Safras', iniciando por padrão com as 5 safras mais recentes marcadas (com atalhos 'Últimas 5' e 'Exibir todas'), recalculando automaticamente a Média e a variação da última safra conforme as safras selecionadas, além de legendas mais claras de ocupação temporal e quantidade de pivôs/talhões em cada célula.",
       },
       {
         categoria: "melhoria",
