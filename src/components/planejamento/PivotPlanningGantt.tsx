@@ -17,6 +17,7 @@ import { PlanDetailModal } from "./PlanDetailModal";
 import { PlanFormModal } from "./PlanFormModal";
 import { isVigenteNoPeriodo, formatIsoDateBr } from "@/lib/vigencia";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { IndeterminateProgressBar } from "@/components/common/RefreshingOverlay";
 import {
   IrrigationFilterSelect,
   computeIrrigationCounts,
@@ -2020,11 +2021,15 @@ export function PivotPlanningGantt({
       >
         {/* Barra de Controles e Filtros do Gantt (sticky acompanha rolagem sobre Gantt e Mapa no Cockpit) */}
         <div
-          className={`rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 shrink-0 ${stickyFilterBar && !isFullscreen
+          className={`relative rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 shrink-0 ${stickyFilterBar && !isFullscreen
               ? "sticky top-16 z-[45] bg-card/95 backdrop-blur-md shadow-md"
               : ""
             }`}
         >
+          <IndeterminateProgressBar
+            active={loading}
+            className="absolute top-0 inset-x-0 rounded-t-xl"
+          />
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -2035,6 +2040,15 @@ export function PivotPlanningGantt({
                   <h3 className="text-sm font-bold text-foreground">
                     Planejamento dos Talhões
                   </h3>
+                  {loading && (
+                    <Badge
+                      variant="outline"
+                      className="text-[11px] gap-1.5 py-0.5 px-2 bg-primary/10 text-primary border-primary/30 font-semibold"
+                    >
+                      <RefreshCw className="size-3 animate-spin text-primary" />
+                      Atualizando...
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Cronograma operacional consolidado por talhão, janelas livres entre ciclos e períodos sem planejamento futuro
@@ -2352,10 +2366,22 @@ export function PivotPlanningGantt({
           <div
             className={
               isFullscreen
-                ? "flex-1 min-h-0 flex flex-col rounded-xl border border-border bg-card shadow-sm overflow-hidden"
+                ? "relative flex-1 min-h-0 flex flex-col rounded-xl border border-border bg-card shadow-sm overflow-hidden"
                 : "relative z-0 isolate rounded-xl border border-border bg-card shadow-sm"
             }
+            aria-busy={loading}
           >
+            {loading && planningUnits.length > 0 && (
+              <div className="absolute inset-0 z-40 pointer-events-none rounded-xl bg-background/35 backdrop-blur-[1px]">
+                <IndeterminateProgressBar active className="rounded-t-xl sticky top-0" />
+                <div className="sticky top-28 flex justify-center pt-6 px-4">
+                  <div className="inline-flex items-center gap-2.5 rounded-full border border-primary/30 bg-card/95 backdrop-blur-md px-4 py-2 text-xs font-semibold text-foreground shadow-lg ring-1 ring-primary/10">
+                    <RefreshCw className="size-3.5 animate-spin text-primary shrink-0" />
+                    <span>Atualizando cronograma...</span>
+                  </div>
+                </div>
+              </div>
+            )}
             {loading && planningUnits.length === 0 ? (
               <div className="py-24 text-center text-xs text-muted-foreground flex flex-col items-center gap-2">
                 <RefreshCw className="size-5 animate-spin text-primary" />

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTablePagination } from "@/components/common/DataTablePagination";
 import { SearchableFilterSelect } from "@/components/common/SearchableFilterSelect";
+import { RefreshingOverlay } from "@/components/common/RefreshingOverlay";
 import {
   IrrigationFilterSelect,
   computeIrrigationCounts,
@@ -755,6 +756,10 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
       </div>
 
       {/* Lista de Alertas */}
+      <RefreshingOverlay
+        isLoading={isFetching && !isLoading}
+        message="Atualizando alertas..."
+      >
       <div className="rounded-xl border border-border bg-card overflow-hidden">
         {isLoading ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
@@ -974,6 +979,7 @@ export function PlanningAlertsView({ onTotalChange }: PlanningAlertsViewProps = 
           </div>
         )}
       </div>
+      </RefreshingOverlay>
 
       {/* Modal de Edição Focada nas Pendências */}
       <Dialog
