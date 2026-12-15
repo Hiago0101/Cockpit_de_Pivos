@@ -2027,22 +2027,23 @@ export function PivotGeoMap({
             : "rounded-2xl border border-border bg-card shadow-sm overflow-hidden transition-all duration-300"
         }
       >
-        {/* Cabeçalho do Mapa com Controles */}
-        <div className="p-4 sm:p-5 border-b border-border bg-card/60 backdrop-blur-sm shrink-0">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        {/* Cabeçalho do Mapa com Controles Organizados em 2 Linhas Responsivas */}
+        <div className="p-4 sm:p-5 border-b border-border bg-card/60 backdrop-blur-sm shrink-0 space-y-3">
+          {/* Linha 1: Identidade do Mapa + Ações Rápidas (Visão Geral e Tela Cheia) */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             {/* Título e Subtítulo */}
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
               <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
                 <Compass className="size-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-lg font-bold tracking-tight text-foreground">
+                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
                     Mapa Territorial dos Talhões
                   </h2>
                   <Badge
                     variant="outline"
-                    className="text-xs font-semibold bg-primary/5 text-primary border-primary/20"
+                    className="text-xs font-semibold bg-primary/5 text-primary border-primary/20 whitespace-nowrap"
                   >
                     {totalPivosCount}{" "}
                     {isUniformMode
@@ -2055,9 +2056,9 @@ export function PivotGeoMap({
                   </Badge>
                   <Badge
                     variant="outline"
-                    className="text-xs font-semibold bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                    className="text-xs font-semibold bg-emerald-500/10 text-emerald-600 border-emerald-500/20 whitespace-nowrap"
                   >
-                    {totalAreaHa.toFixed(2)} ha
+                    {totalAreaHa.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha
                   </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -2068,18 +2069,54 @@ export function PivotGeoMap({
               </div>
             </div>
 
-            {/* Barra de Ações: Troca de Visualização, Busca, Visão Geral e Tela Cheia */}
+            {/* Ações Rápidas Fixas à Direita */}
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetView}
+                className="h-8 px-2.5 text-xs gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                title="Enquadrar todos os talhões vinculados e limpar filtros"
+              >
+                <Crosshair className="size-3.5 text-primary shrink-0" />
+                <span>Visão Geral</span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsFullscreen((prev) => !prev)}
+                className="h-8 px-2.5 text-xs gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Mapa em tela cheia"}
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="size-3.5 text-primary shrink-0" />
+                    <span>Sair (Esc)</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="size-3.5 text-primary shrink-0" />
+                    <span>Tela Cheia</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {/* Linha 2: Controles de Visualização/Estilo à Esquerda + Busca de Talhão à Direita */}
+          <div className="pt-3 border-t border-border/60 flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {/* Alternador de Visualização: Talhão Lógico vs Talhão Físico (visível fora do Cockpit ou em Tela Cheia) */}
               {(!hideFilters || isFullscreen) && (
-                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setViewMode("logico");
                       setSelectedFields([]);
                     }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       effectiveViewMode === "logico"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -2094,7 +2131,7 @@ export function PivotGeoMap({
                       setViewMode("fisico");
                       setSelectedFields([]);
                     }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       effectiveViewMode === "fisico"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -2108,21 +2145,21 @@ export function PivotGeoMap({
 
               {/* Alternador de Modo de Cores / Marcação Uniforme dos Talhões */}
               {!hideFilters || isFullscreen ? (
-                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setColorMode("cultura");
                       setMapRenderStyle("planejamento");
                     }}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       !isUniformMode && effectiveColorMode === "cultura"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Visualizar cores do mapa por cultura agrícola"
                   >
-                    <Sprout className="size-3.5 text-emerald-500" />
+                    <Sprout className="size-3.5 text-emerald-500 shrink-0" />
                     <span>Cultura</span>
                   </button>
                   <button
@@ -2131,36 +2168,36 @@ export function PivotGeoMap({
                       setColorMode("parceiro");
                       setMapRenderStyle("planejamento");
                     }}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       !isUniformMode && effectiveColorMode === "parceiro"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Visualizar cores do mapa por parceiro comercial"
                   >
-                    <Handshake className="size-3.5 text-blue-500" />
+                    <Handshake className="size-3.5 text-blue-500 shrink-0" />
                     <span>Parceiro</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setMapRenderStyle("marcacao")}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       isUniformMode
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Exibir apenas a marcação dos talhões e suas divisões com a mesma cor uniforme"
                   >
-                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>Marcação / Divisões</span>
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs shrink-0">
                   <button
                     type="button"
                     onClick={() => setMapRenderStyle("planejamento")}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       !isUniformMode
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -2168,72 +2205,49 @@ export function PivotGeoMap({
                     title="Colorir os talhões conforme a cultura ou parceiro selecionado no Cockpit"
                   >
                     {effectiveColorMode === "parceiro" ? (
-                      <Handshake className="size-3.5 text-blue-500" />
+                      <Handshake className="size-3.5 text-blue-500 shrink-0" />
                     ) : (
-                      <Sprout className="size-3.5 text-emerald-500" />
+                      <Sprout className="size-3.5 text-emerald-500 shrink-0" />
                     )}
                     <span>Cultura / Parceiro</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setMapRenderStyle("marcacao")}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                       isUniformMode
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Exibir apenas a marcação dos talhões e suas divisões com a mesma cor uniforme"
                   >
-                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>Marcação / Divisões</span>
                   </button>
                 </div>
               )}
+            </div>
 
-              {/* Busca de Pivô */}
-              <div className="relative min-w-[150px] max-w-[200px]">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-                <Input
-                  type="text"
-                  placeholder="Buscar talhão (ex: T1-A, PIVO 1-A)..."
-                  value={searchTerm}
-                  onChange={(e) => handleSearchPivo(e.target.value)}
-                  className="h-8 pl-8 pr-2 text-xs bg-background"
-                />
-              </div>
-
-              {/* Botão Resetar Visão */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleResetView}
-                className="h-8 text-xs gap-1.5 cursor-pointer"
-                title="Enquadrar todos os talhões vinculados e limpar filtros"
-              >
-                <Crosshair className="size-3.5 text-primary" />
-                <span className="hidden sm:inline">Visão Geral</span>
-              </Button>
-
-              {/* Botão Tela Cheia do Mapa */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsFullscreen((prev) => !prev)}
-                className="h-8 text-xs gap-1.5 cursor-pointer"
-                title={isFullscreen ? "Sair da tela cheia (Esc)" : "Expandir Mapa em tela cheia"}
-              >
-                {isFullscreen ? (
-                  <>
-                    <Minimize2 className="size-3.5 text-primary" />
-                    <span className="hidden sm:inline">Sair (Esc)</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="size-3.5 text-primary" />
-                    <span className="hidden sm:inline">Tela Cheia</span>
-                  </>
-                )}
-              </Button>
+            {/* Busca de Talhão / Pivô */}
+            <div className="relative w-full md:w-64 lg:w-72 shrink-0">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="Buscar talhão (ex: P1A, PIVO 1)..."
+                value={searchTerm}
+                onChange={(e) => handleSearchPivo(e.target.value)}
+                className="h-8 pl-8 pr-7 text-xs bg-background w-full"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  title="Limpar busca"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
