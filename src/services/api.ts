@@ -1527,12 +1527,18 @@ export interface IntegracaoMergeFieldOption {
   opcoes?: { valor: string; rotulo: string }[];
 }
 
+export interface IntegracaoDeParaItem {
+  de: string;
+  para: string;
+}
+
 export interface IntegracaoMergeConfig {
   modo_sem_equivalencia: ModoSemEquivalenciaIntegracao;
   campos_correspondencia: string[];
   campos_alteracao_permitidos: string[];
   regras_automaticas?: IntegracaoRegraAutomatica[];
   parametros_query?: QueryParamItem[];
+  de_para_valores?: Record<string, IntegracaoDeParaItem[]>;
 }
 
 export interface IntegracaoMergeLocalRecord {
@@ -2074,7 +2080,11 @@ export const api = {
 
   testIntegracaoMapeamento: (
     id: string,
-    payload: { payload_recebimento?: any; mapeamento_payload?: Record<string, string> }
+    payload: {
+      payload_recebimento?: any;
+      mapeamento_payload?: Record<string, string>;
+      de_para_valores?: Record<string, IntegracaoDeParaItem[]>;
+    }
   ): Promise<{
     sucesso: boolean;
     entidade: string;
@@ -2102,6 +2112,7 @@ export const api = {
       query_params?: Record<string, string>;
       caminho_lista_json?: string;
       mapeamento_payload?: Record<string, string>;
+      de_para_valores?: Record<string, IntegracaoDeParaItem[]>;
     }
   ): Promise<{
     sucesso: boolean;

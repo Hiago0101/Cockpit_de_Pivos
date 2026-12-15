@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { Fragment, useState, useEffect, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Plus,
@@ -88,6 +88,7 @@ import {
   type IntegracaoRegraValorTipo,
   type IntegracaoRegraAplicarEm,
   type IntegracaoMergeFieldOption,
+  type IntegracaoDeParaItem,
   type AuditLogEntry,
   type AuditLogSummary,
   type AuditLogFieldChange,
@@ -320,6 +321,7 @@ function ConfiguracoesPage() {
   const [integracoes, setIntegracoes] = useState<ConfiguracaoIntegracaoAPI[]>([]);
   const [selectedEntidade, setSelectedEntidade] = useState<string>("fazendas");
   const [editIntegracao, setEditIntegracao] = useState<ConfiguracaoIntegracaoAPI | null>(null);
+  const [expandedDeParaCampos, setExpandedDeParaCampos] = useState<Record<string, boolean>>({});
   const [isSavingIntegracao, setIsSavingIntegracao] = useState(false);
   const [isTestingApi, setIsTestingApi] = useState(false);
   const [apiTestResult, setApiTestResult] = useState<{
@@ -351,6 +353,7 @@ function ConfiguracoesPage() {
         parametros_query: editIntegracao.parametros_query || [],
         caminho_lista_json: editIntegracao.caminho_lista_json,
         mapeamento_payload: editIntegracao.mapeamento_payload,
+        de_para_valores: editIntegracao.config_merge?.de_para_valores || {},
       });
 
       setApiTestResult(res);
@@ -802,6 +805,7 @@ function ConfiguracoesPage() {
 
   const handleSelectEntidadeIntegracao = (entidade: string) => {
     setSelectedEntidade(entidade);
+    setExpandedDeParaCampos({});
     setPayloadTestError(null);
     setApiTestResult(null);
     const found = integracoes.find((i) => i.entidade === entidade);
@@ -830,6 +834,60 @@ function ConfiguracoesPage() {
         ...(editIntegracao.mapeamento_payload || {}),
         [campoSistema]: caminhoRecebimento,
       },
+    });
+  };
+
+  const updateDeParaCampo = (
+    campoSistema: string,
+    updater: (prev: IntegracaoDeParaItem[]) => IntegracaoDeParaItem[]
+  ) => {
+    if (!editIntegracao) return;
+    const prevMerge = editIntegracao.config_merge || {
+      modo_sem_equivalencia: "INCLUIR_DIRETO" as const,
+      campos_correspondencia: [],
+      campos_alteracao_permitidos: [],
+      regras_automaticas: [],
+      de_para_valores: {},
+    };
+    const prevMap = { ...(prevMerge.de_para_valores || {}) };
+    const nextList = updater(prevMap[campoSistema] || []);
+    if (nextList.length > 0) {
+      prevMap[campoSistema] = nextList;
+    } else {
+      delete prevMap[campoSistema];
+    }
+    setEditIntegracao({
+      ...editIntegracao,
+      config_merge: {
+        ...prevMerge,
+        de_para_valores: prevMap,
+      },
+    });
+  };
+
+  const handleToggleDeParaPanel = (campoSistema: string) => {
+    setExpandedDeParaCampos((prev) => ({
+      ...prev,
+      [campoSistema]: !prev[campoSistema],
+    }));
+  };
+
+  const handleAddDeParaRow = (campoSistema: string, defaultPara = "") => {
+    setExpandedDeParaCampos((prev) => ({ ...prev, [campoSistema]: true }));
+    updateDeParaCampo(campoSistema, (prev) => [...prev, { de: "", para: defaultPara }]);
+  };
+
+  const handleFillSystemOptionsDePara = (
+    campoSistema: string,
+    opcoes: Array<{ valor: string; rotulo: string }>
+  ) => {
+    setExpandedDeParaCampos((prev) => ({ ...prev, [campoSistema]: true }));
+    updateDeParaCampo(campoSistema, (prev) => {
+      const existingPara = new Set(prev.map((it) => (it.para || "").trim().toUpperCase()));
+      const novos = opcoes
+        .filter((o) => !existingPara.has(o.valor.toUpperCase()))
+        .map((o) => ({ de: "", para: o.valor }));
+      return [...prev, ...novos];
     });
   };
 
@@ -1029,6 +1087,7 @@ function ConfiguracoesPage() {
       const res = await api.testIntegracaoMapeamento(editIntegracao.id, {
         payload_recebimento: parsedSample,
         mapeamento_payload: editIntegracao.mapeamento_payload,
+        de_para_valores: editIntegracao.config_merge?.de_para_valores || {},
       });
       setMappedResultPreview(res.payload_gravacao_sistema || []);
     } catch (err: any) {
@@ -3229,7 +3288,7 @@ function ConfiguracoesPage() {
                         Amarração de Campos (Payload Recebido &rarr; Gravação no Sistema)
                       </h3>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Informe o nome do campo que vem no JSON da API externa para cada campo do sistema.
+                        Informe o nome do campo que vem no JSON da API externa para cada campo do sistema. Use <strong>De/Para</strong> quando a API enviar siglas ou códigos diferentes (ex.: <code className="font-mono">M</code> &rarr; <code className="font-mono">MECANIZADO</code>).
                       </p>
                     </div>
 
@@ -3237,48 +3296,271 @@ function ConfiguracoesPage() {
                       <table className="w-full text-left text-xs">
                         <thead className="bg-muted/50 text-[11px] font-semibold text-muted-foreground border-b border-border">
                           <tr>
-                            <th className="py-2.5 px-4 w-[48%]">Campo no Payload Recebido (API Externa)</th>
-                            <th className="py-2.5 px-2 text-center w-[6%]"></th>
-                            <th className="py-2.5 px-4 w-[46%]">Campo de Gravação (Sistema)</th>
+                            <th className="py-2.5 px-4 w-[46%]">Campo no Payload Recebido (API Externa)</th>
+                            <th className="py-2.5 px-2 text-center w-[5%]"></th>
+                            <th className="py-2.5 px-4 w-[49%]">Campo de Gravação (Sistema)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
                           {camposSistemaParaEditar.map((campoDef: { campo: string; label: string; obrigatorio?: boolean }) => {
                             const valorAtual =
                               editIntegracao.mapeamento_payload?.[campoDef.campo] ?? "";
+                            const regrasDePara: IntegracaoDeParaItem[] =
+                              editIntegracao.config_merge?.de_para_valores?.[campoDef.campo] || [];
+                            const isDeParaExpanded = Boolean(expandedDeParaCampos[campoDef.campo]);
+                            const campoCatalogo = (
+                              editIntegracao.catalogo_campos_alteracao || []
+                            ).find((c) => c.campo === campoDef.campo);
+                            const opcoesSistema = campoCatalogo?.opcoes || [];
+                            const labelPorValor = new Map(
+                              opcoesSistema.map((o) => [o.valor.toUpperCase(), o.rotulo])
+                            );
+
                             return (
-                              <tr key={campoDef.campo} className="hover:bg-muted/20">
-                                <td className="py-2.5 px-4">
-                                  <Input
-                                    value={valorAtual}
-                                    onChange={(e) =>
-                                      handleUpdateMapeamentoField(campoDef.campo, e.target.value)
-                                    }
-                                    placeholder={campoDef.campo}
-                                    className="h-8 text-xs font-mono bg-background"
-                                  />
-                                </td>
-                                <td className="py-2.5 px-2 text-center text-muted-foreground font-bold">
-                                  &rarr;
-                                </td>
-                                <td className="py-2.5 px-4">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div>
-                                      <span className="font-semibold text-foreground block">
-                                        {campoDef.label}
-                                      </span>
-                                      <code className="text-[11px] text-primary font-mono">
-                                        {campoDef.campo}
-                                      </code>
-                                    </div>
-                                    {campoDef.obrigatorio && (
-                                      <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                                        Obrigatório
-                                      </span>
+                              <Fragment key={campoDef.campo}>
+                                <tr className="hover:bg-muted/20">
+                                  <td className="py-2.5 px-4 align-top">
+                                    <Input
+                                      value={valorAtual}
+                                      onChange={(e) =>
+                                        handleUpdateMapeamentoField(campoDef.campo, e.target.value)
+                                      }
+                                      placeholder={campoDef.campo}
+                                      className="h-8 text-xs font-mono bg-background"
+                                    />
+                                    {!isDeParaExpanded && regrasDePara.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                        {regrasDePara.slice(0, 6).map((dp, idx) => {
+                                          const paraRotulo =
+                                            labelPorValor.get((dp.para || "").toUpperCase()) || dp.para;
+                                          return (
+                                            <span
+                                              key={`${campoDef.campo}_chip_${idx}`}
+                                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-primary/10 text-primary border border-primary/20"
+                                            >
+                                              <code className="font-mono font-bold">{dp.de || "?"}</code>
+                                              <span>&rarr;</span>
+                                              <span>{paraRotulo || "?"}</span>
+                                            </span>
+                                          );
+                                        })}
+                                        {regrasDePara.length > 6 && (
+                                          <span className="text-[10px] text-muted-foreground">
+                                            +{regrasDePara.length - 6} regra(s)
+                                          </span>
+                                        )}
+                                      </div>
                                     )}
-                                  </div>
-                                </td>
-                              </tr>
+                                  </td>
+                                  <td className="py-2.5 px-2 text-center text-muted-foreground font-bold align-top pt-4">
+                                    &rarr;
+                                  </td>
+                                  <td className="py-2.5 px-4 align-top">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <div>
+                                        <span className="font-semibold text-foreground block">
+                                          {campoDef.label}
+                                        </span>
+                                        <code className="text-[11px] text-primary font-mono">
+                                          {campoDef.campo}
+                                        </code>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        {campoDef.obrigatorio && (
+                                          <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                            Obrigatório
+                                          </span>
+                                        )}
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant={regrasDePara.length > 0 ? "secondary" : "outline"}
+                                          onClick={() => {
+                                            if (!isDeParaExpanded && regrasDePara.length === 0) {
+                                              handleAddDeParaRow(
+                                                campoDef.campo,
+                                                opcoesSistema[0]?.valor || ""
+                                              );
+                                            } else {
+                                              handleToggleDeParaPanel(campoDef.campo);
+                                            }
+                                          }}
+                                          className={`h-7 px-2 text-[11px] gap-1 cursor-pointer ${
+                                            regrasDePara.length > 0
+                                              ? "bg-primary/10 text-primary border border-primary/30 hover:bg-primary/20 font-semibold"
+                                              : "text-muted-foreground hover:text-foreground"
+                                          }`}
+                                          title="Configurar tabela De/Para de valores recebidos pela API para este campo"
+                                        >
+                                          <ArrowRightLeft className="size-3" />
+                                          <span>
+                                            {regrasDePara.length > 0
+                                              ? `De/Para (${regrasDePara.length})`
+                                              : "De/Para"}
+                                          </span>
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {isDeParaExpanded && (
+                                  <tr className="bg-muted/25">
+                                    <td colSpan={3} className="px-4 py-3 border-t border-dashed border-border/80">
+                                      <div className="rounded-lg border border-primary/25 bg-background p-3 space-y-2.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div>
+                                            <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                                              <ArrowRightLeft className="size-3.5 text-primary" />
+                                              Tabela De/Para de Valores — {campoDef.label}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                              Traduza siglas ou códigos enviados pela API antes da gravação (tem prioridade sobre o padrão). Aceita múltiplos valores de origem separados por vírgula (ex.: <code className="font-mono">M, MEC</code>).
+                                            </p>
+                                          </div>
+                                          <div className="flex items-center gap-1.5">
+                                            {opcoesSistema.length > 0 && (
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  handleFillSystemOptionsDePara(
+                                                    campoDef.campo,
+                                                    opcoesSistema
+                                                  )
+                                                }
+                                                className="h-7 px-2 text-[11px] gap-1 cursor-pointer border-primary/30 text-primary hover:bg-primary/10"
+                                                title="Cria uma linha para cada opção válida deste campo no sistema"
+                                              >
+                                                <Sparkles className="size-3" />
+                                                Preencher opções
+                                              </Button>
+                                            )}
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                handleAddDeParaRow(
+                                                  campoDef.campo,
+                                                  opcoesSistema[0]?.valor || ""
+                                                )
+                                              }
+                                              className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                                            >
+                                              <Plus className="size-3" />
+                                              Nova regra
+                                            </Button>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="ghost"
+                                              onClick={() => handleToggleDeParaPanel(campoDef.campo)}
+                                              className="h-7 px-2 text-[11px] text-muted-foreground cursor-pointer"
+                                            >
+                                              Recolher
+                                            </Button>
+                                          </div>
+                                        </div>
+
+                                        {regrasDePara.length === 0 ? (
+                                          <p className="text-[11px] text-muted-foreground italic py-1">
+                                            Nenhuma regra De/Para cadastrada para este campo. Clique em <strong>Nova regra</strong> para adicionar.
+                                          </p>
+                                        ) : (
+                                          <div className="space-y-1.5">
+                                            <div className="grid grid-cols-12 gap-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                              <div className="col-span-5">Valor recebido na API (DE)</div>
+                                              <div className="col-span-1 text-center"></div>
+                                              <div className="col-span-5">Valor no sistema (PARA)</div>
+                                              <div className="col-span-1 text-right"></div>
+                                            </div>
+                                            {regrasDePara.map((dp, idx) => (
+                                              <div
+                                                key={`${campoDef.campo}_dp_${idx}`}
+                                                className="grid grid-cols-12 gap-2 items-center"
+                                              >
+                                                <div className="col-span-5">
+                                                  <Input
+                                                    value={dp.de}
+                                                    onChange={(e) => {
+                                                      const val = e.target.value;
+                                                      updateDeParaCampo(campoDef.campo, (prev) =>
+                                                        prev.map((item, i) =>
+                                                          i === idx ? { ...item, de: val } : item
+                                                        )
+                                                      );
+                                                    }}
+                                                    placeholder="Ex.: M, S, E..."
+                                                    className="h-8 text-xs font-mono bg-background"
+                                                  />
+                                                </div>
+                                                <div className="col-span-1 text-center text-muted-foreground font-bold">
+                                                  &rarr;
+                                                </div>
+                                                <div className="col-span-5">
+                                                  {opcoesSistema.length > 0 ? (
+                                                    <select
+                                                      value={dp.para}
+                                                      onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        updateDeParaCampo(campoDef.campo, (prev) =>
+                                                          prev.map((item, i) =>
+                                                            i === idx ? { ...item, para: val } : item
+                                                          )
+                                                        );
+                                                      }}
+                                                      className="flex h-8 w-full rounded-md border border-input bg-background px-2.5 py-1 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                                    >
+                                                      <option value="">Selecione o valor no sistema...</option>
+                                                      {opcoesSistema.map((opt) => (
+                                                        <option key={opt.valor} value={opt.valor}>
+                                                          {opt.rotulo} ({opt.valor})
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                  ) : (
+                                                    <Input
+                                                      value={dp.para}
+                                                      onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        updateDeParaCampo(campoDef.campo, (prev) =>
+                                                          prev.map((item, i) =>
+                                                            i === idx ? { ...item, para: val } : item
+                                                          )
+                                                        );
+                                                      }}
+                                                      placeholder="Valor padronizado no sistema..."
+                                                      className="h-8 text-xs font-mono bg-background"
+                                                    />
+                                                  )}
+                                                </div>
+                                                <div className="col-span-1 flex justify-end">
+                                                  <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    onClick={() =>
+                                                      updateDeParaCampo(campoDef.campo, (prev) =>
+                                                        prev.filter((_, i) => i !== idx)
+                                                      )
+                                                    }
+                                                    className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                                    title="Remover regra De/Para"
+                                                  >
+                                                    <Trash2 className="size-3.5" />
+                                                  </Button>
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
                             );
                           })}
                         </tbody>

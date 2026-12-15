@@ -2,7 +2,7 @@ import json
 import urllib.request
 import urllib.parse
 import base64
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from django.utils import timezone
 from .models import ConfiguracaoIntegracaoAPI
 
@@ -825,15 +825,70 @@ def _normalizar_tipo_operacao(valor: Any) -> str:
     return ""
 
 
-def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], entidade: str) -> Dict[str, Any]:
+def _normalizar_chave_de_para(valor: Any) -> str:
+    if valor is None:
+        return ""
+    txt = str(valor).strip()
+    if not txt:
+        return ""
+    import unicodedata
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", txt.upper())
+        if unicodedata.category(ch) != "Mn"
+    )
+
+
+def _aplicar_de_para_campo(
+    valor: Any,
+    regras_campo: Optional[List[Dict[str, Any]]],
+) -> Tuple[Any, bool]:
+    """
+    Aplica a tabela DE/PARA de valores configurada para um campo.
+    - Comparação insensível a caixa, espaços extras e acentos;
+    - Suporta múltiplos sinônimos separados por vírgula em `de` (ex: 'M, MEC' -> 'MECANIZADO');
+    - Retorna (valor_traduzido, aplicou_bool).
+    """
+    if valor is None or not regras_campo or not isinstance(regras_campo, list):
+        return valor, False
+
+    val_norm = _normalizar_chave_de_para(valor)
+    if not val_norm:
+        return valor, False
+
+    for regra in regras_campo:
+        if not isinstance(regra, dict):
+            continue
+        de_raw = str(regra.get("de") if regra.get("de") is not None else "").strip()
+        para_val = str(regra.get("para") if regra.get("para") is not None else "").strip()
+        if not de_raw or not para_val:
+            continue
+        # Verifica primeiro o texto completo e depois sinônimos separados por vírgula
+        if _normalizar_chave_de_para(de_raw) == val_norm:
+            return para_val, True
+        if "," in de_raw:
+            for token in de_raw.split(","):
+                if _normalizar_chave_de_para(token) == val_norm:
+                    return para_val, True
+
+    return valor, False
+
+
+def mapear_item_payload(
+    raw_item: Dict[str, Any],
+    mapeamento: Dict[str, str],
+    entidade: str,
+    de_para_valores: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
     """
     Transforma um item do payload de recebimento (qualquer formato externo)
-    no payload de gravação padronizado do sistema usando o mapeamento configurado.
+    no payload de gravação padronizado do sistema usando o mapeamento configurado
+    e a tabela DE/PARA de valores por campo (quando configurada).
     Cada valor em `mapeamento` pode ser uma chave simples (ex: 'DE_OCUPACAO')
     ou múltiplas chaves de fallback separadas por vírgula (ex: 'id_externo, ID_OCUPACAO, id').
     """
     esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(entidade, {})
     mapa_efetivo = {**(esquema.get("mapeamento_padrao", {})), **(mapeamento or {})}
+    de_para_efetivo = de_para_valores if isinstance(de_para_valores, dict) else {}
     resultado: Dict[str, Any] = {}
 
     for campo_sistema, expressao_origem in mapa_efetivo.items():
@@ -849,12 +904,21 @@ def mapear_item_payload(raw_item: Dict[str, Any], mapeamento: Dict[str, str], en
                 valor_encontrado = val
                 break
 
+        # Aplica DE/PARA de valores antes dos normalizadores padrão (precedência absoluta)
+        regras_campo = de_para_efetivo.get(campo_sistema)
+        if valor_encontrado is not None and regras_campo:
+            valor_traduzido, aplicou_dp = _aplicar_de_para_campo(valor_encontrado, regras_campo)
+            if aplicou_dp:
+                valor_encontrado = valor_traduzido
+
         if campo_sistema == "dias_ciclo":
             resultado[campo_sistema] = _normalizar_int_positivo_integracao(valor_encontrado)
         elif campo_sistema == "condicao_irrigacao":
             resultado[campo_sistema] = _normalizar_condicao_irrigacao(valor_encontrado)
         elif campo_sistema == "tipo_irrigacao":
             resultado[campo_sistema] = _normalizar_tipo_irrigacao(valor_encontrado)
+        elif entidade == "operacoes" and campo_sistema == "tipo":
+            resultado[campo_sistema] = _normalizar_tipo_operacao(valor_encontrado)
         elif valor_encontrado is None:
             resultado[campo_sistema] = ""
         elif isinstance(valor_encontrado, (int, float)):
@@ -1041,7 +1105,13 @@ def obter_itens_mapeados_integracao(
     cfg.ultima_sincronizacao = timezone.now()
     cfg.save(update_fields=["ultima_sincronizacao"])
 
-    return [mapear_item_payload(item, cfg.mapeamento_payload, entidade) for item in raw_items]
+    from .integracoes_merge import get_de_para_valores_entidade
+    de_para_valores = get_de_para_valores_entidade(entidade)
+
+    return [
+        mapear_item_payload(item, cfg.mapeamento_payload, entidade, de_para_valores=de_para_valores)
+        for item in raw_items
+    ]
 
 
 

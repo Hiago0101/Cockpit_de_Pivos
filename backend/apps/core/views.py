@@ -1038,10 +1038,17 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
         esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(cfg.entidade, {})
         payload_exemplo = request.data.get("payload_recebimento") or esquema.get("exemplo_payload_recebimento", {})
         mapeamento_custom = request.data.get("mapeamento_payload") or cfg.mapeamento_payload
+        from .integracoes_merge import get_de_para_valores_entidade, _sanitizar_de_para_valores
+        raw_de_para = request.data.get("de_para_valores")
+        de_para_efetivo = (
+            _sanitizar_de_para_valores(cfg.entidade, raw_de_para)
+            if isinstance(raw_de_para, dict)
+            else get_de_para_valores_entidade(cfg.entidade)
+        )
 
         itens_extraidos = extrair_lista_do_payload(payload_exemplo, cfg.caminho_lista_json)
         itens_transformados = [
-            mapear_item_payload(item, mapeamento_custom, cfg.entidade)
+            mapear_item_payload(item, mapeamento_custom, cfg.entidade, de_para_valores=de_para_efetivo)
             for item in itens_extraidos
         ]
 
@@ -1158,8 +1165,15 @@ class ConfiguracaoIntegracaoAPIViewSet(AuditedModelViewSetMixin, viewsets.ModelV
                     parsed = raw_body
 
             itens = extrair_lista_do_payload(parsed, caminho_json)
+            from .integracoes_merge import get_de_para_valores_entidade, _sanitizar_de_para_valores
+            raw_de_para = request.data.get("de_para_valores")
+            de_para_efetivo = (
+                _sanitizar_de_para_valores(cfg.entidade, raw_de_para)
+                if isinstance(raw_de_para, dict)
+                else get_de_para_valores_entidade(cfg.entidade)
+            )
             itens_mapeados = [
-                mapear_item_payload(it, mapeamento, cfg.entidade)
+                mapear_item_payload(it, mapeamento, cfg.entidade, de_para_valores=de_para_efetivo)
                 for it in itens[:5]
             ]
 
