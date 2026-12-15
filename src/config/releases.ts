@@ -17,6 +17,22 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.11.0",
+    data: "15/12/2026",
+    titulo: "Tabela DE/PARA de Valores nas Integrações API",
+    resumo:
+      "Agora cada campo mapeado nas Integrações API permite configurar regras DE/PARA para traduzir siglas e códigos da API externa para os valores padronizados do Cockpit Agrícola.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Configuração de Tabela DE/PARA por campo na Amarração de Campos",
+        descricao:
+          "Adicionada a opção 'De/Para' diretamente em cada campo mapeado nas Integrações API (ex.: traduzir TP_OPERACAO 'M' → Mecanizado, 'S' → Semi-mecanizada e 'E' → Manual, ou qualquer outro campo/sigla de qualquer API). Suporta múltiplos sinônimos separados por vírgula, seletor guiado para campos de lista fechada, visualização imediata no Teste de Conexão e aplicação automática tanto na Inclusão Direta quanto no Fluxo de Confirmação (Merge).",
+      },
+    ],
+  },
+  {
     versao: "1.10.0",
     data: "14/12/2026",
     titulo: "Menu Multinível e Novos Cadastros: Grupos de Produto, Produtos e Operações",

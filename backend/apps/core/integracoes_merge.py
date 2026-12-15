@@ -42,6 +42,7 @@ from .audit import (
     validar_justificativa_alteracao,
 )
 from .integracoes import (
+    ESQUEMAS_ENTIDADES_INTEGRACAO,
     _normalizar_condicao_irrigacao,
     _normalizar_data_integracao,
     _normalizar_float_integracao,
@@ -396,6 +397,7 @@ def _default_merge_config_entidade(entidade: str) -> Dict[str, Any]:
         "campos_alteracao_permitidos": alt_default,
         "regras_automaticas": [],
         "parametros_query": [],
+        "de_para_valores": {},
     }
 
 
@@ -534,6 +536,69 @@ def _sanitizar_parametros_query(raw_params: Any) -> List[Dict[str, Any]]:
     return clean
 
 
+def _norm_chave_de_para(valor: Any) -> str:
+    txt = str(valor if valor is not None else "").strip()
+    if not txt:
+        return ""
+    return "".join(
+        ch for ch in unicodedata.normalize("NFD", txt.upper())
+        if unicodedata.category(ch) != "Mn"
+    )
+
+
+def _sanitizar_de_para_valores(entidade: str, raw_de_para: Any) -> Dict[str, List[Dict[str, str]]]:
+    if not isinstance(raw_de_para, dict):
+        return {}
+
+    esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(entidade) or {}
+    meta = MERGE_ENTIDADES_CATALOGO.get(entidade) or {}
+    valid_fields: Set[str] = {
+        c["campo"] for c in esquema.get("campos_sistema", []) if isinstance(c, dict) and c.get("campo")
+    } | {
+        c["campo"] for c in meta.get("campos_alteracao", []) if isinstance(c, dict) and c.get("campo")
+    }
+    opcoes_por_campo: Dict[str, Set[str]] = {}
+    for c in meta.get("campos_alteracao", []):
+        if isinstance(c, dict) and c.get("campo") and isinstance(c.get("opcoes"), list):
+            opcoes_por_campo[c["campo"]] = {
+                str(o.get("valor") or "").strip().upper()
+                for o in c["opcoes"]
+                if isinstance(o, dict) and o.get("valor")
+            }
+
+    clean: Dict[str, List[Dict[str, str]]] = {}
+    for raw_campo, raw_list in raw_de_para.items():
+        campo = str(raw_campo or "").strip()
+        if not campo or (valid_fields and campo not in valid_fields):
+            continue
+        if not isinstance(raw_list, list):
+            continue
+
+        campo_opcoes = opcoes_por_campo.get(campo)
+        entries: List[Dict[str, str]] = []
+        seen_de: Set[str] = set()
+
+        for item in raw_list[:100]:
+            if not isinstance(item, dict):
+                continue
+            de_val = str(item.get("de") if item.get("de") is not None else "").strip()[:120]
+            para_val = str(item.get("para") if item.get("para") is not None else "").strip()[:255]
+            if not de_val or not para_val:
+                continue
+            de_norm = _norm_chave_de_para(de_val)
+            if not de_norm or de_norm in seen_de:
+                continue
+            seen_de.add(de_norm)
+            if campo_opcoes:
+                para_val = para_val.upper()
+            entries.append({"de": de_val, "para": para_val})
+
+        if entries:
+            clean[campo] = entries
+
+    return clean
+
+
 def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
     default_cfg = _default_merge_config_entidade(entidade)
     meta = MERGE_ENTIDADES_CATALOGO.get(entidade)
@@ -561,6 +626,7 @@ def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
 
     regras_clean = _sanitizar_regras_automaticas(entidade, raw.get("regras_automaticas"))
     query_clean = _sanitizar_parametros_query(raw.get("parametros_query"))
+    de_para_clean = _sanitizar_de_para_valores(entidade, raw.get("de_para_valores"))
 
     return {
         "modo_sem_equivalencia": modo,
@@ -568,6 +634,7 @@ def _sanitizar_merge_config_entidade(entidade: str, raw: Any) -> Dict[str, Any]:
         "campos_alteracao_permitidos": alt_clean,
         "regras_automaticas": regras_clean,
         "parametros_query": query_clean,
+        "de_para_valores": de_para_clean,
     }
 
 
@@ -578,6 +645,10 @@ def get_merge_config_entidade(entidade: str) -> Dict[str, Any]:
 
 def get_query_params_entidade(entidade: str) -> List[Dict[str, Any]]:
     return list(get_merge_config_entidade(entidade).get("parametros_query") or [])
+
+
+def get_de_para_valores_entidade(entidade: str) -> Dict[str, List[Dict[str, str]]]:
+    return dict(get_merge_config_entidade(entidade).get("de_para_valores") or {})
 
 
 def resolver_query_params_entidade(
