@@ -332,8 +332,9 @@ def _agregar_grupo(
     além de consolidar Ocupação Temporal, Taxa de Otimização e Ociosidade em Talhão-Dias.
     """
     total_talhoes = len(talhoes_rows)
-    talhoes_com_cultivo = sum(1 for r in talhoes_rows if not r["ocioso"] and r["planos_count"] > 0)
+    talhoes_com_cultivo = sum(1 for r in talhoes_rows if not r["ocioso"] and (r.get("ciclos_count", 0) > 0 or r["planos_count"] > 0))
     talhoes_sem_cultivo = total_talhoes - talhoes_com_cultivo
+    total_ciclos = sum(int(r.get("ciclos_count", 0)) for r in talhoes_rows)
     total_planos = sum(int(r["planos_count"]) for r in talhoes_rows)
     area_cadastrada_ha = round(sum(float(r["area_cadastrada_ha"] or 0) for r in talhoes_rows), 2)
     area_cultivada_ha = round(sum(float(r["area_cultivada_ha"] or 0) for r in talhoes_rows), 2)
@@ -408,6 +409,7 @@ def _agregar_grupo(
         "total_talhoes": total_talhoes,
         "talhoes_com_cultivo": talhoes_com_cultivo,
         "talhoes_sem_cultivo": talhoes_sem_cultivo,
+        "total_ciclos": total_ciclos,
         "total_planos": total_planos,
         "area_cadastrada_ha": area_cadastrada_ha,
         "area_cultivada_ha": area_cultivada_ha,
@@ -444,16 +446,232 @@ def _agregar_grupo(
     return payload
 
 
+_STATUS_PRIORIDADE_CICLO = {
+    "COLHIDO": 4,
+    "FINALIZADO": 3,
+    "PLANEJADO": 2,
+    "RASCUNHO": 1,
+}
+
+
+def _consolidar_planos_por_ciclo(
+    planos_ativos: Sequence[Any],
+) -> Tuple[List[Dict[str, Any]], List[Tuple[Any, str, Optional[datetime.date], Optional[str]]]]:
+    """
+    Agrupa os planejamentos ativos por (Talhão Lógico, Safra do Plano, Ciclo).
+    - Dentro de cada ciclo de um talhão lógico, consolida:
+        * data_plantio = menor data de plantio (Real quando preenchida, senão Prevista)
+        * data_colheita = maior data de colheita (Real quando preenchida, senão Prevista)
+    - Preserva todos os planejamentos filhos (culturas/variedades) em `planos_detalhe`
+      para visualização em nível extra sem duplicar o cálculo do ciclo.
+    - Planejamentos sem ciclo vinculado (`ciclo=None`) ficam como itens individuais
+      (`sem_ciclo=True`) para não fundir cultivos de épocas distintas em um único bloco.
+    """
+    grupos: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    planos_invalidos: List[Tuple[Any, str, Optional[datetime.date], Optional[str]]] = []
+
+    for p in planos_ativos:
+        p_safra_id = str(p.safra_id) if getattr(p, "safra_id", None) else None
+        d_plantio_real = _parse_date_safe(getattr(p, "data_plantio_real", None))
+        d_plantio_prev = _parse_date_safe(getattr(p, "data_plantio", None))
+        d_colheita_real = _parse_date_safe(getattr(p, "data_colheita_real", None))
+        d_colheita_prev = _parse_date_safe(getattr(p, "data_colheita_prevista", None))
+
+        plantio_ef = d_plantio_real or d_plantio_prev
+        colheita_ef = d_colheita_real or d_colheita_prev
+        origem_plantio = "REAL" if d_plantio_real else "PREVISTO"
+        origem_colheita = "REAL" if d_colheita_real else "PREVISTO"
+
+        if plantio_ef is None:
+            planos_invalidos.append((p, "Sem data de plantio (prevista ou real)", None, p_safra_id))
+            continue
+
+        if colheita_ef is None:
+            planos_invalidos.append((p, "Sem data de colheita (prevista ou real)", plantio_ef, p_safra_id))
+            continue
+
+        if colheita_ef < plantio_ef:
+            planos_invalidos.append((p, "Data de colheita anterior à data de plantio", plantio_ef, p_safra_id))
+            continue
+
+        pt = getattr(p, "pivo_talhao", None)
+        tl = getattr(p, "talhao", None) or (getattr(pt, "pivo_fisico", None) if pt is not None else None)
+        pv = getattr(p, "pivo", None)
+        fz = getattr(p, "fazenda", None) or (getattr(pt, "fazenda", None) if pt is not None else None)
+        cod_ext = (getattr(p, "codigo_talhao_externo", "") or "").strip()
+
+        if pt is not None:
+            t_key = f"PT:{pt.id}"
+        elif tl is not None:
+            t_key = f"TL:{tl.id}"
+        else:
+            t_key = f"EXT:{getattr(fz, 'id', 'none')}:{cod_ext or p.id}"
+
+        ciclo_obj = getattr(p, "ciclo", None)
+        ciclo_id = str(ciclo_obj.id) if (ciclo_obj is not None and getattr(ciclo_obj, "id", None)) else None
+        ciclo_desc = str(getattr(ciclo_obj, "descricao", "") or "").strip() if ciclo_obj is not None else ""
+        ciclo_cor = str(getattr(ciclo_obj, "cor", "") or "#10B981") if ciclo_obj is not None else "#64748B"
+
+        if ciclo_id:
+            ciclo_group_token = f"CICLO:{ciclo_id}"
+            sem_ciclo = False
+        elif ciclo_desc:
+            ciclo_group_token = f"CICLO_DESC:{ciclo_desc.upper()}"
+            sem_ciclo = False
+        else:
+            ciclo_group_token = f"SEM_CICLO:{p.id}"
+            sem_ciclo = True
+
+        g_key = (t_key, p_safra_id or "SEM_SAFRA", ciclo_group_token)
+        if g_key not in grupos:
+            grupos[g_key] = {
+                "group_id": f"{t_key}|{p_safra_id or 'SEM_SAFRA'}|{ciclo_group_token}",
+                "t_key": t_key,
+                "pivo_talhao": pt,
+                "talhao_fisico": tl,
+                "pivo": pv,
+                "fazenda": fz,
+                "codigo_fallback": cod_ext,
+                "plano_safra_id": p_safra_id,
+                "plano_safra_nome": getattr(getattr(p, "safra", None), "nome", "") or "",
+                "ciclo_id": ciclo_id,
+                "ciclo_agricola": ciclo_desc or "Sem ciclo (individual)",
+                "ciclo_agricola_cor": ciclo_cor,
+                "sem_ciclo": sem_ciclo,
+                "items": [],
+            }
+
+        cultura_nome = str(getattr(getattr(p, "cultura", None), "nome", "") or "Sem cultura")
+        variedade_desc = str(getattr(getattr(p, "variedade", None), "descricao", "") or "")
+        parceiro_nome = getattr(getattr(p, "parceiro", None), "nome", None)
+        st_code = getattr(p, "status", "") or ""
+        st_disp = p.get_status_display() if hasattr(p, "get_status_display") else str(st_code)
+        area_plan = round(float(getattr(p, "area_planejada_ha", 0) or 0), 2)
+
+        grupos[g_key]["items"].append({
+            "plano_id": str(p.id),
+            "id_externo": getattr(p, "id_externo", "") or "",
+            "cultura_nome": cultura_nome,
+            "variedade_descricao": variedade_desc,
+            "parceiro_nome": parceiro_nome,
+            "status": st_code,
+            "status_display": st_disp,
+            "plantio_ef": plantio_ef,
+            "colheita_ef": colheita_ef,
+            "origem_plantio": origem_plantio,
+            "origem_colheita": origem_colheita,
+            "dias_plano": (colheita_ef - plantio_ef).days,
+            "area_planejada_ha": area_plan,
+        })
+
+    ciclos_consolidados: List[Dict[str, Any]] = []
+    for g in grupos.values():
+        items = g["items"]
+        items.sort(key=lambda it: (it["plantio_ef"], it["colheita_ef"], it["cultura_nome"], it["variedade_descricao"]))
+
+        plantio_ciclo = min(it["plantio_ef"] for it in items)
+        colheita_ciclo = max(it["colheita_ef"] for it in items)
+        origem_plantio = (
+            "REAL"
+            if any(it["plantio_ef"] == plantio_ciclo and it["origem_plantio"] == "REAL" for it in items)
+            else "PREVISTO"
+        )
+        origem_colheita = (
+            "REAL"
+            if any(it["colheita_ef"] == colheita_ciclo and it["origem_colheita"] == "REAL" for it in items)
+            else "PREVISTO"
+        )
+
+        culturas_resumo: List[str] = []
+        variedades_resumo: List[str] = []
+        parceiros_resumo: List[str] = []
+        statuses_unicos: List[str] = []
+        status_rep = items[0]["status"]
+        status_rep_disp = items[0]["status_display"]
+        best_st_rank = -1
+        area_soma = 0.0
+        planos_detalhe: List[Dict[str, Any]] = []
+
+        for it in items:
+            if it["cultura_nome"] and it["cultura_nome"] not in culturas_resumo:
+                culturas_resumo.append(it["cultura_nome"])
+            if it["variedade_descricao"] and it["variedade_descricao"] not in variedades_resumo:
+                variedades_resumo.append(it["variedade_descricao"])
+            if it["parceiro_nome"] and it["parceiro_nome"] not in parceiros_resumo:
+                parceiros_resumo.append(it["parceiro_nome"])
+            if it["status"] and it["status"] not in statuses_unicos:
+                statuses_unicos.append(it["status"])
+            rank = _STATUS_PRIORIDADE_CICLO.get(it["status"], 0)
+            if rank > best_st_rank:
+                best_st_rank = rank
+                status_rep = it["status"]
+                status_rep_disp = it["status_display"]
+            area_soma += it["area_planejada_ha"]
+
+            planos_detalhe.append({
+                "plano_id": it["plano_id"],
+                "id_externo": it["id_externo"],
+                "cultura_nome": it["cultura_nome"],
+                "variedade_descricao": it["variedade_descricao"],
+                "parceiro_nome": it["parceiro_nome"],
+                "status": it["status"],
+                "status_display": it["status_display"],
+                "data_plantio": _fmt_date_iso(it["plantio_ef"]),
+                "data_colheita": _fmt_date_iso(it["colheita_ef"]),
+                "origem_plantio": it["origem_plantio"],
+                "origem_colheita": it["origem_colheita"],
+                "dias_plano": it["dias_plano"],
+                "area_planejada_ha": it["area_planejada_ha"],
+                "eh_menor_plantio": it["plantio_ef"] == plantio_ciclo,
+                "eh_maior_colheita": it["colheita_ef"] == colheita_ciclo,
+            })
+
+        ciclos_consolidados.append({
+            "group_id": g["group_id"],
+            "t_key": g["t_key"],
+            "pivo_talhao": g["pivo_talhao"],
+            "talhao_fisico": g["talhao_fisico"],
+            "pivo": g["pivo"],
+            "fazenda": g["fazenda"],
+            "codigo_fallback": g["codigo_fallback"],
+            "plano_safra_id": g["plano_safra_id"],
+            "plano_safra_nome": g["plano_safra_nome"],
+            "ciclo_id": g["ciclo_id"],
+            "ciclo_agricola": g["ciclo_agricola"],
+            "ciclo_agricola_cor": g["ciclo_agricola_cor"],
+            "sem_ciclo": g["sem_ciclo"],
+            "plantio_ef": plantio_ciclo,
+            "colheita_ef": colheita_ciclo,
+            "origem_plantio": origem_plantio,
+            "origem_colheita": origem_colheita,
+            "area_planejada_ha": round(area_soma, 2),
+            "culturas_resumo": culturas_resumo,
+            "variedades_resumo": variedades_resumo,
+            "parceiro_nome": ", ".join(parceiros_resumo) if parceiros_resumo else None,
+            "status": status_rep,
+            "status_display": status_rep_disp,
+            "statuses": statuses_unicos,
+            "qtd_planos": len(items),
+            "id_externo": items[0]["id_externo"] if len(items) == 1 else "",
+            "planos_detalhe": planos_detalhe,
+        })
+
+    return ciclos_consolidados, planos_invalidos
+
+
 def _calcular_janela_unica(
     janela: Dict[str, Any],
     planos_ativos: Sequence[Any],
     planos_cancelados: Sequence[Any],
     talhoes_base: Sequence[Any],
     incluir_sem_planejamento: bool,
+    ciclos_preconsolidados: Optional[List[Dict[str, Any]]] = None,
+    planos_invalidos_pre: Optional[List[Tuple[Any, str, Optional[datetime.date], Optional[str]]]] = None,
 ) -> Dict[str, Any]:
     """
     Executa o cálculo exato de Ciclo dos Talhões para uma única janela temporal
-    [janela.data_inicio, janela.data_fim].
+    [janela.data_inicio, janela.data_fim], consolidando por Ciclo de cada Talhão Lógico
+    (menor data de plantio → maior data de colheita).
     """
     w_ini: datetime.date = janela["data_inicio"]
     w_fim: datetime.date = janela["data_fim"]
@@ -462,9 +680,16 @@ def _calcular_janela_unica(
     w_nome: str = janela["nome"]
     w_safra_id: Optional[str] = janela.get("safra_id")
 
+    if ciclos_preconsolidados is None or planos_invalidos_pre is None:
+        ciclos_consolidados, planos_invalidos = _consolidar_planos_por_ciclo(planos_ativos)
+    else:
+        ciclos_consolidados = ciclos_preconsolidados
+        planos_invalidos = planos_invalidos_pre
+
     talhoes_map: Dict[str, Dict[str, Any]] = {}
     registros_excluidos: List[Dict[str, Any]] = []
     planos_considerados_count = 0
+    ciclos_considerados_count = 0
 
     def _get_or_init_talhao_bucket(
         key: str,
@@ -522,6 +747,7 @@ def _calcular_janela_unica(
             "area_cadastrada_ha": area_cad,
             "origem_area": origem_area,
             "area_cultivada_ha": 0.0,
+            "ciclos_count": 0,
             "planos_count": 0,
             "ocioso": True,
             "dias_na_janela_soma": 0,
@@ -570,63 +796,38 @@ def _calcular_janela_unica(
             "motivo": motivo,
         }
 
-    # 1. Processa planos ativos que cruzam a janela
-    for p in planos_ativos:
-        p_safra_id = str(p.safra_id) if getattr(p, "safra_id", None) else None
-        d_plantio_real = _parse_date_safe(getattr(p, "data_plantio_real", None))
-        d_plantio_prev = _parse_date_safe(getattr(p, "data_plantio", None))
-        d_colheita_real = _parse_date_safe(getattr(p, "data_colheita_real", None))
-        d_colheita_prev = _parse_date_safe(getattr(p, "data_colheita_prevista", None))
+    # 1. Registra planos inválidos (sem datas ou data colheita < plantio) pertinentes à janela
+    for p_inv, motivo_inv, plantio_inv, p_safra_id_inv in planos_invalidos:
+        if motivo_inv == "Sem data de plantio (prevista ou real)":
+            if w_safra_id and p_safra_id_inv == w_safra_id:
+                registros_excluidos.append(_build_excluded_item(p_inv, motivo_inv))
+        else:
+            if (plantio_inv is not None and w_ini <= plantio_inv <= w_fim) or (w_safra_id and p_safra_id_inv == w_safra_id):
+                registros_excluidos.append(_build_excluded_item(p_inv, motivo_inv))
 
-        plantio_ef = d_plantio_real or d_plantio_prev
-        colheita_ef = d_colheita_real or d_colheita_prev
-        origem_plantio = "REAL" if d_plantio_real else "PREVISTO"
-        origem_colheita = "REAL" if d_colheita_real else "PREVISTO"
-
-        if plantio_ef is None:
-            if w_safra_id and p_safra_id == w_safra_id:
-                registros_excluidos.append(_build_excluded_item(p, "Sem data de plantio (prevista ou real)"))
-            continue
-
-        if colheita_ef is None:
-            if (w_ini <= plantio_ef <= w_fim) or (w_safra_id and p_safra_id == w_safra_id):
-                registros_excluidos.append(_build_excluded_item(p, "Sem data de colheita (prevista ou real)"))
-            continue
-
-        if colheita_ef < plantio_ef:
-            if (w_ini <= plantio_ef <= w_fim) or (w_safra_id and p_safra_id == w_safra_id):
-                registros_excluidos.append(_build_excluded_item(p, "Data de colheita anterior à data de plantio"))
-            continue
+    # 1B. Processa ciclos consolidados por Talhão Lógico que cruzam a janela
+    for ciclo_grp in ciclos_consolidados:
+        plantio_ef: datetime.date = ciclo_grp["plantio_ef"]
+        colheita_ef: datetime.date = ciclo_grp["colheita_ef"]
 
         # Verifica interseção temporal [plantio_ef, colheita_ef] ∩ [w_ini, w_fim]
         if plantio_ef > w_fim or colheita_ef < w_ini:
             continue
 
-        planos_considerados_count += 1
-        pt = getattr(p, "pivo_talhao", None)
-        tl = getattr(p, "talhao", None) or (getattr(pt, "pivo_fisico", None) if pt is not None else None)
-        pv = getattr(p, "pivo", None)
-        fz = getattr(p, "fazenda", None) or (getattr(pt, "fazenda", None) if pt is not None else None)
-        cod_ext = (getattr(p, "codigo_talhao_externo", "") or "").strip()
-
-        if pt is not None:
-            t_key = f"PT:{pt.id}"
-        elif tl is not None:
-            t_key = f"TL:{tl.id}"
-        else:
-            t_key = f"EXT:{getattr(fz, 'id', 'none')}:{cod_ext or p.id}"
+        ciclos_considerados_count += 1
+        planos_considerados_count += int(ciclo_grp["qtd_planos"])
 
         bucket = _get_or_init_talhao_bucket(
-            key=t_key,
-            pivo_talhao=pt,
-            talhao_fisico=tl,
-            pivo=pv,
-            fazenda=fz,
-            codigo_fallback=cod_ext,
+            key=ciclo_grp["t_key"],
+            pivo_talhao=ciclo_grp["pivo_talhao"],
+            talhao_fisico=ciclo_grp["talhao_fisico"],
+            pivo=ciclo_grp["pivo"],
+            fazenda=ciclo_grp["fazenda"],
+            codigo_fallback=ciclo_grp["codigo_fallback"],
             data_ref_area=plantio_ef,
         )
 
-        # Cálculos exatos de dias (alinhados à planilha de referência)
+        # Cálculos exatos de dias sobre o ciclo consolidado (menor plantio → maior colheita)
         ciclo_total_dias = (colheita_ef - plantio_ef).days
         ciclo_total_inclusivo = ciclo_total_dias + 1
         ini_na_janela = max(plantio_ef, w_ini)
@@ -637,27 +838,27 @@ def _calcular_janela_unica(
         colheita_na_janela = (w_ini <= colheita_ef <= w_fim)
         fator_temporal_colh = 1.0 if colheita_na_janela else 0.0
 
-        area_plan = round(float(getattr(p, "area_planejada_ha", 0) or 0), 2)
+        area_plan = round(float(ciclo_grp["area_planejada_ha"] or 0), 2)
         area_cad = float(bucket["area_cadastrada_ha"] or 0)
         alerta_sem_area = area_cad <= 0
         alerta_area_excedida = (area_cad > 0 and area_plan > area_cad)
 
-        # Cálculo puro em dias conforme planilha de referência (sem fator de área)
+        # Cálculo puro em dias por ciclo consolidado do talhão lógico (sem fator de área)
         fator_area = 1.0
         ciclo_prop_reg = fator_temporal_prop
         ciclo_colh_reg = fator_temporal_colh
         ha_ciclo_prop_reg = fator_temporal_prop * area_plan
         ha_ciclo_colh_reg = fator_temporal_colh * area_plan
 
-        ciclo_obj = getattr(p, "ciclo", None)
-        ciclo_desc = str(getattr(ciclo_obj, "descricao", "") or "") if ciclo_obj is not None else ""
-        ciclo_cor = str(getattr(ciclo_obj, "cor", "") or "#10B981") if ciclo_obj is not None else "#64748B"
-        cultura_nome = str(getattr(getattr(p, "cultura", None), "nome", "") or "Sem cultura")
-        variedade_desc = str(getattr(getattr(p, "variedade", None), "descricao", "") or "")
-        parceiro_nome = getattr(getattr(p, "parceiro", None), "nome", None)
+        ciclo_desc = ciclo_grp["ciclo_agricola"]
+        ciclo_cor = ciclo_grp["ciclo_agricola_cor"]
+        culturas_resumo = ciclo_grp["culturas_resumo"]
+        cultura_resumo_str = ", ".join(culturas_resumo) if culturas_resumo else "Sem cultura"
+        variedades_resumo = ciclo_grp["variedades_resumo"]
 
         bucket["ocioso"] = False
-        bucket["planos_count"] += 1
+        bucket["ciclos_count"] += 1
+        bucket["planos_count"] += int(ciclo_grp["qtd_planos"])
         bucket["area_cultivada_ha"] = round(bucket["area_cultivada_ha"] + area_plan, 2)
         bucket["dias_na_janela_soma"] += dias_na_janela
         bucket["_intervalos"].append((ini_na_janela, fim_na_janela))
@@ -667,17 +868,18 @@ def _calcular_janela_unica(
         bucket["hectares_ciclo_colheita"] += ha_ciclo_colh_reg
         if alerta_area_excedida:
             bucket["alerta_area_excedida"] = True
-        if cultura_nome and cultura_nome not in bucket["_culturas"]:
-            bucket["_culturas"].append(cultura_nome)
-        if ciclo_desc:
+        for c_nome in culturas_resumo:
+            if c_nome and c_nome not in bucket["_culturas"]:
+                bucket["_culturas"].append(c_nome)
+        if ciclo_desc and not ciclo_grp["sem_ciclo"]:
             bucket["_ciclos_agricolas"][ciclo_desc] = ciclo_cor
 
         bucket["registros"].append({
-            "plano_id": str(p.id),
-            "id_externo": getattr(p, "id_externo", "") or "",
+            "plano_id": ciclo_grp["group_id"],
+            "id_externo": ciclo_grp["id_externo"],
             "safra_id": w_safra_id or w_id,
             "safra_nome": w_nome,
-            "plano_safra_nome": getattr(getattr(p, "safra", None), "nome", "") or "",
+            "plano_safra_nome": ciclo_grp["plano_safra_nome"],
             "janela_inicio": _fmt_date_iso(w_ini),
             "janela_fim": _fmt_date_iso(w_fim),
             "fazenda_id": bucket["fazenda_id"],
@@ -687,17 +889,23 @@ def _calcular_janela_unica(
             "pivo_talhao_codigo": bucket["pivo_talhao_codigo"],
             "talhao_fisico_id": bucket["talhao_fisico_id"],
             "talhao_fisico_codigo": bucket["talhao_fisico_codigo"],
-            "ciclo_agricola": ciclo_desc or "Sem ciclo",
+            "ciclo_id": ciclo_grp["ciclo_id"],
+            "ciclo_agricola": ciclo_desc,
             "ciclo_agricola_cor": ciclo_cor,
-            "cultura_nome": cultura_nome,
-            "variedade_descricao": variedade_desc,
-            "parceiro_nome": parceiro_nome,
-            "status": getattr(p, "status", "") or "",
-            "status_display": p.get_status_display() if hasattr(p, "get_status_display") else str(getattr(p, "status", "")),
+            "sem_ciclo": ciclo_grp["sem_ciclo"],
+            "cultura_nome": cultura_resumo_str,
+            "culturas_resumo": culturas_resumo,
+            "variedade_descricao": ", ".join(variedades_resumo),
+            "parceiro_nome": ciclo_grp["parceiro_nome"],
+            "status": ciclo_grp["status"],
+            "status_display": ciclo_grp["status_display"],
+            "statuses": ciclo_grp["statuses"],
+            "qtd_planos": ciclo_grp["qtd_planos"],
+            "planos_detalhe": ciclo_grp["planos_detalhe"],
             "data_plantio": _fmt_date_iso(plantio_ef),
             "data_colheita": _fmt_date_iso(colheita_ef),
-            "origem_plantio": origem_plantio,
-            "origem_colheita": origem_colheita,
+            "origem_plantio": ciclo_grp["origem_plantio"],
+            "origem_colheita": ciclo_grp["origem_colheita"],
             "inicio_na_janela": _fmt_date_iso(ini_na_janela),
             "fim_na_janela": _fmt_date_iso(fim_na_janela),
             "ciclo_total_dias": ciclo_total_dias,
@@ -767,7 +975,7 @@ def _calcular_janela_unica(
         ciclo_prop = round(bucket["_ciclo_prop_raw"], 2)
         ciclo_colh = round(bucket["_ciclo_colh_raw"], 2)
 
-        bucket["registros"].sort(key=lambda r: (r["data_plantio"] or "", r["cultura_nome"]))
+        bucket["registros"].sort(key=lambda r: (r["data_plantio"] or "", r["ciclo_agricola"]))
 
         por_talhao.append({
             "row_id": f"{bucket['talhao_key']}@{w_id}",
@@ -790,6 +998,7 @@ def _calcular_janela_unica(
             "area_cadastrada_ha": bucket["area_cadastrada_ha"],
             "origem_area": bucket["origem_area"],
             "area_cultivada_ha": bucket["area_cultivada_ha"],
+            "ciclos_count": bucket["ciclos_count"],
             "planos_count": bucket["planos_count"],
             "ocioso": bucket["ocioso"],
             "dias_na_janela_soma": bucket["dias_na_janela_soma"],
@@ -913,6 +1122,7 @@ def _calcular_janela_unica(
             "selecionada_no_filtro": bool(janela.get("selecionada_no_filtro", False)),
             "origem_datas": janela.get("origem_datas", "CADASTRO_SAFRA"),
         },
+        "ciclos_considerados": ciclos_considerados_count,
         "planos_considerados": planos_considerados_count,
         "consolidado": consolidado,
         "empresas": empresas_list,
@@ -959,6 +1169,10 @@ def calcular_ciclo_talhoes(
         data_fim_custom=data_fim_custom,
     )
 
+    # Pré-consolida todos os planos ativos por (Talhão Lógico, Safra do Plano, Ciclo) uma única vez
+    # para garantir que ciclos que cruzam duas safras tenham exatamente o mesmo intervalo [min_plantio, max_colheita]
+    ciclos_consolidados, planos_invalidos = _consolidar_planos_por_ciclo(planos_ativos)
+
     # 1. Calcula cada janela ativa do recorte principal
     resultados_ativos = [
         _calcular_janela_unica(
@@ -967,6 +1181,8 @@ def calcular_ciclo_talhoes(
             planos_cancelados=planos_cancelados,
             talhoes_base=talhoes_base,
             incluir_sem_planejamento=efetivo_incluir_ociosos,
+            ciclos_preconsolidados=ciclos_consolidados,
+            planos_invalidos_pre=planos_invalidos,
         )
         for w in janelas_ativas
     ]
@@ -1085,6 +1301,8 @@ def calcular_ciclo_talhoes(
                 planos_cancelados=planos_cancelados,
                 talhoes_base=talhoes_base,
                 incluir_sem_planejamento=efetivo_incluir_ociosos,
+                ciclos_preconsolidados=ciclos_consolidados,
+                planos_invalidos_pre=planos_invalidos,
             )
         # Mantém na série histórica toda safra selecionada no filtro OU que possua algum plano na janela
         if w["selecionada_no_filtro"] or res_w["planos_considerados"] > 0:
@@ -1307,6 +1525,7 @@ def calcular_ciclo_talhoes(
             "motivo_base_talhoes": motivo_ociosos,
             "janelas_ativas": [r["janela"] for r in resultados_ativos],
             "multiplas_safras_ativas": len(resultados_ativos) > 1,
+            "total_ciclos_considerados": sum(r.get("ciclos_considerados", 0) for r in resultados_ativos),
             "total_planos_considerados": sum(r["planos_considerados"] for r in resultados_ativos),
             "total_registros_excluidos": len(todos_excluidos_ativos),
             "filtros": contexto_filtros or {},
