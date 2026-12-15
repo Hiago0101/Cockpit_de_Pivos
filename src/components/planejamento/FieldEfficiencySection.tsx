@@ -170,6 +170,8 @@ export function FieldEfficiencySection({
   // Expansão inline na tabela de Talhões Lógicos (Nível Ciclos → Nível Culturas/Variedades)
   const [expandedPlotRows, setExpandedPlotRows] = useState<Record<string, boolean>>({});
   const [expandedPlotCycleKeys, setExpandedPlotCycleKeys] = useState<Record<string, boolean>>({});
+  // Safras ocultadas manualmente nas tabelas e gráficos de Evolução entre Safras
+  const [hiddenEvolSafraIds, setHiddenEvolSafraIds] = useState<string[]>([]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -197,6 +199,40 @@ export function FieldEfficiencySection({
   const talhoes = data?.por_talhao ?? [];
   const evol = data?.evolucao_safras;
   const safrasEvol = evol?.safras ?? [];
+  const visibleSafrasEvol = useMemo(() => {
+    const hiddenSet = new Set(hiddenEvolSafraIds);
+    const filtered = safrasEvol.filter((sf) => !hiddenSet.has(sf.id));
+    return filtered.length > 0 ? filtered : safrasEvol;
+  }, [safrasEvol, hiddenEvolSafraIds]);
+
+  const toggleEvolSafraVisibility = (safraId: string) => {
+    setHiddenEvolSafraIds((prev) => {
+      if (prev.includes(safraId)) {
+        return prev.filter((id) => id !== safraId);
+      }
+      // Garante que pelo menos 1 safra permaneça visível
+      const remaining = safrasEvol.filter((sf) => sf.id !== safraId && !prev.includes(sf.id));
+      if (remaining.length === 0) {
+        return prev;
+      }
+      return [...prev, safraId];
+    });
+  };
+
+  const computeVisibleEvolStats = (
+    porSafra: Record<string, { ciclo_proporcional: number; ciclo_colheita: number }>
+  ): { media: number; delta: number | null } => {
+    const vals: number[] = [];
+    for (const sf of visibleSafrasEvol) {
+      const cell = porSafra[sf.id];
+      if (cell != null && typeof cell[metricKey] === "number") {
+        vals.push(cell[metricKey]);
+      }
+    }
+    const media = vals.length > 0 ? vals.reduce((acc, v) => acc + v, 0) / vals.length : 0;
+    const delta = vals.length >= 2 ? vals[vals.length - 1]! - vals[vals.length - 2]! : null;
+    return { media, delta };
+  };
 
   const onlyPivot = useMemo(() => {
     if (isOnlyPivot) return true;
@@ -2443,6 +2479,76 @@ export function FieldEfficiencySection({
               {/* Seletor de Nível diretamente acima da evolução */}
               {levelSwitcherBar}
 
+              {/* Barra de seleção das Safras exibidas nas tabelas e gráficos de Evolução */}
+              <div className="rounded-xl border border-border bg-card px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1 mr-1">
+                    <Calendar className="size-3.5 text-primary" />
+                    Safras exibidas ({visibleSafrasEvol.length}/{safrasEvol.length}):
+                  </span>
+                  {safrasEvol.map((sf) => {
+                    const isVisible = visibleSafrasEvol.some((v) => v.id === sf.id);
+                    const isLastVisible = isVisible && visibleSafrasEvol.length === 1;
+                    return (
+                      <button
+                        key={sf.id}
+                        type="button"
+                        disabled={isLastVisible}
+                        onClick={() => toggleEvolSafraVisibility(sf.id)}
+                        title={
+                          isLastVisible
+                            ? "Mantenha ao menos 1 safra marcada"
+                            : isVisible
+                              ? `Clique para ocultar a safra ${sf.nome}`
+                              : `Clique para exibir a safra ${sf.nome}`
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition-colors cursor-pointer disabled:cursor-not-allowed",
+                          isVisible
+                            ? "bg-primary/10 text-primary border-primary/35 hover:bg-primary/15"
+                            : "bg-muted/40 text-muted-foreground/70 border-border/70 line-through hover:text-foreground hover:bg-muted"
+                        )}
+                      >
+                        <CheckCircle2
+                          className={cn(
+                            "size-3 shrink-0",
+                            isVisible ? "text-primary" : "text-muted-foreground/40"
+                          )}
+                        />
+                        <span>{sf.nome}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {safrasEvol.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const keepIds = new Set(safrasEvol.slice(-5).map((s) => s.id));
+                        setHiddenEvolSafraIds(
+                          safrasEvol.filter((s) => !keepIds.has(s.id)).map((s) => s.id)
+                        );
+                      }}
+                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 py-0.5 rounded border border-border/80 bg-background cursor-pointer"
+                      title="Exibir somente as 5 safras mais recentes"
+                    >
+                      Últimas 5
+                    </button>
+                  )}
+                  {hiddenEvolSafraIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setHiddenEvolSafraIds([])}
+                      className="text-[11px] font-semibold text-primary hover:underline px-1.5 py-0.5 cursor-pointer"
+                    >
+                      Exibir todas
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* NÍVEL EMPRESA — Gráfico comparativo + Tabela Empresas × Safras */}
               {level === "empresa" && (
                 <div className="space-y-4">
@@ -2451,7 +2557,7 @@ export function FieldEfficiencySection({
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
                           <TrendingUp className="size-4 text-primary" />
-                          Curva Evolutiva — Consolidado da Empresa ({safrasEvol.length} safra(s))
+                          Curva Evolutiva — Consolidado da Empresa ({visibleSafrasEvol.length} safra(s))
                         </h4>
                         <p className="text-[11px] text-muted-foreground">
                           Comparativo entre Proporcional na Janela e Por Data de Colheita. Clique em qualquer safra para auditar os cálculos.
@@ -2470,75 +2576,83 @@ export function FieldEfficiencySection({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
-                      {evol!.consolidado.map((pt) => {
-                        const hProp = Math.max(8, Math.round((pt.ciclo_proporcional / maxEvolVal) * 100));
-                        const hColh = Math.max(8, Math.round((pt.ciclo_colheita / maxEvolVal) * 100));
-                        const delta =
-                          metricMode === "proporcional"
-                            ? pt.delta_proporcional
-                            : pt.delta_colheita;
-                        return (
-                          <button
-                            key={pt.safra_id}
-                            type="button"
-                            onClick={() =>
-                              setAuditTarget({
-                                level: "consolidado",
-                                id: "CONSOLIDADO",
-                                safraId: pt.safra_id,
-                              })
-                            }
-                            className={cn(
-                              "rounded-xl border p-3 text-left transition-all cursor-pointer hover:border-primary/60 hover:shadow-sm",
-                              pt.selecionada_no_filtro
-                                ? "border-primary/50 bg-primary/5"
-                                : "border-border bg-muted/15"
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1 mb-2">
-                              <span className="text-xs font-bold text-foreground">
-                                {pt.safra_nome}
-                              </span>
-                              <DeltaPill delta={delta} />
-                            </div>
-                            <div className="h-24 flex items-end justify-center gap-2 px-2 py-1 rounded bg-background/70 border border-border/50">
-                              <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
-                                <span className="text-[10px] font-mono font-bold text-primary">
-                                  {fmtNum(pt.ciclo_proporcional, 2)}
-                                </span>
-                                <div
-                                  className="w-full max-w-[26px] rounded-t bg-primary"
-                                  style={{ height: `${hProp}%` }}
-                                />
-                              </div>
-                              <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
-                                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                                  {fmtNum(pt.ciclo_colheita, 2)}
-                                </span>
-                                <div
-                                  className="w-full max-w-[26px] rounded-t bg-emerald-500"
-                                  style={{ height: `${hColh}%` }}
-                                />
-                              </div>
-                            </div>
-                            <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
-                              <span>{fmtNum(pt.taxa_ocupacao_pct, 0)}% ocup.</span>
-                              <span className="text-primary font-medium">Auditar →</span>
-                            </div>
-                          </button>
+                      {(() => {
+                        const visibleIds = new Set(visibleSafrasEvol.map((s) => s.id));
+                        const visibleSeries = evol!.consolidado.filter((pt) =>
+                          visibleIds.has(pt.safra_id)
                         );
-                      })}
+                        return visibleSeries.map((pt, idx) => {
+                          const hProp = Math.max(8, Math.round((pt.ciclo_proporcional / maxEvolVal) * 100));
+                          const hColh = Math.max(8, Math.round((pt.ciclo_colheita / maxEvolVal) * 100));
+                          const prevPt = idx > 0 ? visibleSeries[idx - 1] : null;
+                          const delta = prevPt
+                            ? metricMode === "proporcional"
+                              ? pt.ciclo_proporcional - prevPt.ciclo_proporcional
+                              : pt.ciclo_colheita - prevPt.ciclo_colheita
+                            : null;
+                          return (
+                            <button
+                              key={pt.safra_id}
+                              type="button"
+                              onClick={() =>
+                                setAuditTarget({
+                                  level: "consolidado",
+                                  id: "CONSOLIDADO",
+                                  safraId: pt.safra_id,
+                                })
+                              }
+                              className={cn(
+                                "rounded-xl border p-3 text-left transition-all cursor-pointer hover:border-primary/60 hover:shadow-sm",
+                                pt.selecionada_no_filtro
+                                  ? "border-primary/50 bg-primary/5"
+                                  : "border-border bg-muted/15"
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-1 mb-2">
+                                <span className="text-xs font-bold text-foreground">
+                                  {pt.safra_nome}
+                                </span>
+                                <DeltaPill delta={delta} />
+                              </div>
+                              <div className="h-24 flex items-end justify-center gap-2 px-2 py-1 rounded bg-background/70 border border-border/50">
+                                <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
+                                  <span className="text-[10px] font-mono font-bold text-primary">
+                                    {fmtNum(pt.ciclo_proporcional, 2)}
+                                  </span>
+                                  <div
+                                    className="w-full max-w-[26px] rounded-t bg-primary"
+                                    style={{ height: `${hProp}%` }}
+                                  />
+                                </div>
+                                <div className="flex flex-col items-center gap-0.5 flex-1 h-full justify-end">
+                                  <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                    {fmtNum(pt.ciclo_colheita, 2)}
+                                  </span>
+                                  <div
+                                    className="w-full max-w-[26px] rounded-t bg-emerald-500"
+                                    style={{ height: `${hColh}%` }}
+                                  />
+                                </div>
+                              </div>
+                              <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+                                <span>{fmtNum(pt.taxa_ocupacao_pct, 0)}% ocup.</span>
+                                <span className="text-primary font-medium">Auditar →</span>
+                              </div>
+                            </button>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
 
                   {/* Tabela por Empresa × Safras */}
                   <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-                    <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                    <div className="px-4 py-3 border-b border-border flex items-center justify-between flex-wrap gap-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
                         Matriz Evolutiva por Empresa ({metricMode === "proporcional" ? "Proporcional" : "Por Colheita"})
                       </h4>
                       <span className="text-[11px] text-muted-foreground">
-                        Clique em qualquer célula para abrir a Memória de Cálculo daquela safra
+                        Subtítulo da célula: % de ocupação temporal · Clique para auditar a safra
                       </span>
                     </div>
                     <div className="overflow-x-auto">
@@ -2546,7 +2660,7 @@ export function FieldEfficiencySection({
                         <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                           <tr>
                             <th className="px-4 py-2.5">Empresa</th>
-                            {safrasEvol.map((sf) => (
+                            {visibleSafrasEvol.map((sf) => (
                               <th
                                 key={sf.id}
                                 className={cn(
@@ -2563,20 +2677,13 @@ export function FieldEfficiencySection({
                         </thead>
                         <tbody className="divide-y divide-border">
                           {evol!.empresas.map((emp) => {
-                            const media =
-                              metricMode === "proporcional"
-                                ? emp.media_proporcional
-                                : emp.media_colheita;
-                            const delta =
-                              metricMode === "proporcional"
-                                ? emp.delta_proporcional
-                                : emp.delta_colheita;
+                            const { media, delta } = computeVisibleEvolStats(emp.por_safra);
                             return (
                               <tr key={emp.empresa_id} className="hover:bg-muted/30">
                                 <td className="px-4 py-2.5 font-semibold text-foreground">
                                   {emp.empresa_nome}
                                 </td>
-                                {safrasEvol.map((sf) => {
+                                {visibleSafrasEvol.map((sf) => {
                                   const cell = emp.por_safra[sf.id];
                                   if (!cell) {
                                     return (
@@ -2598,13 +2705,13 @@ export function FieldEfficiencySection({
                                           })
                                         }
                                         className="inline-flex flex-col items-end hover:underline cursor-pointer"
-                                        title={`Clique para auditar ${emp.empresa_nome} na safra ${sf.nome}`}
+                                        title={`Auditar ${emp.empresa_nome} na safra ${sf.nome} · Ocupação temporal: ${fmtNum(cell.taxa_ocupacao_pct, 1)}% · Base: ${cell.total_talhoes} ${terms.pluralLower}`}
                                       >
                                         <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
                                           {fmtNum(val, 2)}
                                         </span>
                                         <span className="text-[9px] text-muted-foreground font-mono">
-                                          {fmtNum(cell.taxa_ocupacao_pct, 0)}%
+                                          {fmtNum(cell.taxa_ocupacao_pct, 0)}% ocup.
                                         </span>
                                       </button>
                                     </td>
@@ -2636,7 +2743,7 @@ export function FieldEfficiencySection({
                         Evolução por Fazenda entre Safras ({evol!.por_fazenda.length})
                       </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Critério ativo: <strong>{metricMode === "proporcional" ? "Proporcional na Janela" : "Por Data de Colheita"}</strong>. Clique em qualquer número para auditar a Fazenda naquela Safra.
+                        Critério ativo: <strong>{metricMode === "proporcional" ? "Proporcional na Janela" : "Por Data de Colheita"}</strong>. Abaixo do ciclo: <strong>% de ocupação temporal</strong> e <strong>qtd. de {terms.pluralLower}</strong> na base. Clique para auditar.
                       </p>
                     </div>
                   </div>
@@ -2645,7 +2752,7 @@ export function FieldEfficiencySection({
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
                           <th className="px-4 py-2.5">Fazenda</th>
-                          {safrasEvol.map((sf) => (
+                          {visibleSafrasEvol.map((sf) => (
                             <th
                               key={sf.id}
                               className={cn(
@@ -2662,21 +2769,14 @@ export function FieldEfficiencySection({
                       </thead>
                       <tbody className="divide-y divide-border">
                         {evol!.por_fazenda.map((fz) => {
-                          const media =
-                            metricMode === "proporcional"
-                              ? fz.media_proporcional
-                              : fz.media_colheita;
-                          const delta =
-                            metricMode === "proporcional"
-                              ? fz.delta_proporcional
-                              : fz.delta_colheita;
+                          const { media, delta } = computeVisibleEvolStats(fz.por_safra);
                           return (
                             <tr key={fz.fazenda_id} className="hover:bg-muted/30">
                               <td className="px-4 py-2.5">
                                 <div className="font-semibold text-foreground">{fz.fazenda_nome}</div>
                                 <div className="text-[10px] text-muted-foreground">{fz.empresa_nome}</div>
                               </td>
-                              {safrasEvol.map((sf) => {
+                              {visibleSafrasEvol.map((sf) => {
                                 const cell = fz.por_safra[sf.id];
                                 if (!cell) {
                                   return (
@@ -2698,13 +2798,14 @@ export function FieldEfficiencySection({
                                         })
                                       }
                                       className="inline-flex flex-col items-end hover:underline cursor-pointer"
-                                      title={`Auditar ${fz.fazenda_nome} na safra ${sf.nome} (Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)})`}
+                                      title={`Auditar ${fz.fazenda_nome} na safra ${sf.nome} · Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)} · Ocupação temporal: ${fmtNum(cell.taxa_ocupacao_pct, 1)}% · Base: ${cell.total_talhoes} ${terms.pluralLower}`}
                                     >
                                       <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
                                         {fmtNum(val, 2)}
                                       </span>
-                                      <span className="text-[9px] text-muted-foreground font-mono">
-                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% · {cell.total_talhoes}t
+                                      <span className="text-[9px] text-muted-foreground font-mono whitespace-nowrap">
+                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% ocup. · {cell.total_talhoes}{" "}
+                                        {onlyPivot ? "piv." : "talh."}
                                       </span>
                                     </button>
                                   </td>
@@ -2735,7 +2836,7 @@ export function FieldEfficiencySection({
                         Evolução por {terms.fisico} entre Safras ({filteredEvolFisicos.length})
                       </h4>
                       <p className="text-[11px] text-muted-foreground">
-                        Clique em qualquer valor da matriz para abrir a Memória de Cálculo daquele {terms.fisico} naquela Safra
+                        Abaixo do ciclo: <strong>% de ocupação temporal</strong> e <strong>qtd. de {terms.logicos.toLowerCase()}</strong>. Clique em qualquer valor para auditar.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -2744,7 +2845,7 @@ export function FieldEfficiencySection({
                         <Input
                           value={searchPlot}
                           onChange={(e) => setSearchPlot(e.target.value)}
-                          placeholder="Buscar talhão físico ou fazenda..."
+                          placeholder={`Buscar ${terms.fisicoLower} ou fazenda...`}
                           className="h-8 pl-8 text-xs"
                         />
                       </div>
@@ -2783,7 +2884,7 @@ export function FieldEfficiencySection({
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
                           <th className="px-4 py-2.5">{terms.fisico} / Fazenda</th>
-                          {safrasEvol.map((sf) => (
+                          {visibleSafrasEvol.map((sf) => (
                             <th
                               key={sf.id}
                               className={cn(
@@ -2800,14 +2901,7 @@ export function FieldEfficiencySection({
                       </thead>
                       <tbody className="divide-y divide-border">
                         {paginatedEvolFisicos.map((tf) => {
-                          const media =
-                            metricMode === "proporcional"
-                              ? tf.media_proporcional
-                              : tf.media_colheita;
-                          const delta =
-                            metricMode === "proporcional"
-                              ? tf.delta_proporcional
-                              : tf.delta_colheita;
+                          const { media, delta } = computeVisibleEvolStats(tf.por_safra);
                           return (
                             <tr key={tf.talhao_fisico_id} className="hover:bg-muted/30">
                               <td className="px-4 py-2.5">
@@ -2818,7 +2912,7 @@ export function FieldEfficiencySection({
                                   {tf.fazenda_nome}
                                 </div>
                               </td>
-                              {safrasEvol.map((sf) => {
+                              {visibleSafrasEvol.map((sf) => {
                                 const cell = tf.por_safra[sf.id];
                                 if (!cell) {
                                   return (
@@ -2840,13 +2934,14 @@ export function FieldEfficiencySection({
                                         })
                                       }
                                       className="inline-flex flex-col items-end hover:underline cursor-pointer"
-                                      title={`Auditar ${tf.talhao_fisico_codigo} na safra ${sf.nome} (Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)})`}
+                                      title={`Auditar ${tf.talhao_fisico_codigo} na safra ${sf.nome} · Prop: ${fmtNum(cell.ciclo_proporcional, 2)} · Colh: ${fmtNum(cell.ciclo_colheita, 2)} · Ocupação temporal: ${fmtNum(cell.taxa_ocupacao_pct, 1)}% · Divisões lógicas: ${cell.total_talhoes}`}
                                     >
                                       <span className={cn("font-mono font-bold", getCycleColorClass(val))}>
                                         {fmtNum(val, 2)}
                                       </span>
-                                      <span className="text-[9px] text-muted-foreground font-mono">
-                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% · {cell.total_talhoes}l
+                                      <span className="text-[9px] text-muted-foreground font-mono whitespace-nowrap">
+                                        {fmtNum(cell.taxa_ocupacao_pct, 0)}% ocup. · {cell.total_talhoes}{" "}
+                                        {onlyPivot ? "piv." : "talh."}
                                       </span>
                                     </button>
                                   </td>
@@ -2899,7 +2994,7 @@ export function FieldEfficiencySection({
                         <Input
                           value={searchPlot}
                           onChange={(e) => setSearchPlot(e.target.value)}
-                          placeholder="Buscar talhão ou fazenda..."
+                          placeholder={`Buscar ${terms.singularLower} ou fazenda...`}
                           className="h-8 pl-8 text-xs"
                         />
                       </div>
@@ -2919,9 +3014,9 @@ export function FieldEfficiencySection({
                       </div>
                       <div className="w-full sm:w-56">
                         <SearchableFilterSelect
-                          label="Talhões Físicos"
-                          allLabel="Todos os talhões físicos"
-                          searchPlaceholder="Pesquisar talhão físico..."
+                          label={terms.fisicos}
+                          allLabel={terms.todosFisicos}
+                          searchPlaceholder={`Pesquisar ${terms.fisicoLower}...`}
                           icon={<Layers className="size-3.5 text-muted-foreground" />}
                           options={localPhysicalOptions}
                           selectedIds={physicalFiltersLocal}
@@ -2949,7 +3044,7 @@ export function FieldEfficiencySection({
                       <thead className="bg-muted/50 border-b border-border text-[11px] font-semibold uppercase text-muted-foreground">
                         <tr>
                           <th className="px-4 py-2.5">{terms.singular} / Fazenda</th>
-                          {safrasEvol.map((sf) => (
+                          {visibleSafrasEvol.map((sf) => (
                             <th
                               key={sf.id}
                               className={cn(
@@ -2966,14 +3061,7 @@ export function FieldEfficiencySection({
                       </thead>
                       <tbody className="divide-y divide-border">
                         {paginatedEvolTalhoes.map((t) => {
-                          const media =
-                            metricMode === "proporcional"
-                              ? t.media_proporcional
-                              : t.media_colheita;
-                          const delta =
-                            metricMode === "proporcional"
-                              ? t.delta_proporcional
-                              : t.delta_colheita;
+                          const { media, delta } = computeVisibleEvolStats(t.por_safra);
                           return (
                             <tr key={t.talhao_key} className="hover:bg-muted/30">
                               <td className="px-4 py-2.5">
@@ -2990,7 +3078,7 @@ export function FieldEfficiencySection({
                                   {t.fazenda_nome}
                                 </div>
                               </td>
-                              {safrasEvol.map((sf) => {
+                              {visibleSafrasEvol.map((sf) => {
                                 const cell = t.por_safra[sf.id];
                                 if (!cell) {
                                   return (
@@ -3018,7 +3106,7 @@ export function FieldEfficiencySection({
                                         {fmtNum(val, 2)}
                                       </span>
                                       <span className="text-[9px] text-muted-foreground font-mono">
-                                        {cell.dias_ocupados_unicos ?? 0}d
+                                        {cell.dias_ocupados_unicos ?? 0}d ocup.
                                       </span>
                                     </button>
                                   </td>
