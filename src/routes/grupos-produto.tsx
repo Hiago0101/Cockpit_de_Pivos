@@ -122,7 +122,7 @@ function GruposProdutoPage() {
     );
   }, [grupos, searchTerm]);
 
-  const { sortedItems, sortConfig, toggleSort } = useTableSort(
+  const { sortedItems, sortKey, sortDir, toggleSort } = useTableSort(
     filteredGrupos,
     {
       codigo: (g) => g.codigo || "",
@@ -130,7 +130,8 @@ function GruposProdutoPage() {
       produtos_count: (g) => g.produtos_count ?? 0,
       id_externo: (g) => g.id_externo || "",
     },
-    { key: "codigo", direction: "asc" }
+    "codigo",
+    "asc"
   );
 
   useEffect(() => {
@@ -359,35 +360,56 @@ function GruposProdutoPage() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-muted/40 border-b border-border text-muted-foreground">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-semibold text-muted-foreground uppercase tracking-wider select-none">
+                  <tr>
                     <SortableTh
-                      label="Código"
-                      sortKey="codigo"
-                      sortConfig={sortConfig}
-                      onToggleSort={toggleSort}
-                      className="w-[160px]"
-                    />
+                      columnKey="codigo"
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={(k) => {
+                        toggleSort(k);
+                        setCurrentPage(1);
+                      }}
+                      className="py-2.5 px-4 w-[160px]"
+                    >
+                      Código
+                    </SortableTh>
                     <SortableTh
-                      label="Descrição"
-                      sortKey="descricao"
-                      sortConfig={sortConfig}
-                      onToggleSort={toggleSort}
-                    />
+                      columnKey="descricao"
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={(k) => {
+                        toggleSort(k);
+                        setCurrentPage(1);
+                      }}
+                      className="py-2.5 px-4"
+                    >
+                      Descrição
+                    </SortableTh>
                     <SortableTh
-                      label="Produtos"
-                      sortKey="produtos_count"
-                      sortConfig={sortConfig}
-                      onToggleSort={toggleSort}
-                      className="w-[130px]"
-                    />
+                      columnKey="produtos_count"
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={(k) => {
+                        toggleSort(k);
+                        setCurrentPage(1);
+                      }}
+                      className="py-2.5 px-4 w-[130px]"
+                    >
+                      Produtos
+                    </SortableTh>
                     <SortableTh
-                      label="ID Externo"
-                      sortKey="id_externo"
-                      sortConfig={sortConfig}
-                      onToggleSort={toggleSort}
-                      className="w-[180px]"
-                    />
+                      columnKey="id_externo"
+                      sortKey={sortKey}
+                      sortDir={sortDir}
+                      onSort={(k) => {
+                        toggleSort(k);
+                        setCurrentPage(1);
+                      }}
+                      className="py-2.5 px-4 w-[180px]"
+                    >
+                      ID Externo
+                    </SortableTh>
                     <th className="py-2.5 px-4 text-right font-semibold uppercase tracking-wider text-[11px] w-[140px]">
                       Ações
                     </th>

@@ -136,6 +136,7 @@ export const ACTIVE_FARM_CODES = ["FFA", "FSF"] as const;
 type BaseLayerType = "satellite" | "light" | "dark";
 
 export const DEFAULT_EMPTY_COLOR = "#64748b"; // Cinza neutro para talhões sem plantio ativo na data de referência
+export const UNIFORM_DIVISION_COLOR = "#10b981"; // Cor uniforme para o modo Marcação / Divisões dos talhões
 
 function getTodayIso(): string {
   const now = new Date();
@@ -222,6 +223,7 @@ export function PivotGeoMap({
   const polygonLayersMapRef = useRef<Map<string, L.Path>>(new Map());
 
   const [colorMode, setColorMode] = useState<"cultura" | "parceiro">("cultura");
+  const [mapRenderStyle, setMapRenderStyle] = useState<"planejamento" | "marcacao">("planejamento");
   const [selectedFarms, setSelectedFarms] = useState<string[]>([]);
   const [selectedCrops, setSelectedCrops] = useState<string[]>([]);
   const [selectedPartners, setSelectedPartners] = useState<string[]>([]);
@@ -236,6 +238,7 @@ export function PivotGeoMap({
   const effectiveShowUnplanned = useExternalFilters ? externalFilters!.showUnplanned : showUnplanned;
   const effectiveViewMode = viewMode;
   const effectiveColorMode = useExternalFilters ? externalFilters!.colorMode : colorMode;
+  const isUniformMode = mapRenderStyle === "marcacao";
 
   // Ao abrir a tela cheia do mapa, sincroniza "mostrar sem planejamento" e modo de cores com o filtro global
   useEffect(() => {
@@ -347,7 +350,7 @@ export function PivotGeoMap({
   // - Exibe apenas fazendas/pivôs que possuem planejamento cadastrado.
   const activeFeatures = useMemo((): GeoJSONFeature[] => {
     const validPlans = plans.filter((p) => p.status !== "CANCELADO");
-    if (validPlans.length === 0) return [];
+    if (!isUniformMode && validPlans.length === 0) return [];
 
     // Identifica quais planos estão ativos na data de referência (`effectiveRefDate`)
     const activePlansOnDate = validPlans.filter((p) => isPlanActiveOnDate(p, effectiveRefDate));
@@ -408,8 +411,8 @@ export function PivotGeoMap({
         Boolean(pt.ciclo) &&
         Boolean(activeCicloByPhysicalPivot.get(pfId!)?.has(String(pt.ciclo)));
 
-      // Se este sub-talhão é de um ciclo que ainda vai ser plantado (ou já passou), NÃO exibe no mapa!
-      if (!isDirectlyActive && !isSameActiveCycleOnPivot) {
+      // No modo "Marcação / Divisões", exibe todas as divisões vigentes com KML (independente de haver cultivo ativo na data)
+      if (!isUniformMode && !isDirectlyActive && !isSameActiveCycleOnPivot) {
         return;
       }
 
@@ -487,7 +490,12 @@ export function PivotGeoMap({
 
     fields.forEach((f) => {
       if (coveredPhysicalPivotIds.has(String(f.id))) return;
-      if (!effectiveShowUnplanned && !plannedPhysicalPivotIds.has(String(f.id)) && !activeUndividedFieldIds.has(String(f.id))) {
+      if (
+        !isUniformMode &&
+        !effectiveShowUnplanned &&
+        !plannedPhysicalPivotIds.has(String(f.id)) &&
+        !activeUndividedFieldIds.has(String(f.id))
+      ) {
         return;
       }
       if (
@@ -538,7 +546,7 @@ export function PivotGeoMap({
     });
 
     return features;
-  }, [pivotsTalhao, fields, plans, effectiveRefDate, effectiveShowUnplanned, effectiveViewMode]);
+  }, [pivotsTalhao, fields, plans, effectiveRefDate, effectiveShowUnplanned, effectiveViewMode, isUniformMode]);
 
   // Estatísticas calculadas exclusivamente dos pivôs/talhões visíveis na data de referência
   const totalPivosCount = activeFeatures.length;
@@ -732,9 +740,11 @@ export function PivotGeoMap({
     [partners]
   );
 
-  // Retorna a cor do pivô conforme o modo selecionado (Cultura ou Parceiro) na data de referência
+  // Retorna a cor do pivô conforme o modo selecionado (Cultura, Parceiro ou Marcação Uniforme) na data de referência
   const getPivoColor = useCallback(
     (props: PivoFeatureProperties): string => {
+      if (isUniformMode) return UNIFORM_DIVISION_COLOR;
+
       const activePlan = getActivePlanForFeature(props);
       if (!activePlan) return DEFAULT_EMPTY_COLOR;
 
@@ -759,22 +769,53 @@ export function PivotGeoMap({
         return "#10B981";
       }
     },
-    [getActivePlanForFeature, crops, getPartnerForPlan, effectiveColorMode]
+    [getActivePlanForFeature, crops, getPartnerForPlan, effectiveColorMode, isUniformMode]
   );
 
   // Verifica se o planejamento ativo no pivô está em status RASCUNHO (para aplicar borda pontilhada)
   const isFeatureDraft = useCallback(
     (props: PivoFeatureProperties): boolean => {
+      if (isUniformMode) return false;
       const activePlans = getActivePlansForFeature(props);
       if (activePlans.length === 0) return false;
       return activePlans.some((p) => p.status === "RASCUNHO");
     },
-    [getActivePlansForFeature]
+    [getActivePlansForFeature, isUniformMode]
   );
 
   // Helper de estilo uniforme para Leaflet
   const getPolygonStyle = useCallback(
     (pivoColor: string, isSelected: boolean, isMatch: boolean, isDraft = false) => {
+      if (isUniformMode) {
+        if (isSelected) {
+          return {
+            color: "#ffffff",
+            weight: 4,
+            opacity: 1,
+            fillColor: UNIFORM_DIVISION_COLOR,
+            fillOpacity: 0.55,
+            dashArray: "",
+          };
+        }
+        if (isMatch) {
+          return {
+            color: "#ecfdf5",
+            weight: 2,
+            opacity: 0.95,
+            fillColor: UNIFORM_DIVISION_COLOR,
+            fillOpacity: 0.28,
+            dashArray: "",
+          };
+        }
+        return {
+          color: UNIFORM_DIVISION_COLOR,
+          weight: 1,
+          opacity: 0.3,
+          fillColor: UNIFORM_DIVISION_COLOR,
+          fillOpacity: 0.08,
+          dashArray: "",
+        };
+      }
       const dashArray = isDraft ? "4, 6" : "";
       if (isSelected) {
         return {
@@ -805,7 +846,7 @@ export function PivotGeoMap({
         dashArray,
       };
     },
-    []
+    [isUniformMode]
   );
 
   // Planejamento ativo e agendado para o pivô selecionado (suporta 1 ou múltiplas culturas no mesmo pivô)
@@ -1343,10 +1384,74 @@ export function PivotGeoMap({
     });
   }, [selectedFarms, selectedCrops, selectedPartners, effectiveColorMode, selectedPivo, getPivoColor, getPolygonStyle, buildTooltipHtml, isFeatureMatch, isFeatureDraft, effectiveRefDate]);
 
-  // Renderiza marcadores visuais (Cultura ou Parceiro) para os cultivos ATIVOS na data de referência
+  // Renderiza marcadores visuais (Cultura/Parceiro OU etiquetas de código no modo Marcação/Divisões)
   useEffect(() => {
     if (!cropMarkersLayerRef.current) return;
     cropMarkersLayerRef.current.clearLayers();
+
+    if (isUniformMode) {
+      activeFeatures.forEach((feat) => {
+        const props = feat.properties;
+        const [lat, lng] = props.center;
+        if (!lat || !lng || isNaN(lat) || isNaN(lng)) return;
+
+        const isMatch = isFeatureMatch(props);
+        if (!isMatch) return;
+
+        const labelText = (props.pivo_talhao || "").trim();
+        if (!labelText) return;
+
+        const badgeWidth = Math.max(38, Math.min(110, labelText.length * 7 + 16));
+        const customIcon = L.divIcon({
+          className: "custom-crop-map-icon-container",
+          html: `
+            <div style="
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              padding: 1px 6px;
+              border-radius: 9999px;
+              background: rgba(15, 23, 42, 0.82);
+              border: 1px solid rgba(52, 211, 153, 0.9);
+              color: #ecfdf5;
+              font-size: 10px;
+              font-weight: 700;
+              letter-spacing: 0.02em;
+              white-space: nowrap;
+              box-shadow: 0 1px 4px rgba(0,0,0,0.45);
+              cursor: pointer;
+            ">${labelText}</div>
+          `,
+          iconSize: [badgeWidth, 20],
+          iconAnchor: [Math.round(badgeWidth / 2), 10],
+        });
+
+        const marker = L.marker([lat, lng], {
+          icon: customIcon,
+          zIndexOffset: 150,
+        });
+
+        marker.bindTooltip(buildTooltipHtml(props), {
+          direction: "top",
+          sticky: true,
+          className: "custom-pivo-tooltip",
+        });
+
+        marker.on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          setSelectedPivo(props);
+          if (mapRef.current) {
+            mapRef.current.setView([lat, lng], Math.max(mapRef.current.getZoom(), 14), {
+              animate: true,
+              duration: 0.7,
+            });
+          }
+        });
+
+        marker.addTo(cropMarkersLayerRef.current!);
+      });
+      return;
+    }
 
     activeFeatures.forEach((feat) => {
       const props = feat.properties;
@@ -1639,6 +1744,7 @@ export function PivotGeoMap({
     crops,
     partners,
     effectiveColorMode,
+    isUniformMode,
     isFeatureMatch,
     getActivePlanForFeature,
     getPartnerForPlan,
@@ -1938,7 +2044,14 @@ export function PivotGeoMap({
                     variant="outline"
                     className="text-xs font-semibold bg-primary/5 text-primary border-primary/20"
                   >
-                    {totalPivosCount} {totalPivosCount === 1 ? "Talhão Ativo" : "Talhões Ativos"}
+                    {totalPivosCount}{" "}
+                    {isUniformMode
+                      ? totalPivosCount === 1
+                        ? "Talhão / Divisão"
+                        : "Talhões / Divisões"
+                      : totalPivosCount === 1
+                      ? "Talhão Ativo"
+                      : "Talhões Ativos"}
                   </Badge>
                   <Badge
                     variant="outline"
@@ -1948,7 +2061,9 @@ export function PivotGeoMap({
                   </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Exibindo exclusivamente os talhões e culturas em cultivo no momento selecionado. Ciclos futuros não plantados ficam ocultos até sua época.
+                  {isUniformMode
+                    ? "Exibindo a marcação territorial uniforme dos talhões e suas divisões vigentes na data selecionada (mesma cor)."
+                    : "Exibindo exclusivamente os talhões e culturas em cultivo no momento selecionado. Ciclos futuros não plantados ficam ocultos até sua época."}
                 </p>
               </div>
             </div>
@@ -1991,34 +2106,86 @@ export function PivotGeoMap({
                 </div>
               )}
 
-              {/* Alternador de Modo de Cores (oculto fora da tela cheia quando controlado pelo filtro global do Cockpit) */}
-              {(!hideFilters || isFullscreen) && (
+              {/* Alternador de Modo de Cores / Marcação Uniforme dos Talhões */}
+              {!hideFilters || isFullscreen ? (
                 <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
                   <button
                     type="button"
-                    onClick={() => setColorMode("cultura")}
+                    onClick={() => {
+                      setColorMode("cultura");
+                      setMapRenderStyle("planejamento");
+                    }}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                      effectiveColorMode === "cultura"
+                      !isUniformMode && effectiveColorMode === "cultura"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Visualizar cores do mapa por cultura agrícola"
                   >
                     <Sprout className="size-3.5 text-emerald-500" />
-                    <span>Cores por Cultura</span>
+                    <span>Cultura</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setColorMode("parceiro")}
+                    onClick={() => {
+                      setColorMode("parceiro");
+                      setMapRenderStyle("planejamento");
+                    }}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                      effectiveColorMode === "parceiro"
+                      !isUniformMode && effectiveColorMode === "parceiro"
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                     title="Visualizar cores do mapa por parceiro comercial"
                   >
                     <Handshake className="size-3.5 text-blue-500" />
-                    <span>Cores por Parceiro</span>
+                    <span>Parceiro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapRenderStyle("marcacao")}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      isUniformMode
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Exibir apenas a marcação dos talhões e suas divisões com a mesma cor uniforme"
+                  >
+                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Marcação / Divisões</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center rounded-lg border border-border bg-muted/40 p-0.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setMapRenderStyle("planejamento")}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      !isUniformMode
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Colorir os talhões conforme a cultura ou parceiro selecionado no Cockpit"
+                  >
+                    {effectiveColorMode === "parceiro" ? (
+                      <Handshake className="size-3.5 text-blue-500" />
+                    ) : (
+                      <Sprout className="size-3.5 text-emerald-500" />
+                    )}
+                    <span>Cultura / Parceiro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapRenderStyle("marcacao")}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                      isUniformMode
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title="Exibir apenas a marcação dos talhões e suas divisões com a mesma cor uniforme"
+                  >
+                    <Layers className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Marcação / Divisões</span>
                   </button>
                 </div>
               )}

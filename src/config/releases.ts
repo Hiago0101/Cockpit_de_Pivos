@@ -26,6 +26,27 @@ export const APP_RELEASES: ReleaseEntry[] = [
       {
         categoria: "melhoria",
         modulo: "Indicadores",
+        titulo: "Seleção de safras exibidas nas tabelas e curva de Evolução entre Safras",
+        descricao:
+          "Adicionada barra para marcar ou desmarcar individualmente as safras exibidas na aba 'Evolução entre Safras' (com atalho 'Últimas 5' e 'Exibir todas'), recalculando automaticamente a Média e a variação da última safra conforme as safras selecionadas, além de legendas mais claras de ocupação temporal e quantidade de pivôs/talhões em cada célula.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Cockpit",
+        titulo: "Modo 'Marcação / Divisões' (cor uniforme) no Mapa Territorial dos Talhões",
+        descricao:
+          "Adicionada no cabeçalho do Mapa Territorial dos Talhões a opção de alternar entre a visualização colorida por Cultura/Parceiro e o modo 'Marcação / Divisões', que exibe todos os talhões e suas subdivisões vigentes com a mesma cor uniforme, contornos destacados e etiquetas de identificação.",
+      },
+      {
+        categoria: "correcao",
+        modulo: "Cadastros",
+        titulo: "Correção dos títulos e ordenação das colunas em Operações, Produtos e Grupos de Produto",
+        descricao:
+          "Corrigida a exibição dos títulos das colunas e o clique de ordenação nas tabelas dos cadastros de Operações, Produtos e Grupos de Produto.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Indicadores",
         titulo: "Eficiência dos Talhões consolidada por Ciclo do Talhão Lógico + Nível Visual de Culturas/Variedades",
         descricao:
           "O cálculo do indicador 'Ciclo dos Talhões' passou a consolidar os planejamentos por ciclo produtivo de cada talhão lógico (ex.: Verão, Inverno), utilizando a menor data de plantio e a maior data de colheita do ciclo para evitar dupla contagem quando há múltiplas culturas ou variedades no mesmo ciclo. Além disso, foram adicionados botões expansíveis na tabela e na Memória de Cálculo Auditável para abrir mais um nível e visualizar todas as culturas e variedades plantadas com suas datas, status, parceiro e área.",

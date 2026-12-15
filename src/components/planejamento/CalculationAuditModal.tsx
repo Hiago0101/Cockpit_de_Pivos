@@ -552,8 +552,8 @@ export function CalculationAuditModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-6xl max-h-[90vh] flex flex-col p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-3 border-b border-border bg-muted/20 shrink-0 space-y-2.5">
+      <DialogContent className="w-[96vw] max-w-[96vw] sm:max-w-[95vw] xl:max-w-[1400px] 2xl:max-w-[1560px] max-h-[92vh] flex flex-col p-0 overflow-hidden">
+        <DialogHeader className="px-5 pt-4 pb-3 border-b border-border bg-muted/20 shrink-0 space-y-2.5">
           {/* Linha 1: Breadcrumb (com margem direita livre do botão X de fechar) */}
           <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground pr-10">
             <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/25 gap-1">
@@ -667,7 +667,7 @@ export function CalculationAuditModal({
         </DialogHeader>
 
         {/* Corpo com rolagem */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-5 py-4 space-y-4">
           {/* Bloco 1: Fórmulas substituídas pelos valores reais */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {/* Critério A: Proporcional na Janela */}
@@ -1193,7 +1193,7 @@ export function CalculationAuditModal({
 
           {/* Conteúdo da Aba 2: Ciclos Consolidados Usados no Cálculo + Nível Extra de Culturas/Variedades */}
           {innerTab === "registros" && (
-            <div className="rounded-xl border border-border overflow-x-auto">
+            <div className="rounded-xl border border-border overflow-x-auto w-full">
               {filteredRegistros.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
                   Nenhum ciclo produtivo ativo utilizado neste recorte.
@@ -1202,16 +1202,16 @@ export function CalculationAuditModal({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50 border-b border-border text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2.5">{t.singular} / Fazenda</th>
-                      <th className="px-3 py-2.5">Ciclo do {t.singular}</th>
-                      <th className="px-3 py-2.5">Janela Safra</th>
-                      <th className="px-3 py-2.5">Menor Plantio → Maior Colheita</th>
-                      <th className="px-3 py-2.5 text-right">Ciclo Total</th>
-                      <th className="px-3 py-2.5 text-right">Dias Janela</th>
-                      <th className="px-3 py-2.5 text-right">Área (ha)</th>
-                      <th className="px-3 py-2.5 text-right">Ciclo Prop.</th>
-                      <th className="px-3 py-2.5 text-right">Ciclo Colh.</th>
-                      <th className="px-3 py-2.5 text-right">Culturas / Var.</th>
+                      <th className="px-2.5 py-2.5">{t.singular} / Fazenda</th>
+                      <th className="px-2.5 py-2.5">Ciclo</th>
+                      <th className="px-2.5 py-2.5">Safra</th>
+                      <th className="px-2.5 py-2.5">Plantio → Colheita</th>
+                      <th className="px-2 py-2.5 text-right">Total</th>
+                      <th className="px-2 py-2.5 text-right">Janela</th>
+                      <th className="px-2 py-2.5 text-right">Área</th>
+                      <th className="px-2 py-2.5 text-right">Prop.</th>
+                      <th className="px-2 py-2.5 text-right">Colh.</th>
+                      <th className="px-2.5 py-2.5 text-right">Culturas</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -1224,18 +1224,18 @@ export function CalculationAuditModal({
                       return (
                         <Fragment key={rowKey}>
                           <tr className={cn("hover:bg-muted/30", isExpanded && "bg-primary/5")}>
-                            <td className="px-3 py-2">
+                            <td className="px-2.5 py-2">
                               <div className="font-semibold text-foreground">
                                 {r.pivo_talhao_codigo}
                               </div>
-                              <div className="text-[10px] text-muted-foreground truncate max-w-[150px]" title={r.fazenda_nome}>
+                              <div className="text-[10px] text-muted-foreground truncate max-w-[120px]" title={r.fazenda_nome}>
                                 {r.fazenda_nome}
                               </div>
                             </td>
-                            <td className="px-3 py-2">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                            <td className="px-2.5 py-2">
+                              <div className="flex items-center gap-1 flex-wrap">
                                 <span
-                                  className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border"
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap"
                                   style={{
                                     borderColor: `${r.ciclo_agricola_cor}66`,
                                     backgroundColor: `${r.ciclo_agricola_cor}1F`,
@@ -1248,18 +1248,18 @@ export function CalculationAuditModal({
                               </div>
                               <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                                 <Sprout className="size-3 text-primary shrink-0" />
-                                <span className="truncate max-w-[190px]" title={r.cultura_nome}>
+                                <span className="truncate max-w-[140px]" title={r.cultura_nome}>
                                   {r.cultura_nome}
                                 </span>
                               </div>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
+                            <td className="px-2.5 py-2 whitespace-nowrap">
                               <div className="font-medium text-foreground">{r.safra_nome}</div>
                               <div className="text-[10px] text-muted-foreground">
                                 {fmtDateBR(r.janela_inicio)} → {fmtDateBR(r.janela_fim)}
                               </div>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
+                            <td className="px-2.5 py-2 whitespace-nowrap">
                               <div className="font-mono text-[11px] font-semibold text-foreground">
                                 {fmtDateBR(r.data_plantio)} → {fmtDateBR(r.data_colheita)}
                               </div>
@@ -1277,25 +1277,25 @@ export function CalculationAuditModal({
                                 )}
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
+                            <td className="px-2 py-2 text-right font-mono whitespace-nowrap">
                               <div>{r.ciclo_total_dias}d</div>
                               <div className="text-[9px] text-muted-foreground">
                                 ({r.ciclo_total_inclusivo} incl.)
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono font-semibold whitespace-nowrap">
+                            <td className="px-2 py-2 text-right font-mono font-semibold whitespace-nowrap">
                               <div>{r.dias_na_janela}d</div>
                               <div className="text-[9px] text-muted-foreground">
                                 {fmtNum(r.fator_temporal_proporcional * 100, 1)}%
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
+                            <td className="px-2 py-2 text-right font-mono whitespace-nowrap">
                               <div className={cn(r.alerta_area_excedida && "text-red-600 dark:text-red-400 font-semibold")}>
                                 {fmtNum(r.area_planejada_ha, 2)} ha
                               </div>
                             </td>
                             <td
-                              className="px-3 py-2 text-right font-mono font-bold text-primary whitespace-nowrap"
+                              className="px-2 py-2 text-right font-mono font-bold text-primary whitespace-nowrap"
                               title={`${r.dias_na_janela} ÷ ${r.ciclo_total_inclusivo} = ${fmtNum(r.ciclo_proporcional_exato, 4)}`}
                             >
                               <div>{fmtNum(r.ciclo_proporcional, 2)}</div>
@@ -1304,7 +1304,7 @@ export function CalculationAuditModal({
                               </div>
                             </td>
                             <td
-                              className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap"
+                              className="px-2 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap"
                               title={
                                 r.colheita_na_janela
                                   ? "Maior colheita do ciclo dentro da janela: 1,00"
@@ -1313,10 +1313,10 @@ export function CalculationAuditModal({
                             >
                               <div>{fmtNum(r.ciclo_colheita, 2)}</div>
                               <div className="text-[9px] font-normal text-muted-foreground">
-                                {r.colheita_na_janela ? "Colhe na janela" : "Colhe fora"}
+                                {r.colheita_na_janela ? "Na janela" : "Fora"}
                               </div>
                             </td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                            <td className="px-2.5 py-2 text-right whitespace-nowrap">
                               <Button
                                 type="button"
                                 size="sm"
@@ -1336,7 +1336,7 @@ export function CalculationAuditModal({
                                 title="Abrir nível extra para visualizar as culturas e variedades plantadas neste ciclo"
                               >
                                 <Sprout className="size-3 text-primary" />
-                                <span>Culturas ({qtdPlanos})</span>
+                                <span>({qtdPlanos})</span>
                                 {isExpanded ? (
                                   <ChevronDown className="size-3" />
                                 ) : (
@@ -1348,18 +1348,18 @@ export function CalculationAuditModal({
 
                           {isExpanded && (
                             <tr className="bg-muted/20">
-                              <td colSpan={10} className="px-4 py-3 border-t border-dashed border-border/80">
-                                <div className="rounded-lg border border-primary/25 bg-background overflow-hidden">
+                              <td colSpan={10} className="px-3 py-2.5 border-t border-dashed border-border/80">
+                                <div className="rounded-lg border border-primary/25 bg-background overflow-x-auto w-full">
                                   <div className="px-3 py-2 bg-primary/5 border-b border-border/60 flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
-                                      <Sprout className="size-3.5 text-primary" />
+                                      <Sprout className="size-3.5 text-primary shrink-0" />
                                       <span>
                                         Culturas / Variedades plantadas no ciclo{" "}
                                         <strong>{r.ciclo_agricola}</strong> ({r.pivo_talhao_codigo})
                                       </span>
                                     </div>
                                     <span className="text-[10px] text-muted-foreground italic">
-                                      Somente visualização — consolidadas em 1 ciclo no cálculo ({fmtDateBR(r.data_plantio)} → {fmtDateBR(r.data_colheita)})
+                                      Somente visualização — consolidadas em 1 ciclo ({fmtDateBR(r.data_plantio)} → {fmtDateBR(r.data_colheita)})
                                     </span>
                                   </div>
 
