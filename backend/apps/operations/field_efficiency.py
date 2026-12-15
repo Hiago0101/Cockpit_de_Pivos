@@ -458,16 +458,21 @@ def _consolidar_planos_por_ciclo(
     planos_ativos: Sequence[Any],
 ) -> Tuple[List[Dict[str, Any]], List[Tuple[Any, str, Optional[datetime.date], Optional[str]]]]:
     """
-    Agrupa os planejamentos ativos por (Talhão Lógico, Safra do Plano, Ciclo).
-    - Dentro de cada ciclo de um talhão lógico, consolida:
-        * data_plantio = menor data de plantio (Real quando preenchida, senão Prevista)
-        * data_colheita = maior data de colheita (Real quando preenchida, senão Prevista)
+    Agrupa os planejamentos ativos por Ciclo de cada Talhão Lógico:
+    1. Planos com `ciclo` preenchido são agrupados por `(Talhão Lógico, Safra do Plano, Ciclo)`.
+    2. Planos sem `ciclo` preenchido (`ciclo=None`):
+       - Se sobrepõem temporalmente um ciclo nomeado no mesmo talhão lógico, são absorvidos
+         por aquele ciclo (maior sobreposição de dias), evitando dupla contagem;
+       - Caso contrário, são consolidados automaticamente por sobreposição temporal no mesmo
+         talhão lógico (`prox_plantio < max_colheita_atual` ou mesmo início), garantindo que
+         múltiplas culturas/variedades simultâneas sem ciclo cadastrado (ex.: 5 parcelas de
+         Algodão no mesmo período) contem como 1 único ciclo (`min(plantio) → max(colheita)`),
+         enquanto cultivos sequenciais (ex.: Milho Doce depois Algodão) continuem como ciclos distintos.
     - Preserva todos os planejamentos filhos (culturas/variedades) em `planos_detalhe`
       para visualização em nível extra sem duplicar o cálculo do ciclo.
-    - Planejamentos sem ciclo vinculado (`ciclo=None`) ficam como itens individuais
-      (`sem_ciclo=True`) para não fundir cultivos de épocas distintas em um único bloco.
     """
-    grupos: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    grupos_nomeados: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    avulsos_por_talhao: Dict[str, List[Dict[str, Any]]] = {}
     planos_invalidos: List[Tuple[Any, str, Optional[datetime.date], Optional[str]]] = []
 
     for p in planos_ativos:
@@ -512,35 +517,6 @@ def _consolidar_planos_por_ciclo(
         ciclo_desc = str(getattr(ciclo_obj, "descricao", "") or "").strip() if ciclo_obj is not None else ""
         ciclo_cor = str(getattr(ciclo_obj, "cor", "") or "#10B981") if ciclo_obj is not None else "#64748B"
 
-        if ciclo_id:
-            ciclo_group_token = f"CICLO:{ciclo_id}"
-            sem_ciclo = False
-        elif ciclo_desc:
-            ciclo_group_token = f"CICLO_DESC:{ciclo_desc.upper()}"
-            sem_ciclo = False
-        else:
-            ciclo_group_token = f"SEM_CICLO:{p.id}"
-            sem_ciclo = True
-
-        g_key = (t_key, p_safra_id or "SEM_SAFRA", ciclo_group_token)
-        if g_key not in grupos:
-            grupos[g_key] = {
-                "group_id": f"{t_key}|{p_safra_id or 'SEM_SAFRA'}|{ciclo_group_token}",
-                "t_key": t_key,
-                "pivo_talhao": pt,
-                "talhao_fisico": tl,
-                "pivo": pv,
-                "fazenda": fz,
-                "codigo_fallback": cod_ext,
-                "plano_safra_id": p_safra_id,
-                "plano_safra_nome": getattr(getattr(p, "safra", None), "nome", "") or "",
-                "ciclo_id": ciclo_id,
-                "ciclo_agricola": ciclo_desc or "Sem ciclo (individual)",
-                "ciclo_agricola_cor": ciclo_cor,
-                "sem_ciclo": sem_ciclo,
-                "items": [],
-            }
-
         cultura_nome = str(getattr(getattr(p, "cultura", None), "nome", "") or "Sem cultura")
         variedade_desc = str(getattr(getattr(p, "variedade", None), "descricao", "") or "")
         parceiro_nome = getattr(getattr(p, "parceiro", None), "nome", None)
@@ -548,7 +524,7 @@ def _consolidar_planos_por_ciclo(
         st_disp = p.get_status_display() if hasattr(p, "get_status_display") else str(st_code)
         area_plan = round(float(getattr(p, "area_planejada_ha", 0) or 0), 2)
 
-        grupos[g_key]["items"].append({
+        item_dict = {
             "plano_id": str(p.id),
             "id_externo": getattr(p, "id_externo", "") or "",
             "cultura_nome": cultura_nome,
@@ -562,10 +538,120 @@ def _consolidar_planos_por_ciclo(
             "origem_colheita": origem_colheita,
             "dias_plano": (colheita_ef - plantio_ef).days,
             "area_planejada_ha": area_plan,
-        })
+            # Metadados auxiliares para clusters de planos sem ciclo
+            "_pivo_talhao": pt,
+            "_talhao_fisico": tl,
+            "_pivo": pv,
+            "_fazenda": fz,
+            "_codigo_fallback": cod_ext,
+            "_plano_safra_id": p_safra_id,
+            "_plano_safra_nome": getattr(getattr(p, "safra", None), "nome", "") or "",
+        }
+
+        if ciclo_id or ciclo_desc:
+            ciclo_group_token = f"CICLO:{ciclo_id}" if ciclo_id else f"CICLO_DESC:{ciclo_desc.upper()}"
+            g_key = (t_key, p_safra_id or "SEM_SAFRA", ciclo_group_token)
+            if g_key not in grupos_nomeados:
+                grupos_nomeados[g_key] = {
+                    "group_id": f"{t_key}|{p_safra_id or 'SEM_SAFRA'}|{ciclo_group_token}",
+                    "t_key": t_key,
+                    "pivo_talhao": pt,
+                    "talhao_fisico": tl,
+                    "pivo": pv,
+                    "fazenda": fz,
+                    "codigo_fallback": cod_ext,
+                    "plano_safra_id": p_safra_id,
+                    "plano_safra_nome": item_dict["_plano_safra_nome"],
+                    "ciclo_id": ciclo_id,
+                    "ciclo_agricola": ciclo_desc,
+                    "ciclo_agricola_cor": ciclo_cor,
+                    "sem_ciclo": False,
+                    "items": [],
+                }
+            grupos_nomeados[g_key]["items"].append(item_dict)
+        else:
+            avulsos_por_talhao.setdefault(t_key, []).append(item_dict)
+
+    # Indexa grupos nomeados por talhão lógico para absorver planos sem ciclo que se sobreponham
+    nomeados_por_talhao: Dict[str, List[Dict[str, Any]]] = {}
+    for g in grupos_nomeados.values():
+        nomeados_por_talhao.setdefault(g["t_key"], []).append(g)
+
+    todos_grupos: List[Dict[str, Any]] = list(grupos_nomeados.values())
+
+    # Consolida planos sem ciclo vinculado por sobreposição temporal no mesmo talhão lógico
+    for t_key, avulsos in avulsos_por_talhao.items():
+        avulsos.sort(key=lambda it: (it["plantio_ef"], it["colheita_ef"], it["cultura_nome"], it["variedade_descricao"]))
+        restantes: List[Dict[str, Any]] = []
+        candidatos_nomeados = nomeados_por_talhao.get(t_key, [])
+
+        for it in avulsos:
+            # 1) Verifica se sobrepõe algum ciclo nomeado do mesmo talhão lógico
+            melhor_grupo = None
+            melhor_overlap = 0
+            for ng in candidatos_nomeados:
+                ng_min = min(x["plantio_ef"] for x in ng["items"])
+                ng_max = max(x["colheita_ef"] for x in ng["items"])
+                ov_ini = max(it["plantio_ef"], ng_min)
+                ov_fim = min(it["colheita_ef"], ng_max)
+                # Sobreposição real (exclui troca no mesmo dia) ou início idêntico
+                if ov_ini < ov_fim or it["plantio_ef"] == ng_min:
+                    overlap_days = (ov_fim - ov_ini).days + 1
+                    if overlap_days > melhor_overlap:
+                        melhor_overlap = overlap_days
+                        melhor_grupo = ng
+            if melhor_grupo is not None:
+                melhor_grupo["items"].append(it)
+            else:
+                restantes.append(it)
+
+        # 2) Agrupa os restantes sem ciclo por sobreposição temporal contínua
+        clusters: List[Dict[str, Any]] = []
+        for it in restantes:
+            if clusters:
+                ult = clusters[-1]
+                # Sobrepõe o cluster atual se começa estritamente antes do fim máximo
+                # (ou na mesma data de início) -> mesmo ciclo produtivo no talhão lógico
+                if it["plantio_ef"] < ult["max_colheita"] or it["plantio_ef"] == ult["min_plantio"]:
+                    ult["items"].append(it)
+                    if it["plantio_ef"] < ult["min_plantio"]:
+                        ult["min_plantio"] = it["plantio_ef"]
+                    if it["colheita_ef"] > ult["max_colheita"]:
+                        ult["max_colheita"] = it["colheita_ef"]
+                    continue
+            clusters.append({
+                "min_plantio": it["plantio_ef"],
+                "max_colheita": it["colheita_ef"],
+                "items": [it],
+            })
+
+        # Converte cada cluster temporal em um ciclo consolidado do talhão lógico
+        for idx_cl, cl in enumerate(clusters, start=1):
+            first_it = cl["items"][0]
+            label_cl = (
+                f"Período {idx_cl} (sem ciclo)"
+                if len(clusters) > 1
+                else "Sem ciclo (consolidado)"
+            )
+            todos_grupos.append({
+                "group_id": f"{t_key}|SEM_CICLO_PERIODO|{idx_cl}|{cl['min_plantio'].isoformat()}",
+                "t_key": t_key,
+                "pivo_talhao": first_it["_pivo_talhao"],
+                "talhao_fisico": first_it["_talhao_fisico"],
+                "pivo": first_it["_pivo"],
+                "fazenda": first_it["_fazenda"],
+                "codigo_fallback": first_it["_codigo_fallback"],
+                "plano_safra_id": first_it["_plano_safra_id"],
+                "plano_safra_nome": first_it["_plano_safra_nome"],
+                "ciclo_id": None,
+                "ciclo_agricola": label_cl,
+                "ciclo_agricola_cor": "#64748B",
+                "sem_ciclo": True,
+                "items": cl["items"],
+            })
 
     ciclos_consolidados: List[Dict[str, Any]] = []
-    for g in grupos.values():
+    for g in todos_grupos:
         items = g["items"]
         items.sort(key=lambda it: (it["plantio_ef"], it["colheita_ef"], it["cultura_nome"], it["variedade_descricao"]))
 
