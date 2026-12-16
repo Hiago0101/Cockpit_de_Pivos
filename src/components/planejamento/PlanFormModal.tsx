@@ -394,11 +394,16 @@ export function PlanFormModal({
   if (formData.data_plantio_real && formData.data_colheita_real && formData.data_colheita_real < formData.data_plantio_real) {
     validationWarnings.push("A data real de colheita não pode ser anterior à data real de plantio.");
   }
+  const fmtIsoBR = (iso?: string | null) => {
+    if (!iso) return "";
+    const [y, m, d] = iso.slice(0, 10).split("-");
+    return y && m && d ? `${d}/${m}/${y}` : iso;
+  };
   if (selectedSeason && formData.data_plantio && selectedSeason.data_inicio && formData.data_plantio < selectedSeason.data_inicio) {
-    validationWarnings.push(`Plantio (${formData.data_plantio}) anterior ao início da safra (${selectedSeason.data_inicio}).`);
+    validationWarnings.push(`Plantio (${fmtIsoBR(formData.data_plantio)}) anterior ao início da safra (${fmtIsoBR(selectedSeason.data_inicio)}) — permitido, mas o cultivo cruza a virada da safra.`);
   }
   if (selectedSeason && formData.data_colheita_prevista && selectedSeason.data_fim && formData.data_colheita_prevista > selectedSeason.data_fim) {
-    validationWarnings.push(`Colheita (${formData.data_colheita_prevista}) posterior ao término da safra (${selectedSeason.data_fim}).`);
+    validationWarnings.push(`Colheita prevista (${fmtIsoBR(formData.data_colheita_prevista)}) posterior ao término da safra (${fmtIsoBR(selectedSeason.data_fim)}) — permitido, mas o cultivo cruza a virada da safra.`);
   }
   if (formData.area_planejada_ha && Number(formData.area_planejada_ha) <= 0) {
     validationWarnings.push("A área planejada deve ser maior que 0 ha.");
