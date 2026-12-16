@@ -17,6 +17,22 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.11.1",
+    data: "16/12/2026",
+    titulo: "Flexibilização de Datas de Planejamento entre Safras",
+    resumo:
+      "Permitido cadastrar e editar planejamentos com data de plantio anterior ao início ou colheita posterior ao fim da safra selecionada.",
+    alteracoes: [
+      {
+        categoria: "melhoria",
+        modulo: "Planejamento",
+        titulo: "Liberação de planejamentos que cruzam o período da safra",
+        descricao:
+          "Removido o bloqueio que exigia que as datas de plantio e colheita estivessem estritamente contidas no intervalo da safra selecionada, permitindo registrar cultivos que iniciam antes ou encerram após a virada da safra (mantendo a validação cronológica de que a colheita não pode ser anterior ao plantio).",
+      },
+    ],
+  },
+  {
     versao: "1.11.0",
     data: "15/12/2026",
     titulo: "Tabela DE/PARA de Valores nas Integrações API",

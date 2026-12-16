@@ -503,14 +503,10 @@ class PlanoOperacionalSerializer(serializers.ModelSerializer):
 
         safra = attrs.get("safra") if "safra" in attrs else (self.instance.safra if self.instance else None)
 
-        # 2. Validação de período com relação à Safra (quando a safra possuir datas definidas)
-        if safra and data_plantio and data_colheita and safra.data_inicio and safra.data_fim:
-            if data_plantio < safra.data_inicio or data_colheita > safra.data_fim:
-                raise serializers.ValidationError({
-                    "data_plantio": f"O período planejado ({data_plantio} a {data_colheita}) deve estar contido no intervalo da safra selecionada ({safra.data_inicio} a {safra.data_fim})."
-                })
+        # Nota: Cultivos podem iniciar antes da data_inicio ou colher após a data_fim da safra
+        # (planejamentos que cruzam safras são válidos na operação agrícola e nos indicadores).
 
-        # 3. Validação de área positiva
+        # 2. Validação de área positiva
         if area_ha is not None and Decimal(str(area_ha)) <= Decimal("0.00"):
             raise serializers.ValidationError({
                 "area_planejada_ha": "A área planejada deve ser maior que zero hectares."
