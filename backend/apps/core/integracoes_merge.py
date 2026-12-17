@@ -49,6 +49,7 @@ from .integracoes import (
     _normalizar_int_positivo_integracao,
     _normalizar_tipo_irrigacao,
     _normalizar_tipo_operacao,
+    aplicar_troca_id_externo_segura,
     executar_importacao_itens,
     obter_itens_mapeados_integracao,
 )
@@ -1040,12 +1041,13 @@ def _classificar_correspondencia_item(
     locais: List[Dict[str, Any]],
     campos_corr: List[str],
     rotulos_corr: Dict[str, str],
+    api_id_ext_anterior: str = "",
 ) -> Dict[str, Any]:
     """
     Cruza um item da API contra os registros locais e retorna:
-    { tipo_match, score_match, motivos_match, registro_sugerido_id, candidatos_sugeridos }
+    { tipo_match, score_match, motivos_match, registro_sugerido_id, candidatos_sugeridos, match_por_id_anterior }
     """
-    # 1. Match EXATO por ID Externo
+    # 1. Match EXATO por ID Externo (atual / novo)
     if api_id_ext:
         id_norm = _norm_text(api_id_ext)
         for loc in locais:
@@ -1056,9 +1058,30 @@ def _classificar_correspondencia_item(
                     "motivos_match": ["Equivalência exata por ID Externo"],
                     "registro_sugerido_id": loc["id"],
                     "candidatos_sugeridos": [loc["id"]],
+                    "match_por_id_anterior": False,
                 }
 
-    # 2. Match pelos campos de correspondência configurados
+    # 2. Match EXATO por ID Externo Anterior (migração segura de chave)
+    if api_id_ext_anterior:
+        id_ant_norm = _norm_text(api_id_ext_anterior)
+        id_novo_norm = _norm_text(api_id_ext)
+        for loc in locais:
+            if loc["id_externo"] and _norm_text(loc["id_externo"]) == id_ant_norm:
+                msg_motivo = (
+                    f"Equivalência exata pelo ID Externo Anterior ({api_id_ext_anterior}) → atualizar para {api_id_ext}"
+                    if api_id_ext and id_novo_norm != id_ant_norm
+                    else f"Equivalência exata pelo ID Externo Anterior ({api_id_ext_anterior})"
+                )
+                return {
+                    "tipo_match": "EXATO",
+                    "score_match": 100,
+                    "motivos_match": [msg_motivo],
+                    "registro_sugerido_id": loc["id"],
+                    "candidatos_sugeridos": [loc["id"]],
+                    "match_por_id_anterior": True,
+                }
+
+    # 3. Match pelos campos de correspondência configurados
     if not campos_corr:
         return {
             "tipo_match": "SEM_MATCH",
@@ -1066,6 +1089,7 @@ def _classificar_correspondencia_item(
             "motivos_match": [],
             "registro_sugerido_id": None,
             "candidatos_sugeridos": [],
+            "match_por_id_anterior": False,
         }
 
     scored: List[Tuple[int, bool, List[str], Dict[str, Any]]] = []
@@ -1130,6 +1154,7 @@ def _classificar_correspondencia_item(
             "motivos_match": [],
             "registro_sugerido_id": None,
             "candidatos_sugeridos": [],
+            "match_por_id_anterior": False,
         }
 
     scored.sort(key=lambda x: (1 if x[1] else 0, x[0], 1 if x[3]["origem_manual"] else 0), reverse=True)
@@ -1143,6 +1168,7 @@ def _classificar_correspondencia_item(
             "motivos_match": best_motivos,
             "registro_sugerido_id": best_loc["id"],
             "candidatos_sugeridos": top_ids,
+            "match_por_id_anterior": False,
         }
 
     return {
@@ -1151,6 +1177,7 @@ def _classificar_correspondencia_item(
         "motivos_match": best_motivos,
         "registro_sugerido_id": best_loc["id"],
         "candidatos_sugeridos": top_ids,
+        "match_por_id_anterior": False,
     }
 
 
@@ -1965,7 +1992,33 @@ def analisar_merge_entidade(
         if allowed_farm_ids is not None:
             qs_planos = qs_planos.filter(fazenda_id__in=allowed_farm_ids)
 
-        for p in qs_planos[:2500]:
+        # Garante que planejamentos cujos IDs externos (novos ou anteriores) constam no lote da API
+        # sempre sejam carregados mesmo além do recorte dos 2.500 mais recentes (evita duplicidades em safras antigas).
+        incoming_ext_ids: Set[str] = set()
+        for it_raw in itens_api_raw:
+            id_n = str(it_raw.get("id_externo") or "").strip()[:100]
+            id_a = str(it_raw.get("id_externo_anterior") or "").strip()[:100]
+            if id_n:
+                incoming_ext_ids.add(id_n)
+            if id_a:
+                incoming_ext_ids.add(id_a)
+
+        planos_lista = list(qs_planos[:2500])
+        if incoming_ext_ids:
+            loaded_ids = {p.id for p in planos_lista}
+            qs_extra = (
+                PlanoOperacional.objects.filter(id_externo__in=list(incoming_ext_ids))
+                .exclude(status="CANCELADO")
+                .select_related("fazenda", "talhao", "pivo_talhao", "safra", "ciclo", "cultura", "variedade", "parceiro")
+            )
+            if allowed_farm_ids is not None:
+                qs_extra = qs_extra.filter(fazenda_id__in=allowed_farm_ids)
+            for p_extra in qs_extra:
+                if p_extra.id not in loaded_ids:
+                    planos_lista.append(p_extra)
+                    loaded_ids.add(p_extra.id)
+
+        for p in planos_lista:
             id_ext = (p.id_externo or "").strip()
             faz_nome = p.fazenda.nome if p.fazenda else ""
             talhao_cod = p.talhao.codigo if p.talhao else ""
@@ -2032,6 +2085,7 @@ def analisar_merge_entidade(
                 continue
 
         id_ext = str(it.get("id_externo") or "").strip()
+        id_ext_anterior = str(it.get("id_externo_anterior") or "").strip()
         valores_api: Dict[str, str] = {}
         api_tokens: Dict[str, str] = {}
         rotulo_api = ""
@@ -2256,6 +2310,7 @@ def analisar_merge_entidade(
             locais=locais,
             campos_corr=campos_corr,
             rotulos_corr=rotulos_corr,
+            api_id_ext_anterior=id_ext_anterior,
         )
 
         # Avalia preview das regras automáticas considerando o registro sugerido (ou inclusão se sem match)
@@ -2278,6 +2333,7 @@ def analisar_merge_entidade(
         itens_analisados.append({
             "item_key": item_key,
             "id_externo": id_ext,
+            "id_externo_anterior": id_ext_anterior,
             "rotulo": rotulo_api,
             "subtitulo": subtitulo_api,
             "dados_api": it,
@@ -2403,11 +2459,9 @@ def _aplicar_campos_merge_registro(
             if fil:
                 obj.filial = fil
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:50]
-            if not Fazenda.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Fazenda, obj, id_externo_api, max_len=50, nome_entidade="Fazendas"
+            )
         obj.save()
 
     elif entidade == "talhoes_fisicos":
@@ -2444,11 +2498,9 @@ def _aplicar_campos_merge_registro(
             if ti and obj.condicao_irrigacao != "SEQUEIRO":
                 obj.tipo_irrigacao = ti
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:50]
-            if not Talhao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Talhao, obj, id_externo_api, max_len=50, nome_entidade="Talhões Físicos"
+            )
         obj.save()
 
     elif entidade == "talhoes":
@@ -2491,11 +2543,9 @@ def _aplicar_campos_merge_registro(
             if ti and obj.condicao_irrigacao != "SEQUEIRO":
                 obj.tipo_irrigacao = ti
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:50]
-            if not PivoTalhao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                PivoTalhao, obj, id_externo_api, max_len=50, nome_entidade="Talhões"
+            )
         obj.save()
 
     elif entidade == "safras":
@@ -2521,11 +2571,9 @@ def _aplicar_campos_merge_registro(
             if d:
                 obj.data_fim = d
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:50]
-            if not Safra.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Safra, obj, id_externo_api, max_len=50, nome_entidade="Safras"
+            )
         obj.save()
 
     elif entidade == "culturas":
@@ -2547,11 +2595,9 @@ def _aplicar_campos_merge_registro(
             if dc is not None:
                 obj.dias_ciclo = dc
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not Cultura.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Cultura, obj, id_externo_api, max_len=100, nome_entidade="Culturas"
+            )
         obj.save()
 
     elif entidade == "variedades":
@@ -2573,11 +2619,9 @@ def _aplicar_campos_merge_registro(
             if dc is not None:
                 obj.dias_ciclo = dc
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not Variedade.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Variedade, obj, id_externo_api, max_len=100, nome_entidade="Variedades"
+            )
         obj.save()
 
     elif entidade == "parceiros":
@@ -2599,11 +2643,9 @@ def _aplicar_campos_merge_registro(
             if val:
                 obj.descricao = val
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:80]
-            if not Parceiro.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Parceiro, obj, id_externo_api, max_len=100, nome_entidade="Parceiros"
+            )
         obj.save()
 
     elif entidade == "grupos_produto":
@@ -2621,11 +2663,9 @@ def _aplicar_campos_merge_registro(
             if val:
                 obj.descricao = val
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not GrupoProduto.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                GrupoProduto, obj, id_externo_api, max_len=100, nome_entidade="Grupos de Produto"
+            )
         obj.save()
 
     elif entidade == "produtos":
@@ -2653,11 +2693,9 @@ def _aplicar_campos_merge_registro(
                 if grp:
                     obj.grupo_produto = grp
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not Produto.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Produto, obj, id_externo_api, max_len=100, nome_entidade="Produtos"
+            )
         obj.save()
 
     elif entidade == "operacoes":
@@ -2679,11 +2717,9 @@ def _aplicar_campos_merge_registro(
             if tipo_norm:
                 obj.tipo = tipo_norm
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not Operacao.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                Operacao, obj, id_externo_api, max_len=100, nome_entidade="Operações"
+            )
         obj.save()
 
     elif entidade == "planejamento":
@@ -2827,11 +2863,9 @@ def _aplicar_campos_merge_registro(
             setattr(obj, field_name, field_val)
 
         if vincular_id_externo and id_externo_api:
-            id_safe = id_externo_api[:100]
-            if not PlanoOperacional.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
-                if obj.id_externo != id_safe:
-                    obj.id_externo = id_safe
-                    vinculou_id = True
+            vinculou_id = aplicar_troca_id_externo_segura(
+                PlanoOperacional, obj, id_externo_api, max_len=100, nome_entidade="Planejamento"
+            )
 
         obj.save()
 
@@ -2971,13 +3005,19 @@ def aplicar_merge_entidade(
         # 3. Grava AuditLog detalhado de cada registro atualizado via Merge
         for obj, est_ant, est_novo, alts, vinculou, regras_usadas in registros_atualizados_log:
             ent_nome = obter_identificador_entidade(obj)
+            trocou_id = bool(vinculou and str(est_ant.get("id_externo") or "").strip())
             detalhes_extras: Dict[str, Any] = {
                 "origem": "MERGE_INTEGRACAO_API",
                 "entidade_integracao": entidade,
                 "vinculou_id_externo": vinculou,
+                "trocou_id_externo": trocou_id,
                 "resumo": (
                     f"Atualizado via Merge de Integração API ({ent_nome})"
-                    + (" + vínculo de ID Externo" if vinculou else "")
+                    + (
+                        " + atualização de ID Externo"
+                        if trocou_id
+                        else (" + vínculo de ID Externo" if vinculou else "")
+                    )
                 ),
             }
             if regras_usadas:

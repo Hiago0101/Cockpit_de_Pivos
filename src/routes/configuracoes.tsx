@@ -1604,11 +1604,13 @@ function ConfiguracoesPage() {
   const defaultSchemasEntidade: Record<string, Array<{ campo: string; label: string; obrigatorio?: boolean }>> = {
     fazendas: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "filial", label: "Código da Fazenda (6 dígitos)", obrigatorio: true },
       { campo: "nome", label: "Nome da Fazenda", obrigatorio: true },
     ],
     talhoes_fisicos: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "codigo", label: "Código do Talhão Físico", obrigatorio: true },
       { campo: "descricao", label: "Descrição / Nome", obrigatorio: true },
       { campo: "area_ha", label: "Área Produtiva (ha)", obrigatorio: false },
@@ -1616,6 +1618,7 @@ function ConfiguracoesPage() {
     ],
     talhoes: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "codigo", label: "Código do Talhão", obrigatorio: true },
       { campo: "descricao", label: "Descrição", obrigatorio: true },
       { campo: "area_ha", label: "Área (ha)", obrigatorio: false },
@@ -1624,6 +1627,7 @@ function ConfiguracoesPage() {
     ],
     safras: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "nome", label: "Safra (AA/AA)", obrigatorio: true },
       { campo: "descricao", label: "Descrição da Safra", obrigatorio: false },
       { campo: "data_inicio", label: "Data de Início", obrigatorio: false },
@@ -1631,24 +1635,48 @@ function ConfiguracoesPage() {
     ],
     culturas: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "descricao_abreviada", label: "Descrição Abreviada", obrigatorio: false },
       { campo: "descricao", label: "Descrição Completa", obrigatorio: true },
       { campo: "dias_ciclo", label: "Dias de Ciclo", obrigatorio: false },
     ],
     variedades: [
       { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "descricao", label: "Descrição da Variedade", obrigatorio: true },
       { campo: "cultura_id_externo", label: "ID Externo da Cultura", obrigatorio: true },
       { campo: "dias_ciclo", label: "Dias de Ciclo", obrigatorio: false },
     ],
     parceiros: [
       { campo: "id_externo", label: "ID Externo (RECNO)", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "nome", label: "Nome do Parceiro", obrigatorio: true },
       { campo: "cpf_cnpj", label: "CPF / CNPJ", obrigatorio: false },
       { campo: "descricao", label: "Descrição / Observações", obrigatorio: false },
     ],
+    grupos_produto: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
+      { campo: "codigo", label: "Código do Grupo", obrigatorio: true },
+      { campo: "descricao", label: "Descrição do Grupo", obrigatorio: true },
+    ],
+    produtos: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
+      { campo: "codigo", label: "Código do Produto", obrigatorio: true },
+      { campo: "descricao", label: "Descrição do Produto", obrigatorio: true },
+      { campo: "grupo_produto_id_externo", label: "Grupo de Produto (ID, Código ou Descrição)", obrigatorio: true },
+    ],
+    operacoes: [
+      { campo: "id_externo", label: "ID Externo", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
+      { campo: "codigo", label: "Código da Operação", obrigatorio: true },
+      { campo: "descricao", label: "Descrição da Operação", obrigatorio: true },
+      { campo: "tipo", label: "Tipo de Operação", obrigatorio: true },
+    ],
     planejamento: [
       { campo: "id_externo", label: "ID Externo (Ordem / Plano)", obrigatorio: false },
+      { campo: "id_externo_anterior", label: "ID Externo Anterior (Troca de ID — Opcional)", obrigatorio: false },
       { campo: "fazenda_id_externo", label: "Código ou ID Externo da Fazenda", obrigatorio: true },
       { campo: "safra_id_externo", label: "Safra Agrícola (AA/AA)", obrigatorio: true },
       { campo: "ciclo_numero", label: "Ciclo de Produção", obrigatorio: false },
@@ -3325,7 +3353,11 @@ function ConfiguracoesPage() {
                                       onChange={(e) =>
                                         handleUpdateMapeamentoField(campoDef.campo, e.target.value)
                                       }
-                                      placeholder={campoDef.campo}
+                                      placeholder={
+                                        campoDef.campo === "id_externo_anterior"
+                                          ? "Opcional (ex: ID_ANTIGO) — preencher só para trocar ID"
+                                          : campoDef.campo
+                                      }
                                       className="h-8 text-xs font-mono bg-background"
                                     />
                                     {!isDeParaExpanded && regrasDePara.length > 0 && (
@@ -3358,12 +3390,24 @@ function ConfiguracoesPage() {
                                   <td className="py-2.5 px-4 align-top">
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
                                       <div>
-                                        <span className="font-semibold text-foreground block">
-                                          {campoDef.label}
-                                        </span>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="font-semibold text-foreground">
+                                            {campoDef.label}
+                                          </span>
+                                          {campoDef.campo === "id_externo_anterior" && (
+                                            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                                              Opcional · Troca de ID
+                                            </span>
+                                          )}
+                                        </div>
                                         <code className="text-[11px] text-primary font-mono">
                                           {campoDef.campo}
                                         </code>
+                                        {campoDef.campo === "id_externo_anterior" && (
+                                          <p className="text-[10.5px] text-muted-foreground mt-0.5 leading-snug">
+                                            Preencha somente quando precisar migrar a chave externa: localiza o registro pelo ID antigo e atualiza para o novo ID Externo preservando o cadastro existente.
+                                          </p>
+                                        )}
                                       </div>
                                       <div className="flex items-center gap-2">
                                         {campoDef.obrigatorio && (

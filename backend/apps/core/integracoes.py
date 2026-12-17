@@ -711,6 +711,98 @@ ESQUEMAS_ENTIDADES_INTEGRACAO: Dict[str, Dict[str, Any]] = {
     },
 }
 
+ID_EXTERNO_ANTERIOR_FIELD_SPEC: Dict[str, Any] = {
+    "campo": "id_externo_anterior",
+    "rotulo": "ID Externo Anterior (Troca de ID — Opcional)",
+    "obrigatorio": False,
+    "descricao": (
+        "Opcional — preencha somente quando precisar trocar o ID Externo dos registros já cadastrados: "
+        "informe o campo da API que traz o ID antigo para localizar exatamente o registro atual "
+        "e atualizar para o novo ID Externo sem duplicar"
+    ),
+    "exemplo": "",
+}
+
+ID_EXTERNO_MAX_LEN_ENTIDADE: Dict[str, int] = {
+    "fazendas": 50,
+    "talhoes_fisicos": 50,
+    "talhoes": 50,
+    "safras": 50,
+    "culturas": 100,
+    "variedades": 100,
+    "parceiros": 100,
+    "grupos_produto": 100,
+    "produtos": 100,
+    "operacoes": 100,
+    "planejamento": 100,
+}
+
+# Injeta o campo opcional `id_externo_anterior` logo após `id_externo` em todas as entidades do catálogo
+for _ent_key, _esquema in ESQUEMAS_ENTIDADES_INTEGRACAO.items():
+    _campos = _esquema.get("campos_sistema") or []
+    if not any(c.get("campo") == "id_externo_anterior" for c in _campos):
+        _idx_id = next((i for i, c in enumerate(_campos) if c.get("campo") == "id_externo"), -1)
+        _insert_at = _idx_id + 1 if _idx_id >= 0 else 0
+        _campos.insert(_insert_at, dict(ID_EXTERNO_ANTERIOR_FIELD_SPEC))
+        _esquema["campos_sistema"] = _campos
+    _mapa_pad = _esquema.get("mapeamento_padrao")
+    if isinstance(_mapa_pad, dict) and "id_externo_anterior" not in _mapa_pad:
+        _mapa_pad["id_externo_anterior"] = ""
+
+
+def buscar_por_id_externo_com_migracao(
+    model_cls: Any,
+    id_ext: str,
+    id_ext_anterior: str = "",
+    max_len: int = 100,
+) -> Tuple[Optional[Any], bool]:
+    """
+    Localiza um registro existente priorizando:
+      1. Match exato pelo novo `id_externo` (idempotente após migração)
+      2. Match exato pelo `id_externo_anterior` (migração segura de chave)
+    Retorna (instancia_ou_None, encontrado_pelo_id_anterior).
+    """
+    id_novo_safe = (id_ext or "").strip()[:max_len]
+    id_ant_safe = (id_ext_anterior or "").strip()[:max_len]
+    if id_novo_safe:
+        found = model_cls.objects.filter(id_externo=id_novo_safe).first()
+        if found is not None:
+            return (found, False)
+    if id_ant_safe and id_ant_safe != id_novo_safe:
+        found_ant = model_cls.objects.filter(id_externo=id_ant_safe).first()
+        if found_ant is not None:
+            return (found_ant, True)
+    return (None, False)
+
+
+def aplicar_troca_id_externo_segura(
+    model_cls: Any,
+    obj: Any,
+    id_novo: str,
+    max_len: int = 100,
+    nome_entidade: str = "registro",
+    permitir_substituir_existente: bool = True,
+) -> bool:
+    """
+    Atualiza `obj.id_externo` para `id_novo[:max_len]` preservando o mesmo registro (UUID).
+    Valida colisão contra outros registros da mesma tabela antes de alterar.
+    Retorna True se `id_externo` foi efetivamente alterado no objeto em memória.
+    """
+    id_safe = (id_novo or "").strip()[:max_len]
+    if not id_safe:
+        return False
+    atual = (getattr(obj, "id_externo", "") or "").strip()
+    if atual == id_safe:
+        return False
+    if atual and not permitir_substituir_existente:
+        return False
+    if model_cls.objects.filter(id_externo=id_safe).exclude(id=obj.id).exists():
+        raise ValueError(
+            f"O novo ID Externo '{id_safe}' já está vinculado a outro registro de {nome_entidade}."
+        )
+    obj.id_externo = id_safe
+    return True
+
 
 def obter_ou_criar_config_integracao(entidade: str) -> ConfiguracaoIntegracaoAPI:
     """Retorna a configuração persistida da entidade ou cria com o mapeamento padrão."""
@@ -736,7 +828,7 @@ def obter_ou_criar_config_integracao(entidade: str) -> ConfiguracaoIntegracaoAPI
     mudou = False
     mapa_atual = dict(cfg.mapeamento_payload or {})
     for k, v in default_map.items():
-        if k not in mapa_atual or not str(mapa_atual[k]).strip():
+        if k not in mapa_atual or (v and not str(mapa_atual[k]).strip()):
             mapa_atual[k] = v
             mudou = True
     if mudou:
@@ -888,6 +980,8 @@ def mapear_item_payload(
     """
     esquema = ESQUEMAS_ENTIDADES_INTEGRACAO.get(entidade, {})
     mapa_efetivo = {**(esquema.get("mapeamento_padrao", {})), **(mapeamento or {})}
+    if "id_externo_anterior" not in mapa_efetivo:
+        mapa_efetivo["id_externo_anterior"] = ""
     de_para_efetivo = de_para_valores if isinstance(de_para_valores, dict) else {}
     resultado: Dict[str, Any] = {}
 
@@ -1188,10 +1282,11 @@ def executar_busca_candidatos(
                 continue
 
         id_ext = str(it.get("id_externo") or "").strip()
+        id_ext_ant = str(it.get("id_externo_anterior") or "").strip()
         sec_val = str(it.get("filial") or it.get("nome") or it.get("codigo") or it.get("descricao") or it.get("cpf_cnpj") or it.get("pivo_talhao_codigo") or it.get("talhao_fisico_codigo") or "").strip().lower()
 
         ja_cadastrado = False
-        if id_ext and id_ext in existing_ids:
+        if (id_ext and id_ext in existing_ids) or (id_ext_ant and id_ext_ant in existing_ids):
             ja_cadastrado = True
         elif sec_val and sec_val in existing_sec:
             ja_cadastrado = True
@@ -1290,15 +1385,16 @@ def executar_importacao_itens(
                 nome = str(item.get("nome") or "").strip()
                 filial = str(item.get("filial") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
 
                 if not nome:
                     continue
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext:
-                            obj = Fazenda.objects.filter(id_externo=id_ext[:50]).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Fazenda, id_ext, id_ext_anterior, max_len=50
+                        )
                         if not obj and filial:
                             obj = Fazenda.objects.filter(filial=filial[:6]).first()
 
@@ -1312,8 +1408,14 @@ def executar_importacao_itens(
                                     obj.nome = nome[:150]
                                 if "filial" in campos_permitidos_api and filial_safe:
                                     obj.filial = filial_safe
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Fazenda,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=50,
+                                    nome_entidade="Fazendas",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"
@@ -1356,6 +1458,7 @@ def executar_importacao_itens(
 
             for item in itens:
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
                 safra_id_ext = str(item.get("safra_id_externo") or "").strip()
                 ciclo_raw = str(item.get("ciclo_numero") or "").strip()
@@ -1649,10 +1752,10 @@ def executar_importacao_itens(
                         )
 
                     # 10. Localização do registro existente para criação ou atualização
-                    obj = None
-                    if id_ext:
-                        obj = PlanoOperacional.objects.filter(id_externo=id_ext).first()
-                    if not obj and not id_ext and talhao_fisico and cultura and d_ini:
+                    obj, migrado_id = buscar_por_id_externo_com_migracao(
+                        PlanoOperacional, id_ext, id_ext_anterior, max_len=100
+                    )
+                    if not obj and not id_ext and not id_ext_anterior and talhao_fisico and cultura and d_ini:
                         qs_match = PlanoOperacional.objects.filter(
                             fazenda=fazenda,
                             talhao=talhao_fisico,
@@ -1667,8 +1770,14 @@ def executar_importacao_itens(
 
                     if obj:
                         if sobrescrever_existentes:
-                            if id_ext and not obj.id_externo:
-                                obj.id_externo = id_ext
+                            aplicar_troca_id_externo_segura(
+                                PlanoOperacional,
+                                obj,
+                                id_ext,
+                                max_len=100,
+                                nome_entidade="Planejamento",
+                                permitir_substituir_existente=migrado_id,
+                            )
                             if "pivo_talhao" in campos_permitidos_api:
                                 if pivo_talhao_cod or talhao_fisico_cod:
                                     obj.codigo_talhao_externo = (pivo_talhao_cod or talhao_fisico_cod)[:80]
@@ -1808,6 +1917,7 @@ def executar_importacao_itens(
                 nome = str(item.get("nome") or "").strip()
                 descricao = str(item.get("descricao") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 data_inicio = _normalizar_data_integracao(item.get("data_inicio"))
                 data_fim = _normalizar_data_integracao(item.get("data_fim"))
 
@@ -1820,9 +1930,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Safra.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Safra, id_ext_safe, id_ext_anterior, max_len=50
+                        )
                         if not obj and nome_safe:
                             obj = Safra.objects.filter(nome=nome_safe).first()
 
@@ -1832,8 +1942,14 @@ def executar_importacao_itens(
                                     obj.nome = nome_safe
                                 if "descricao" in campos_permitidos_api and desc_safe:
                                     obj.descricao = desc_safe
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Safra,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=50,
+                                    nome_entidade="Safras",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 if "data_inicio" in campos_permitidos_api and data_inicio:
                                     obj.data_inicio = data_inicio
                                 if "data_fim" in campos_permitidos_api and data_fim:
@@ -1866,6 +1982,7 @@ def executar_importacao_itens(
                 descricao = str(item.get("descricao") or "").strip()
                 descricao_abrev = str(item.get("descricao_abreviada") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 dias_ciclo = _normalizar_int_positivo_integracao(item.get("dias_ciclo"))
 
                 if not descricao:
@@ -1877,9 +1994,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Cultura.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Cultura, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj and desc_safe:
                             obj = Cultura.objects.filter(descricao__iexact=desc_safe).first()
                         if not obj and abrev_safe:
@@ -1891,8 +2008,14 @@ def executar_importacao_itens(
                                     obj.descricao = desc_safe
                                 if "descricao_abreviada" in campos_permitidos_api and abrev_safe:
                                     obj.descricao_abreviada = abrev_safe
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Cultura,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Culturas",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 if "dias_ciclo" in campos_permitidos_api and dias_ciclo is not None:
                                     obj.dias_ciclo = dias_ciclo
                                 obj.save()
@@ -1924,6 +2047,7 @@ def executar_importacao_itens(
                 descricao = str(item.get("descricao") or "").strip()
                 cultura_id_ext = str(item.get("cultura_id_externo") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 dias_ciclo = _normalizar_int_positivo_integracao(item.get("dias_ciclo"))
 
                 if not descricao:
@@ -1944,9 +2068,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Variedade.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Variedade, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj and cultura:
                             obj = Variedade.objects.filter(descricao__iexact=desc_safe, cultura=cultura).first()
 
@@ -1956,8 +2080,14 @@ def executar_importacao_itens(
                                     obj.descricao = desc_safe
                                 if "cultura" in campos_permitidos_api and cultura:
                                     obj.cultura = cultura
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Variedade,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Variedades",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 if "dias_ciclo" in campos_permitidos_api and dias_ciclo is not None:
                                     obj.dias_ciclo = dias_ciclo
                                 obj.save()
@@ -1990,6 +2120,7 @@ def executar_importacao_itens(
                 codigo = str(item.get("codigo") or "").strip()
                 descricao = str(item.get("descricao") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
                 area_ha = _normalizar_float_integracao(item.get("area_ha"))
                 cond_irr = _normalizar_condicao_irrigacao(item.get("condicao_irrigacao"))
@@ -2027,9 +2158,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Talhao.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Talhao, id_ext_safe, id_ext_anterior, max_len=50
+                        )
                         if not obj and fazenda:
                             obj = Talhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
 
@@ -2050,8 +2181,14 @@ def executar_importacao_itens(
                                         obj.tipo_irrigacao = ""
                                 if "tipo_irrigacao" in campos_permitidos_api and tipo_irr and obj.condicao_irrigacao != "SEQUEIRO":
                                     obj.tipo_irrigacao = tipo_irr
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Talhao,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=50,
+                                    nome_entidade="Talhões Físicos",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 from apps.pivots.vigencia import sincronizar_vigencia_atual_com_pai
                                 sincronizar_vigencia_atual_com_pai(obj, user=usuario)
@@ -2090,6 +2227,7 @@ def executar_importacao_itens(
                 codigo = str(item.get("codigo") or "").strip()
                 descricao = str(item.get("descricao") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 id_ext_fisico = str(item.get("id_externo_fisico") or "").strip()
                 fazenda_id_ext = str(item.get("fazenda_id_externo") or "").strip()
                 area_ha = _normalizar_float_integracao(item.get("area_ha"))
@@ -2154,9 +2292,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = PivoTalhao.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            PivoTalhao, id_ext_safe, id_ext_anterior, max_len=50
+                        )
                         if not obj and fazenda:
                             obj = PivoTalhao.objects.filter(codigo=cod_final, fazenda=fazenda).first()
 
@@ -2182,8 +2320,14 @@ def executar_importacao_itens(
                                         obj.tipo_irrigacao = ""
                                 if "tipo_irrigacao" in campos_permitidos_api and tipo_irr and obj.condicao_irrigacao != "SEQUEIRO":
                                     obj.tipo_irrigacao = tipo_irr
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    PivoTalhao,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=50,
+                                    nome_entidade="Talhões",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 from apps.pivots.vigencia import sincronizar_vigencia_atual_com_pai
                                 sincronizar_vigencia_atual_com_pai(obj, user=usuario)
@@ -2222,6 +2366,7 @@ def executar_importacao_itens(
                 nome = str(item.get("nome") or "").strip()
                 cpf_cnpj = str(item.get("cpf_cnpj") or "").strip()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 descricao = str(item.get("descricao") or "").strip()
 
                 if not nome:
@@ -2233,9 +2378,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Parceiro.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Parceiro, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj and cpf_safe:
                             obj = Parceiro.objects.filter(cpf_cnpj=cpf_safe).first()
 
@@ -2245,8 +2390,14 @@ def executar_importacao_itens(
                                     obj.nome = nome_safe
                                 if "cpf_cnpj" in campos_permitidos_api and cpf_safe:
                                     obj.cpf_cnpj = cpf_safe
-                                if id_ext_safe and not obj.id_externo:
-                                    obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Parceiro,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Parceiros",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 if "descricao" in campos_permitidos_api and descricao:
                                     obj.descricao = descricao
                                 obj.save()
@@ -2277,6 +2428,7 @@ def executar_importacao_itens(
                 codigo = str(item.get("codigo") or "").strip().upper()
                 descricao = str(item.get("descricao") or "").strip().upper()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
 
                 if not codigo or not descricao:
                     erros.append({"item": codigo or descricao or "Sem código", "erro": "Código e Descrição são obrigatórios para Grupo de Produto."})
@@ -2288,9 +2440,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = GrupoProduto.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            GrupoProduto, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj:
                             obj = GrupoProduto.objects.filter(codigo__iexact=cod_safe).first()
 
@@ -2301,9 +2453,14 @@ def executar_importacao_itens(
                                         obj.codigo = cod_safe
                                 if "descricao" in campos_permitidos_api:
                                     obj.descricao = desc_safe
-                                if id_ext_safe and not obj.id_externo:
-                                    if not GrupoProduto.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
-                                        obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    GrupoProduto,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Grupos de Produto",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"
@@ -2331,6 +2488,7 @@ def executar_importacao_itens(
                 codigo = str(item.get("codigo") or "").strip().upper()
                 descricao = str(item.get("descricao") or "").strip().upper()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 grupo_raw = str(item.get("grupo_produto_id_externo") or "").strip()
 
                 if not codigo or not descricao:
@@ -2358,9 +2516,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Produto.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Produto, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj:
                             obj = Produto.objects.filter(codigo__iexact=cod_safe).first()
 
@@ -2373,9 +2531,14 @@ def executar_importacao_itens(
                                     obj.descricao = desc_safe
                                 if "grupo_produto" in campos_permitidos_api and grupo:
                                     obj.grupo_produto = grupo
-                                if id_ext_safe and not obj.id_externo:
-                                    if not Produto.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
-                                        obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Produto,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Produtos",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"
@@ -2404,6 +2567,7 @@ def executar_importacao_itens(
                 codigo = str(item.get("codigo") or "").strip().upper()
                 descricao = str(item.get("descricao") or "").strip().upper()
                 id_ext = str(item.get("id_externo") or "").strip()
+                id_ext_anterior = str(item.get("id_externo_anterior") or "").strip()
                 tipo_norm = _normalizar_tipo_operacao(item.get("tipo")) or "MECANIZADO"
 
                 if not codigo or not descricao:
@@ -2416,9 +2580,9 @@ def executar_importacao_itens(
 
                 try:
                     with transaction.atomic():
-                        obj = None
-                        if id_ext_safe:
-                            obj = Operacao.objects.filter(id_externo=id_ext_safe).first()
+                        obj, migrado_id = buscar_por_id_externo_com_migracao(
+                            Operacao, id_ext_safe, id_ext_anterior, max_len=100
+                        )
                         if not obj:
                             obj = Operacao.objects.filter(codigo__iexact=cod_safe).first()
 
@@ -2431,9 +2595,14 @@ def executar_importacao_itens(
                                     obj.descricao = desc_safe
                                 if "tipo" in campos_permitidos_api and tipo_norm:
                                     obj.tipo = tipo_norm
-                                if id_ext_safe and not obj.id_externo:
-                                    if not Operacao.objects.filter(id_externo=id_ext_safe).exclude(id=obj.id).exists():
-                                        obj.id_externo = id_ext_safe
+                                aplicar_troca_id_externo_segura(
+                                    Operacao,
+                                    obj,
+                                    id_ext_safe,
+                                    max_len=100,
+                                    nome_entidade="Operações",
+                                    permitir_substituir_existente=migrado_id,
+                                )
                                 obj.save()
                                 aplicar_regras_automaticas_em_instancia(
                                     entidade, obj, regras_automaticas, contexto_execucao="MERGE"

@@ -348,7 +348,16 @@ export function SyncMergePanel({
       for (const item of res.itens) {
         const local = item.registro_sugerido_id ? localMap.get(item.registro_sugerido_id) : undefined;
         const divAllowed = computeDivergentAllowedFields(item, local, allowedSet, regras, catalogo);
-        const needsLink = Boolean(item.id_externo && local && !local.id_externo);
+        const isIdMigration = Boolean(
+          item.match_por_id_anterior &&
+            item.id_externo &&
+            local &&
+            local.id_externo &&
+            local.id_externo !== item.id_externo
+        );
+        const needsLink = Boolean(
+          item.id_externo && local && (!local.id_externo || isIdMigration)
+        );
 
         if (item.tipo_match === "EXATO" && local) {
           if (divAllowed.length > 0 || needsLink) {
@@ -525,7 +534,16 @@ export function SyncMergePanel({
         allCatalogFieldCodes,
         liveRuleHits
       );
-      const needsIdLink = Boolean(item.id_externo && linkedLocal && !linkedLocal.id_externo);
+      const isIdReplacement = Boolean(
+        item.id_externo &&
+          linkedLocal &&
+          linkedLocal.id_externo &&
+          linkedLocal.id_externo !== item.id_externo &&
+          (item.match_por_id_anterior || dec.vincularIdExterno)
+      );
+      const needsIdLink = Boolean(
+        item.id_externo && linkedLocal && (!linkedLocal.id_externo || isIdReplacement)
+      );
       const isConfirmed = confirmedItemKeys.has(item.item_key);
       const isNew = !isConfirmed && item.tipo_match === "SEM_MATCH" && !linkedLocal;
       const isSuggested = !isConfirmed && item.tipo_match === "SUGERIDO";
@@ -556,6 +574,7 @@ export function SyncMergePanel({
         allowedChanges,
         allDivFields,
         needsIdLink,
+        isIdReplacement,
         isNew,
         isSuggested,
         hasAllowedChanges,
@@ -583,6 +602,7 @@ export function SyncMergePanel({
       { campo: string; rotulo: string; total: number; viaRegra: number }
     >();
     let totalVincularId = 0;
+    let totalTrocarId = 0;
 
     for (const item of analysis?.itens || []) {
       if (confirmedItemKeys.has(item.item_key)) continue;
@@ -593,6 +613,9 @@ export function SyncMergePanel({
 
       if (meta.needsIdLink && (!dec || (isActiveMerge && dec.vincularIdExterno))) {
         totalVincularId += 1;
+        if (meta.isIdReplacement) {
+          totalTrocarId += 1;
+        }
       }
 
       for (const ch of meta.allowedChanges) {
@@ -618,9 +641,15 @@ export function SyncMergePanel({
       (a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo, "pt-BR")
     );
     if (totalVincularId > 0) {
+      const idChipLabel =
+        totalTrocarId === totalVincularId
+          ? "Troca de ID Externo"
+          : totalTrocarId > 0
+            ? "Vínculo / Troca de ID Externo"
+            : "Vínculo de ID Externo";
       list.push({
         campo: "__vincular_id__",
-        rotulo: "Vínculo de ID Externo",
+        rotulo: idChipLabel,
         total: totalVincularId,
         viaRegra: 0,
       });
@@ -640,9 +669,11 @@ export function SyncMergePanel({
           item.rotulo,
           item.subtitulo,
           item.id_externo,
+          item.id_externo_anterior || "",
           ...Object.values(item.valores_api || {}),
           linked?.rotulo || "",
           linked?.subtitulo || "",
+          linked?.id_externo || "",
           ...(meta?.allowedChanges || []).map((c) => `${c.rotulo} ${c.de} ${c.para}`),
         ]
           .join(" ")
@@ -694,7 +725,11 @@ export function SyncMergePanel({
     updateDecision(item.item_key, {
       acao: "MERGE",
       registroLocalId: newLocalId || null,
-      vincularIdExterno: Boolean(item.id_externo && local && !local.id_externo),
+      vincularIdExterno: Boolean(
+        item.id_externo &&
+          local &&
+          (!local.id_externo || (item.match_por_id_anterior && local.id_externo !== item.id_externo))
+      ),
       camposEscolhidosApi: divAllowed,
     });
     setExpandedKeys((prev) => new Set(prev).add(item.item_key));
@@ -1158,6 +1193,7 @@ export function SyncMergePanel({
               const allowedChanges = meta?.allowedChanges || [];
               const allDivFields = meta?.allDivFields || [];
               const needsIdLink = Boolean(meta?.needsIdLink);
+              const isIdReplacement = Boolean(meta?.isIdReplacement);
               const isNew = Boolean(meta?.isNew);
               const isUnchanged = Boolean(meta?.isUnchanged);
               const isManualLink = Boolean(meta?.isManualLink);
@@ -1211,13 +1247,16 @@ export function SyncMergePanel({
                         ) : allowedChanges.length > 0 ? (
                           <Badge variant="outline" className="text-[10px] font-bold bg-primary/15 text-primary border-primary/40 gap-1">
                             <GitMerge className="size-2.5" />
-                            Já existe · {allowedChanges.length}{" "}
+                            Já existe · {isIdReplacement ? "Trocar ID + " : ""}
+                            {allowedChanges.length}{" "}
                             {allowedChanges.length === 1 ? "alteração" : "alterações"}
                           </Badge>
                         ) : needsIdLink ? (
                           <Badge variant="outline" className="text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/35 gap-1">
                             <Link2 className="size-2.5" />
-                            Já existe · Vincular ID Externo
+                            {isIdReplacement
+                              ? "Já existe · Atualizar ID Externo"
+                              : "Já existe · Vincular ID Externo"}
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="text-[10px] font-semibold bg-muted text-muted-foreground border-border gap-1">
@@ -1257,8 +1296,21 @@ export function SyncMergePanel({
                       )}
 
                       {/* Resumo direto das alterações detectadas (visível mesmo com card recolhido!) */}
-                      {allowedChanges.length > 0 && (
+                      {(allowedChanges.length > 0 || (isIdReplacement && linkedLocal)) && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {isIdReplacement && linkedLocal && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-200 px-2 py-0.5 text-[10.5px]">
+                              <Link2 className="size-2.5 text-sky-600 shrink-0" />
+                              <strong className="font-semibold">ID Externo:</strong>
+                              <code className="font-mono text-muted-foreground line-through decoration-muted-foreground/60">
+                                {linkedLocal.id_externo}
+                              </code>
+                              <ArrowRight className="size-2.5 text-muted-foreground shrink-0" />
+                              <code className="font-mono font-bold text-sky-700 dark:text-sky-300">
+                                {item.id_externo}
+                              </code>
+                            </span>
+                          )}
                           {allowedChanges.slice(0, 3).map((ch) => (
                             <span
                               key={ch.campo}
@@ -1300,10 +1352,18 @@ export function SyncMergePanel({
                       {needsIdLink && allowedChanges.length === 0 && (
                         <div className="text-[10.5px] text-sky-700 dark:text-sky-300 font-medium flex items-center gap-1">
                           <Link2 className="size-3 shrink-0" />
-                          <span>
-                            Cadastro manual encontrado no sistema — pronto para vincular o ID Externo{" "}
-                            <code className="font-mono">{item.id_externo}</code> (sem alteração de outros campos).
-                          </span>
+                          {isIdReplacement && linkedLocal ? (
+                            <span>
+                              Registro encontrado pelo ID Externo Anterior — pronto para atualizar o ID Externo de{" "}
+                              <code className="font-mono">{linkedLocal.id_externo}</code> para{" "}
+                              <code className="font-mono font-bold">{item.id_externo}</code> mantendo o mesmo cadastro (sem alteração de outros campos).
+                            </span>
+                          ) : (
+                            <span>
+                              Cadastro manual encontrado no sistema — pronto para vincular o ID Externo{" "}
+                              <code className="font-mono">{item.id_externo}</code> (sem alteração de outros campos).
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -1452,8 +1512,32 @@ export function SyncMergePanel({
                                   })
                                 }
                               />
-                              <span className="truncate" title={`Gravar ID Externo ${item.id_externo} no registro do sistema`}>
-                                Vincular ID Externo (<code className="font-mono text-[11px]">{item.id_externo}</code>)
+                              <span
+                                className="truncate"
+                                title={
+                                  linkedLocal?.id_externo && linkedLocal.id_externo !== item.id_externo
+                                    ? `Substituir ID Externo de ${linkedLocal.id_externo} para ${item.id_externo} no mesmo registro`
+                                    : `Gravar ID Externo ${item.id_externo} no registro do sistema`
+                                }
+                              >
+                                {linkedLocal?.id_externo && linkedLocal.id_externo !== item.id_externo ? (
+                                  <>
+                                    Substituir ID Externo (
+                                    <code className="font-mono text-[11px] line-through opacity-75">
+                                      {linkedLocal.id_externo}
+                                    </code>{" "}
+                                    &rarr;{" "}
+                                    <code className="font-mono text-[11px] font-bold">
+                                      {item.id_externo}
+                                    </code>
+                                    )
+                                  </>
+                                ) : (
+                                  <>
+                                    Vincular ID Externo (
+                                    <code className="font-mono text-[11px]">{item.id_externo}</code>)
+                                  </>
+                                )}
                               </span>
                             </label>
                           ) : (
