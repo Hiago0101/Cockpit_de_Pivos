@@ -17,6 +17,29 @@ export interface ReleaseEntry {
 
 export const APP_RELEASES: ReleaseEntry[] = [
   {
+    versao: "1.12.0",
+    data: "17/12/2026",
+    titulo: "Troca Segura de ID Externo em Todas as Integrações API",
+    resumo:
+      "Todas as integrações API passaram a suportar o campo opcional 'ID Externo Anterior', permitindo migrar chaves externas de registros já cadastrados com casamento exato, sem duplicidade e preservando todo o histórico.",
+    alteracoes: [
+      {
+        categoria: "novidade",
+        modulo: "Integrações API",
+        titulo: "Campo opcional 'ID Externo Anterior' disponível em todas as integrações",
+        descricao:
+          "Disponibilizado na Amarração de Campos de todas as integrações (Planejamento, Fazendas, Talhões, Safras, Culturas, Variedades, Parceiros, Grupos de Produto, Produtos e Operações) o campo opcional 'ID Externo Anterior'. Quando preenchido durante uma troca de chave, o sistema localiza exatamente o registro atual pelo ID antigo e atualiza para o novo ID Externo no mesmo cadastro, preservando histórico, auditoria, KML e vínculos, com bloqueio automático contra colisões.",
+      },
+      {
+        categoria: "melhoria",
+        modulo: "Integrações API",
+        titulo: "Visualização dedicada de troca de ID Externo na tela de confirmação",
+        descricao:
+          "Na tela de conciliação/sincronização, registros localizados pelo ID Externo Anterior passam a ser destacados com o comparativo 'ID Antigo → ID Novo', pré-selecionados para atualização segura e filtráveis pelo indicador de alterações do topo, com suporte à confirmação individual ou em lote.",
+      },
+    ],
+  },
+  {
     versao: "1.11.1",
     data: "16/12/2026",
     titulo: "Flexibilização de Datas de Planejamento entre Safras",

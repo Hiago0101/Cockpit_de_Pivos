@@ -1581,6 +1581,8 @@ export interface IntegracaoMergeLocalRecord {
 export interface IntegracaoMergeItem {
   item_key: string;
   id_externo: string;
+  id_externo_anterior?: string;
+  match_por_id_anterior?: boolean;
   rotulo: string;
   subtitulo: string;
   dados_api: Record<string, any>;
